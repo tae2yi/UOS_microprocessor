@@ -1,0 +1,9 @@
+(SCHED_FIFO 적용)
+펄스 5 ms x 5회
+펄스 10 ms x 5회
+펄스 15 ms x 5회
+펄스 20 ms x 5회
+펄스 30 ms x 5회
+펄스 40 ms x 5회
+펄스 60 ms x 5회
+펄스 80 ms x 5회
