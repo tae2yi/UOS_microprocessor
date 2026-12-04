@@ -1,0 +1,25 @@
+켜진 코어: 0-3
+측정 시작: cpu0 1500MHz 50C
+  정수 곱셈-덧셈(의존 사슬)       247 M회/s
+  float 스칼라(VFP)              0.85 GFLOPS
+  float NEON 4-lane              1.14 GFLOPS
+  정점 변환 mat4*vec4 스칼라     15.1 M정점/s  (8192개씩)
+  정점 변환 mat4*vec4 NEON       48.1 M정점/s  (8192개씩, 검사 3.1)
+  정점 변환 mat4*vec4 스칼라     10.0 M정점/s  (100000개씩)
+  정점 변환 mat4*vec4 NEON       19.5 M정점/s  (100000개씩, 검사 3.1)
+측정 끝:   cpu0 1500MHz 50C
+====
+읽기      452 MB/s (32bit 로드)
+읽기      895 MB/s (NEON 128bit 로드 + 미리 읽기)
+쓰기     1351 MB/s (memset)
+복사     4297 MB/s (memcpy, 복사한 양 기준)  검사 3
+무작위 읽기 지연 (작업 크기 -> 1회 접근 ns):
+      16 KB     2.1 ns
+      32 KB     2.9 ns
+      64 KB     6.2 ns
+     256 KB     9.2 ns
+     512 KB    12.6 ns
+    1024 KB    82.2 ns
+    2048 KB   120.8 ns
+    8192 KB   150.5 ns
+   65536 KB   179.9 ns

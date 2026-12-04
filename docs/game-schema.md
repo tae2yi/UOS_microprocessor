@@ -435,4 +435,7 @@ struct step_move {
 | ✅ EEPROM 용량·쓰기 시간 → 2KB, 1.8ms/바이트 | §6 | `sm9check eeprom` |
 | ✅ 스텝모터 각도·탈조 → 7.2°/스텝, 최소 5ms | §7.3 | `sm9check step`, `stepspeed` |
 | ✅ FND·LCD·피에조·LED 동작 → 모두 동작 (FND 상시 write, 피에조 500ms 고정) | §8.2 | `sm9check fnd/lcd/piezo/led` |
-| 카메라 미리보기·HTTPS 가능 여부 (카메라 2개 인식됨, 네트워크 미연결) | §9 | 점검절차 6·7번 |
+| ✅ 카메라 → 후면만 동작, CCTV 확장 제외 | — | 사용자 확인 (12/04) |
+| ✅ 3D 렌더링 예산 → 드로우콜 150, 삼각형 30만, 픽셀 광원 2~4 (60fps) | 개요 §8.1 | `sm9check cpu/mem/cpuload`, `gpubench` |
+| HTTPS 가능 여부 (네트워크 미연결) | §9 | 점검절차 7번 |
+| A15 켜기·CheckJNI 끄기 시 성능 향상 (보드 설정 변경, 팀 확인 필요) | 개요 §8.1 | `cpuload`, `gpubench` |

@@ -1,0 +1,14 @@
+# gpubench  msaa=0  vsync=켬  orient=port  tests=scene
+EGL 1.4  화면 800x1280  설정 R8G8B8A0 깊이24 스텐실8 MSAA0  (후보 7개)
+GL ARM | Mali-T628 | OpenGL ES 3.0 | GLSL OpenGL ES GLSL ES 3.00
+최대 텍스처 8192, 렌더버퍼 8192, 정점 속성 16, 정점 uniform vec4 1024, 프래그먼트 uniform vec4 1024, varying 15, 텍스처 유닛 16/32
+프래그먼트 highp float: 범위 2^127, 정밀도 2^-23
+압축 텍스처: ETC1 O, ASTC O, 32bit 인덱스 O, VAO O
+== 빈 프레임(지우기만) 16.81 ms  59 fps  Java 16.01 ms  gpu 177MHz  (수직 동기화를 껐을 때 60fps 넘으면 끄기 성공)
+== 장면 가벼움: 배경 메시 13만 삼각형(픽셀 조명 2개+텍스처) + 물체 50개 + UI 5장 ==
+  59.7 fps, 20ms 넘은 프레임 85/299, 최악 20.1 ms, Java 8.62 ms/프레임, gpu 266MHz, 삼각형 약 13만, 드로우콜 56
+== 장면 중간: 배경 26만 삼각형 + 물체 200개 + UI 10장 ==
+  59.4 fps, 20ms 넘은 프레임 48/298, 최악 37.7 ms, Java 15.82 ms/프레임, gpu 350MHz, 삼각형 약 26만, 드로우콜 212
+== 장면 무거움: 배경 52만 삼각형 + 물체 500개 + UI 10장 ==
+  31.8 fps, 20ms 넘은 프레임 160/160, 최악 33.4 ms, Java 30.07 ms/프레임, gpu 420MHz, 삼각형 약 52만, 드로우콜 514
+DONE /data/data/sm9.gpubench/files/gpubench.txt

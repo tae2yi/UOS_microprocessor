@@ -14,6 +14,10 @@
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <pthread.h>
+#include <stdint.h>
+#ifdef __ARM_NEON
+#include <arm_neon.h>
+#endif
 
 #define ADC_FMT  "/sys/devices/12d10000.adc/iio:device0/in_voltage%d_raw"   /* 매뉴얼 경로 */
 #define ADC_FMT2 "/sys/bus/iio/devices/iio:device0/in_voltage%d_raw"       /* 표준 경로(대체) */
@@ -172,6 +176,141 @@ static void cmd_bench(void){
   /* 결과를 쓰지 않으면 컴파일러가 memcpy를 지워 버리므로 메모리 배리어 + 결과 검사 */
   t0=now_us(); for(i=0;i<10;i++){ a[i]=(char)i; memcpy(b,a,sz); __asm__ volatile("" ::: "memory"); } t=now_us()-t0;
   printf("memcpy 대역폭: %.0f MB/s (검사 %d)\n",(10.0*sz/1048576)/(t/1e6),b[9]); free(a); free(b);
+}
+
+/* ---- CPU/RAM 성능 (3D 게임 예산용) ----
+ * 이 보드는 big.LITTLE: cpu0~3 = Cortex-A7(KFC, 1.0~1.6GHz), cpu4~7 = Cortex-A15(최대 2.2GHz).
+ * 평소 cpu4~7은 꺼져 있고, 핫플러그가 켜 주는지는 cpuload로 확인한다. */
+/* 결과를 외부 링크 전역에 써야 컴파일러가 연산을 시간 측정(clock_gettime) 뒤로 옮기지 못함 */
+volatile float g_fsink; volatile long g_lsink;
+#define f_sink g_fsink
+#define l_sink g_lsink
+static int rd_int(const char *p){ char b[32]; int fd=open(p,O_RDONLY),n; if(fd<0) return -1; n=read(fd,b,31); close(fd); if(n<=0) return -1; b[n]=0; return atoi(b); }
+static void rd_str(const char *p,char *o,int sz){ int fd=open(p,O_RDONLY),n=-1; if(fd>=0){ n=read(fd,o,sz-1); close(fd); } if(n<0) n=0; o[n]=0; while(n&&(o[n-1]=='\n'||o[n-1]=='\r')) o[--n]=0; }
+static int cpu_freq(int c){ char p[96]; snprintf(p,sizeof p,"/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq",c); return rd_int(p); }
+static int soc_temp(void){ return rd_int("/sys/class/thermal/thermal_zone0/temp")/1000; }
+static int pin_cpu(int c){ cpu_set_t s; CPU_ZERO(&s); CPU_SET(c,&s); return sched_setaffinity(0,sizeof s,&s); }
+
+/* 독립 누적기 8개: 지연이 아닌 처리량을 잰다. 반복당 16 flop (VFP 스칼라) */
+__attribute__((noinline)) static float flop_scalar(long n){
+  /* 시작값이 컴파일 때 알려지면(1.0) 1*m+k=1.0 이 고정점이라 루프 전체가 상수로 접혀 사라짐 -> 실행 중 값으로 시작 */
+  float a0=g_fsink+1.5f,a1=a0+0.1f,a2=a0+0.2f,a3=a0+0.3f,a4=a0+0.4f,a5=a0+0.5f,a6=a0+0.6f,a7=a0+0.7f; const float m=0.999999f,k=1e-6f; long i;
+  for(i=0;i<n;i++){ a0=a0*m+k; a1=a1*m+k; a2=a2*m+k; a3=a3*m+k; a4=a4*m+k; a5=a5*m+k; a6=a6*m+k; a7=a7*m+k; }
+  return a0+a1+a2+a3+a4+a5+a6+a7;
+}
+/* NEON 4-lane 곱셈-덧셈 8개: 반복당 64 flop */
+__attribute__((noinline)) static float flop_neon(long n){
+#ifdef __ARM_NEON
+  float32x4_t a0=vdupq_n_f32(g_fsink+1.5f),d=vdupq_n_f32(0.1f),a1=vaddq_f32(a0,d),a2=vaddq_f32(a1,d),a3=vaddq_f32(a2,d),
+    a4=vaddq_f32(a3,d),a5=vaddq_f32(a4,d),a6=vaddq_f32(a5,d),a7=vaddq_f32(a6,d), m=vdupq_n_f32(0.999999f), k=vdupq_n_f32(1e-6f); long i;
+  for(i=0;i<n;i++){ a0=vmlaq_f32(k,a0,m); a1=vmlaq_f32(k,a1,m); a2=vmlaq_f32(k,a2,m); a3=vmlaq_f32(k,a3,m);
+                    a4=vmlaq_f32(k,a4,m); a5=vmlaq_f32(k,a5,m); a6=vmlaq_f32(k,a6,m); a7=vmlaq_f32(k,a7,m); }
+  a0=vaddq_f32(vaddq_f32(vaddq_f32(a0,a1),vaddq_f32(a2,a3)),vaddq_f32(vaddq_f32(a4,a5),vaddq_f32(a6,a7)));
+  return vgetq_lane_f32(a0,0)+vgetq_lane_f32(a0,3);
+#else
+  return flop_scalar(n*4);
+#endif
+}
+/* 정점 변환 out = M * in (열 우선 4x4, 게임에서 CPU로 행렬 곱할 때의 비용) */
+__attribute__((noinline)) static void xform_scalar(const float *M,const float *in,float *out,int n){ int i;
+  for(i=0;i<n;i++){ float x=in[4*i],y=in[4*i+1],z=in[4*i+2],w=in[4*i+3];
+    out[4*i]  =M[0]*x+M[4]*y+M[8]*z +M[12]*w; out[4*i+1]=M[1]*x+M[5]*y+M[9]*z +M[13]*w;
+    out[4*i+2]=M[2]*x+M[6]*y+M[10]*z+M[14]*w; out[4*i+3]=M[3]*x+M[7]*y+M[11]*z+M[15]*w; } }
+__attribute__((noinline)) static void xform_neon(const float *M,const float *in,float *out,int n){
+#ifdef __ARM_NEON
+  float32x4_t c0=vld1q_f32(M),c1=vld1q_f32(M+4),c2=vld1q_f32(M+8),c3=vld1q_f32(M+12); int i;
+  for(i=0;i<n;i++){ float32x4_t v=vld1q_f32(in+4*i), r=vmulq_lane_f32(c0,vget_low_f32(v),0);
+    r=vmlaq_lane_f32(r,c1,vget_low_f32(v),1); r=vmlaq_lane_f32(r,c2,vget_high_f32(v),0); r=vmlaq_lane_f32(r,c3,vget_high_f32(v),1);
+    vst1q_f32(out+4*i,r); }
+#else
+  xform_scalar(M,in,out,n);
+#endif
+}
+
+static void cpu_where(const char *tag){ int c=sched_getcpu(); printf("%s cpu%d %dMHz %dC\n",tag,c,cpu_freq(c)/1000,soc_temp()); }
+
+/* 단일 스레드 성능. pin>=0 이면 그 코어에 고정 (A7=0~3, A15=4~7, 켜져 있을 때만) */
+static void cmd_cpu(int pin){
+  double t0,t; long i,n; char on[32];
+  rd_str("/sys/devices/system/cpu/online",on,sizeof on); printf("켜진 코어: %s\n",on);
+  if(pin>=0){ if(pin_cpu(pin)) printf("cpu%d 고정 실패: %s\n",pin,strerror(errno)); }
+  /* 주파수가 올라갈 시간을 줌 */
+  t0=now_us(); while(now_us()-t0<300000) f_sink=flop_scalar(10000);
+  cpu_where("측정 시작:");
+  volatile unsigned long x=1; n=100000000L;
+  t0=now_us(); for(i=0;i<n;i++) x=x*1103515245UL+12345UL; t=now_us()-t0;
+  printf("  정수 곱셈-덧셈(의존 사슬)   %7.0f M회/s\n",n/t);
+  n=20000000L; t0=now_us(); f_sink=flop_scalar(n); t=now_us()-t0;
+  printf("  float 스칼라(VFP)           %7.2f GFLOPS\n",16.0*n/t/1e3);
+  n=10000000L; t0=now_us(); f_sink=flop_neon(n); t=now_us()-t0;
+  printf("  float NEON 4-lane           %7.2f GFLOPS\n",64.0*n/t/1e3);
+  int nv=100000,r,q; float *in=malloc(nv*16),*out=malloc(nv*16),M[16];
+  for(i=0;i<16;i++) M[i]=(i%5==0)?1.0f:0.01f*i; for(i=0;i<nv*4;i++) in[i]=(float)(i%97)*0.1f;
+  for(q=0;q<2;q++){ int cnt=q?nv:8192, reps=q?30:400;   /* 8192개(256KB)는 L2 안, 100k개는 DRAM까지 */
+    t0=now_us(); for(r=0;r<reps;r++){ xform_scalar(M,in,out,cnt); __asm__ volatile("" ::: "memory"); } t=now_us()-t0;
+    printf("  정점 변환 mat4*vec4 스칼라  %7.1f M정점/s  (%d개씩)\n",(double)reps*cnt/t,cnt);
+    t0=now_us(); for(r=0;r<reps;r++){ xform_neon(M,in,out,cnt); __asm__ volatile("" ::: "memory"); } t=now_us()-t0;
+    printf("  정점 변환 mat4*vec4 NEON    %7.1f M정점/s  (%d개씩, 검사 %.1f)\n",(double)reps*cnt/t,cnt,out[123]); }
+  free(in); free(out);
+  cpu_where("측정 끝:  ");
+}
+
+/* 메모리 대역폭과 지연 */
+static void cmd_mem(void){
+  size_t sz=64<<20, n=sz/4, i; int r; double t0,t;
+  uint32_t *a=malloc(sz),*b=malloc(sz); if(!a||!b){ puts("malloc 실패"); return; }
+  memset(a,1,sz); memset(b,0,sz);
+  t0=now_us(); for(r=0;r<5;r++){ uint32_t s0=0,s1=0,s2=0,s3=0;
+    for(i=0;i<n;i+=4){ s0+=a[i]; s1+=a[i+1]; s2+=a[i+2]; s3+=a[i+3]; } l_sink+=s0+s1+s2+s3; } t=now_us()-t0;
+  printf("읽기   %6.0f MB/s (32bit 로드)\n",5.0*sz/1048576/(t/1e6));
+#ifdef __ARM_NEON
+  t0=now_us(); for(r=0;r<5;r++){ uint32x4_t s0=vdupq_n_u32(0),s1=s0;
+    for(i=0;i<n;i+=8){ __builtin_prefetch(a+i+128); s0=vaddq_u32(s0,vld1q_u32(a+i)); s1=vaddq_u32(s1,vld1q_u32(a+i+4)); }
+    s0=vaddq_u32(s0,s1); l_sink+=vgetq_lane_u32(s0,0); } t=now_us()-t0;
+  printf("읽기   %6.0f MB/s (NEON 128bit 로드 + 미리 읽기)\n",5.0*sz/1048576/(t/1e6));
+#endif
+  t0=now_us(); for(r=0;r<5;r++){ memset(a,r,sz); __asm__ volatile("" ::: "memory"); } t=now_us()-t0;
+  printf("쓰기   %6.0f MB/s (memset)\n",5.0*sz/1048576/(t/1e6));
+  t0=now_us(); for(r=0;r<5;r++){ a[r]=r; memcpy(b,a,sz); __asm__ volatile("" ::: "memory"); } t=now_us()-t0;
+  printf("복사   %6.0f MB/s (memcpy, 복사한 양 기준)  검사 %u\n",5.0*sz/1048576/(t/1e6),b[3]);
+  /* 지연: 무작위 순환(Sattolo)을 따라가며 한 번에 하나씩만 읽음 */
+  static const int kb[]={16,32,64,256,512,1024,2048,8192,65536,0};
+  printf("무작위 읽기 지연 (작업 크기 -> 1회 접근 ns):\n");
+  uint32_t *p=(uint32_t*)b, seed=12345;
+  for(r=0;kb[r];r++){ size_t m=(size_t)kb[r]*1024/4, j; long steps=4000000; uint32_t k=0;
+    for(i=0;i<m;i++) p[i]=(uint32_t)i;
+    for(i=m-1;i>0;i--){ seed=seed*1103515245u+12345u; j=(seed>>4)%i; uint32_t tmp=p[i]; p[i]=p[j]; p[j]=tmp; }
+    for(i=0;i<m;i++) k=p[k];                       /* 한 바퀴 예열 */
+    t0=now_us(); for(i=0;i<(size_t)steps;i++) k=p[k]; t=now_us()-t0; l_sink+=k;
+    printf("  %6d KB  %6.1f ns\n",kb[r],t*1000/steps);
+  }
+  free(a); free(b);
+}
+
+/* 지속 부하: N 스레드가 NEON 연산을 계속 돌리며 0.5초마다 코어/주파수/온도/처리량 기록.
+ * 핫플러그로 A15가 켜지는지, 발열로 주파수가 떨어지는지(스로틀링) 확인 */
+static volatile int load_run; static volatile long load_cnt[8]; static volatile int load_cpu[8];
+static void *load_th(void *p){ int k=(int)(long)p;
+  while(load_run){ f_sink=flop_neon(20000); load_cnt[k]++; load_cpu[k]=sched_getcpu(); } return 0; }
+static void cmd_cpuload(int nth,int sec){
+  pthread_t th[8]; int k; long prev[8]={0}; char on[32];
+  if(nth<1) nth=1; if(nth>8) nth=8;
+  printf("%d 스레드 NEON 부하 %d초 (덩어리 1개 = 1.28 MFLOP)\n",nth,sec);
+  printf("  t(s)  켜진코어  A7MHz A15MHz 온도C  GFLOPS  스레드별 코어\n");
+  load_run=1; for(k=0;k<nth;k++){ load_cnt[k]=0; pthread_create(&th[k],0,load_th,(void*)(long)k); }
+  double t0=now_us(), last=t0, g, first=0, lastg=0, gmax=0; int s=0, tmax=0, n4=0;
+  while(now_us()-t0<sec*1e6){
+    usleep(500000); double tn=now_us(), dt=(tn-last)/1e6; long tot=0;
+    for(k=0;k<nth;k++){ long c=load_cnt[k]; tot+=c-prev[k]; prev[k]=c; }
+    last=tn; g=tot*1.28e-3/dt; s++; if(s<=4) first+=g/4; if(g>gmax) gmax=g;
+    int T=soc_temp(); if(T>tmax) tmax=T; rd_str("/sys/devices/system/cpu/online",on,sizeof on);
+    int f4=cpu_freq(4); if(f4>0) n4++;
+    printf("  %5.1f  %-8s  %5d %6d  %4d  %6.2f  ",(tn-t0)/1e6,on,cpu_freq(0)/1000,f4>0?f4/1000:0,T,g);
+    for(k=0;k<nth;k++) printf("%d",load_cpu[k]); printf("\n"); fflush(stdout); lastg=g;
+  }
+  load_run=0; for(k=0;k<nth;k++) pthread_join(th[k],0);
+  printf("처음 2초 %.2f GFLOPS, 최고 %.2f, 마지막 %.2f (처음 대비 %.0f%%), 최고 온도 %dC, A15 켜진 표본 %d/%d\n",
+         first,gmax,lastg,first>0?lastg/first*100:0,tmax,n4,s);
 }
 
 
@@ -435,6 +574,9 @@ static void help(void){
   "                           다이얼 진동 게임 시뮬레이터, 가운데 버튼=확정 (기본 3판, 10ms, 100%, 30/50/70%, d<3 중, d<10 약)\n"
   "  vibab <dutyA> <dutyB> [Hz] 두 세기 블라인드 비교 6쌍\n"
   "  bench                    간단 CPU/메모리 벤치\n"
+  "  cpu [코어]               단일 스레드 정수/float/NEON/정점 변환 (코어 지정 시 고정)\n"
+  "  mem                      메모리 읽기/쓰기/복사 대역폭, 작업 크기별 무작위 접근 지연\n"
+  "  cpuload [스레드] [초]    NEON 지속 부하, 0.5초마다 코어/주파수/온도/처리량 (기본 4, 30초)\n"
   "  devs                     /dev/sm9s5422_* 와 ADC 경로 존재/open 확인\n"
   "  led [mask]               mask 없으면 LED 0~7번을 하나씩 켬\n"
   "  fnd [6자리] [초]         FND 표시 (계속 write 필요), write 시간 측정\n"
@@ -470,6 +612,9 @@ int main(int c,char**v){
   else if(!strcmp(m,"dialsim")) cmd_dialsim(a?a:3,c>3?b:10,d?d:100,c>5?atoi(v[5]):30,c>6?atoi(v[6]):50,c>7?atoi(v[7]):70,c>8?atoi(v[8]):3,c>9?atoi(v[9]):10,c>10?atoi(v[10]):0);
   else if(!strcmp(m,"vibab")) cmd_vibab(a,b,d?d:200);
   else if(!strcmp(m,"bench")) cmd_bench();
+  else if(!strcmp(m,"cpu")) cmd_cpu(c>2?a:-1);
+  else if(!strcmp(m,"mem")) cmd_mem();
+  else if(!strcmp(m,"cpuload")) cmd_cpuload(a?a:4,b?b:30);
   else if(!strcmp(m,"devs")) cmd_devs();
   else if(!strcmp(m,"sht20")) cmd_sht20(a?a:500,b?b:60);
   else if(!strcmp(m,"btn")) cmd_btn(a?a:20);
