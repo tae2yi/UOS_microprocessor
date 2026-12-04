@@ -1,0 +1,25 @@
+피에조 음 0~23를 차례로 (드라이버 고정 길이). 열기/닫기를 음마다 반복해 재열기 문제도 확인
+  음  0: write 527 ms, 반환 0
+  음  1: write 527 ms, 반환 0
+  음  2: write 527 ms, 반환 0
+  음  3: write 527 ms, 반환 0
+  음  4: write 527 ms, 반환 0
+  음  5: write 527 ms, 반환 0
+  음  6: write 527 ms, 반환 0
+  음  7: write 527 ms, 반환 0
+  음  8: write 527 ms, 반환 0
+  음  9: write 527 ms, 반환 0
+  음 10: write 527 ms, 반환 0
+  음 11: write 527 ms, 반환 0
+  음 12: write 527 ms, 반환 0
+  음 13: write 527 ms, 반환 0
+  음 14: write 527 ms, 반환 0
+  음 15: write 527 ms, 반환 0
+  음 16: write 527 ms, 반환 0
+  음 17: write 527 ms, 반환 0
+  음 18: write 527 ms, 반환 0
+  음 19: write 527 ms, 반환 0
+  음 20: write 527 ms, 반환 0
+  음 21: write 527 ms, 반환 0
+  음 22: write 527 ms, 반환 0
+  음 23: write 527 ms, 반환 0
