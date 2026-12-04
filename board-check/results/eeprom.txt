@@ -1,0 +1,9 @@
+상태 레지스터: 0x00
+0x000~0x03F (랭킹 영역 예정):
+ff 01 ff ff ff ff ff ff ff ff ff ff 2d ff ff ff
+ff ff ff ff ff ff ff ff ff 3a ff ff ff ff ff ff
+ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff
+주소 2047: 원래 0x7c → 0x26 쓰기 (쓰기 완료까지 1.81 ms) → 읽기 0x26 OK
+원래 값 복원: 0x7c OK
+1바이트 읽기 평균 897.3 us

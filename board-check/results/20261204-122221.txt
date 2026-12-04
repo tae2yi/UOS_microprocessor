@@ -1,0 +1,250 @@
+# sm9check 자동 점검  2026-12-04 12:22:21  (root: adb shell)
+
+## 0. 사양
+
+$ getprop ro.build.version.release; getprop ro.product.model; uname -a
+4.4.2
+SM9S5422
+Linux localhost 3.10.9 #1 SMP PREEMPT Tue Sep 19 22:15:09 PDT 2023 armv7l GNU/Linux
+
+$ cat /proc/cpuinfo | grep -E 'processor|Hardware|model name|CPU part'
+processor	: 0
+model name	: ARMv7 Processor rev 3 (v7l)
+CPU part	: 0xc07
+processor	: 1
+model name	: ARMv7 Processor rev 3 (v7l)
+CPU part	: 0xc07
+processor	: 2
+model name	: ARMv7 Processor rev 3 (v7l)
+CPU part	: 0xc07
+processor	: 3
+model name	: ARMv7 Processor rev 3 (v7l)
+CPU part	: 0xc07
+Hardware	: SM9S5422
+
+$ cat /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq
+1600000
+1600000
+1600000
+1600000
+
+$ cat /proc/meminfo | head -3; df /data
+MemTotal:        2037392 kB
+MemFree:         1158020 kB
+Buffers:            9948 kB
+Filesystem           1K-blocks      Used Available Use% Mounted on
+/dev/block/mmcblk0p3   1517616    951052    550180  63% /data
+
+$ ls -l /dev/sm9s5422_* /dev/sm9_*
+crwxrwxrwx root     root      10,  26 2013-01-01 09:00 sm9s5422_interrupt
+crwxrwxrwx root     root      10,  31 2013-01-01 09:00 sm9s5422_led
+crwxrwxrwx root     root      10,  25 2013-01-01 09:00 sm9s5422_perivib
+crwxrwxrwx root     root      10,  24 2013-01-01 09:00 sm9s5422_piezo
+crwxrwxrwx root     root      10,  30 2013-01-01 09:00 sm9s5422_segment
+crwxrwxrwx root     root      10,  29 2013-01-01 09:00 sm9s5422_sht20
+crwxrwxrwx root     root      10,  23 2013-01-01 09:00 sm9s5422_step
+crwxrwxrwx root     root      10,  28 2013-01-01 09:00 sm9s5422_textlcd
+crwxrwxrwx root     root      10,  27 2013-01-01 09:00 sm9_eeprom
+
+$ lsmod
+fpga_textlcd 3668 0 - Live 0x00000000 (O)
+fpga_segment 2184 0 - Live 0x00000000 (O)
+fpga_piezo 1700 0 - Live 0x00000000 (O)
+fpga_oled 139092 0 - Live 0x00000000 (O)
+fpga_led 1682 0 - Live 0x00000000 (O)
+fpga_fullcolorled 2537 0 - Live 0x00000000 (O)
+fpga_dotmatrix 2357 0 - Live 0x00000000 (O)
+fpga_dipsw 1765 0 - Live 0x00000000 (O)
+sm9s5422_step 2977 0 - Live 0x00000000 (O)
+sm9s5422_piezo 4731 0 - Live 0x00000000 (O)
+sm9s5422_perivib 3043 0 - Live 0x00000000 (O)
+sm9s5422_interrupt 3991 0 - Live 0x00000000 (O)
+sm9s5422_eeprom 3044 0 - Live 0x00000000 (O)
+sm9s5422_textlcd 4976 0 - Live 0x00000000 (O)
+sm9s5422_sht20 2498 0 - Live 0x00000000 (O)
+sm9s5422_segment 4644 0 - Live 0x00000000 (O)
+sm9s5422_led 3104 0 - Live 0x00000000 (O)
+
+$ ls /data/local/tmp
+Blur.cl
+GaussianBlur
+GaussianBlurGPU
+Gray.cl
+Grey.cl
+Rotate.cl
+Vadd
+Vadd.cl
+blurred_lena_CPU.bmp
+blurred_lena_GPU.bmp
+blurred_lena_cpu.bmp
+blurred_lena_gpu.bmp
+device-explorer
+fishing_led.ko
+fishing_segment.ko
+gray.cl
+infer.cl
+lena.bmp
+perfd
+rotate.cl
+sm9check
+sm9s5422_adas.ko
+sm9s5422_interrupt_app
+sm9s5422_led_app
+sm9s5422_segment.ko
+sm9s5422_segment_app
+sm9s5422_segment_test
+sm9s5422_vib_app
+week10
+week13
+week9
+
+$ cd /data/local/tmp && ./sm9check devs
+장치 노드            상태
+  /dev/sm9_eeprom            있음 (EEPROM 실제 이름, 매뉴얼과 다름)
+  /dev/sm9s5422_led          있음, open OK (RDWR)
+  /dev/sm9s5422_interrupt    있음, open OK (RDWR)
+  /dev/sm9s5422_perivib      있음, open OK (RDWR)
+  /dev/sm9s5422_segment      있음, open OK (RDWR)
+  /dev/sm9s5422_textlcd      있음, open OK (RDWR)
+  /dev/sm9s5422_piezo        있음, open OK (RDWR)
+  /dev/sm9s5422_sht20        있음, open OK (RDWR)
+  /dev/sm9s5422_eeprom       없음
+  /dev/sm9s5422_step         있음, open OK (RDWR)
+  /dev/sm9s5422_stepmotor    없음
+ADC /sys/devices/12d10000.adc/iio:device0/in_voltage%d_raw: ch0 ch1 ch2 ch3 ch4 ch5 ch6 ch7
+ADC /sys/bus/iio/devices/iio:device0/in_voltage%d_raw: ch0 ch1 ch2 ch3 ch4 ch5 ch6 ch7
+
+$ cd /data/local/tmp && ./sm9check bench
+정수 연산 2억회: 805 ms
+memcpy 대역폭: 3126 MB/s (검사 9)
+
+## 1. ADC 한 번 읽기 (손대지 않은 상태)
+
+$ cd /data/local/tmp && ./sm9check adc
+ch : raw
+ 0 : 2916
+ 1 : 3253
+ 2 : 2900
+ 3 : 3459
+ 4 : 1598
+ 5 : 51
+ 6 : 17
+ 7 : 1571
+
+## 2. ADC 속도/노이즈 (모든 채널, 손대지 않은 상태)
+
+$ cd /data/local/tmp && ./sm9check adcrate 0 2000
+[ch0, fd 유지(pread)] 2000회: 평균 38.8 us/회 (최대 1269.9 us) => 최대 약 25772 Hz
+  값: min 1777  max 2701  평균 1794.4  표준편차 42.02  (가만히 둔 상태라면 이것이 노이즈)
+[ch0, 매번 fopen/close (매뉴얼 방식)] 평균 71.8 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 1 2000
+[ch1, fd 유지(pread)] 2000회: 평균 38.7 us/회 (최대 1288.5 us) => 최대 약 25807 Hz
+  값: min 3025  max 3345  평균 3334.5  표준편차 8.42  (가만히 둔 상태라면 이것이 노이즈)
+[ch1, 매번 fopen/close (매뉴얼 방식)] 평균 72.0 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 2 2000
+[ch2, fd 유지(pread)] 2000회: 평균 38.7 us/회 (최대 1269.3 us) => 최대 약 25837 Hz
+  값: min 1787  max 2776  평균 1792.2  표준편차 29.97  (가만히 둔 상태라면 이것이 노이즈)
+[ch2, 매번 fopen/close (매뉴얼 방식)] 평균 71.7 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 3 2000
+[ch3, fd 유지(pread)] 2000회: 평균 39.8 us/회 (최대 1237.9 us) => 최대 약 25121 Hz
+  값: min 3445  max 3476  평균 3469.9  표준편차 1.94  (가만히 둔 상태라면 이것이 노이즈)
+[ch3, 매번 fopen/close (매뉴얼 방식)] 평균 72.0 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 4 2000
+[ch4, fd 유지(pread)] 2000회: 평균 40.0 us/회 (최대 1422.3 us) => 최대 약 25018 Hz
+  값: min 1563  max 1589  평균 1568.5  표준편차 1.93  (가만히 둔 상태라면 이것이 노이즈)
+[ch4, 매번 fopen/close (매뉴얼 방식)] 평균 71.6 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 5 2000
+[ch5, fd 유지(pread)] 2000회: 평균 40.2 us/회 (최대 1262.0 us) => 최대 약 24875 Hz
+  값: min 12  max 49  평균 16.9  표준편차 1.70  (가만히 둔 상태라면 이것이 노이즈)
+[ch5, 매번 fopen/close (매뉴얼 방식)] 평균 71.4 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 6 2000
+[ch6, fd 유지(pread)] 2000회: 평균 40.7 us/회 (최대 1299.6 us) => 최대 약 24568 Hz
+  값: min 13  max 22  평균 16.6  표준편차 1.64  (가만히 둔 상태라면 이것이 노이즈)
+[ch6, 매번 fopen/close (매뉴얼 방식)] 평균 71.8 us/회
+
+$ cd /data/local/tmp && ./sm9check adcrate 7 2000
+[ch7, fd 유지(pread)] 2000회: 평균 35.9 us/회 (최대 222.8 us) => 최대 약 27864 Hz
+  값: min 1247  max 1803  평균 1795.2  표준편차 16.17  (가만히 둔 상태라면 이것이 노이즈)
+[ch7, 매번 fopen/close (매뉴얼 방식)] 평균 71.6 us/회
+
+## 3. 스레드 주기 정확도
+
+$ cd /data/local/tmp && ./sm9check jitter 20 250
+usleep(20 ms) 반복 250회 (상대 대기, 일반 스레드)
+  평균 지연 +120 us, 최악 +182 us
+clock_nanosleep 절대시각 20 ms 주기: 평균 늦음 116 us, 최악 135 us
+
+$ cd /data/local/tmp && ./sm9check jitter 50 100
+usleep(50 ms) 반복 100회 (상대 대기, 일반 스레드)
+  평균 지연 +118 us, 최악 +130 us
+clock_nanosleep 절대시각 50 ms 주기: 평균 늦음 114 us, 최악 124 us
+
+## 6. 카메라
+
+$ ls -l /dev/video* 2>&1
+crw-rw---- media    media     81,  15 2013-01-01 09:00 video100
+crw-rw---- media    media     81,  16 2013-01-01 09:00 video101
+crw-rw---- system   system    81,  23 2013-01-01 09:00 video11
+crw-rw---- media    media     81,   8 2013-01-01 09:00 video110
+crw-rw---- media    media     81,   9 2013-01-01 09:00 video111
+crw-rw---- media    media     81,  10 2013-01-01 09:00 video114
+crw-rw---- media    media     81,  11 2013-01-01 09:00 video115
+crw-rw---- media    media     81,  22 2013-01-01 09:00 video12
+crw------- root     root      81,  21 2013-01-01 09:00 video13
+crw-rw---- media    media     81,  12 2013-01-01 09:00 video130
+crw-rw---- media    media     81,  13 2013-01-01 09:00 video134
+crw-rw---- media    media     81,  14 2013-01-01 09:00 video137
+crw------- root     root      81,  20 2013-01-01 09:00 video14
+crw-rw---- system   audio     81,  24 2013-01-01 09:00 video16
+crw-rw---- system   system    81,  25 2013-01-01 09:00 video17
+crw-rw---- system   system    81,  26 2013-01-01 09:00 video18
+crw-rw---- system   system    81,  27 2013-01-01 09:00 video19
+crw-rw---- media    graphics  81,   0 2013-01-01 09:00 video23
+crw-rw---- media    graphics  81,   1 2013-01-01 09:00 video24
+crw-rw---- media    graphics  81,   2 2013-01-01 09:00 video26
+crw-rw---- media    graphics  81,   3 2013-01-01 09:00 video27
+crw-rw---- media    graphics  81,  17 2013-01-01 09:00 video50
+crw-rw---- media    graphics  81,  18 2013-01-01 09:00 video51
+crw-rw---- media    graphics  81,  19 2013-01-01 09:00 video52
+crw-rw---- media    media     81,   4 2013-01-01 09:00 video6
+crw-rw---- media    media     81,   5 2013-01-01 09:00 video7
+crw-rw---- media    media     81,   6 2013-01-01 09:00 video8
+crw-rw---- media    media     81,   7 2013-01-01 09:00 video9
+
+$ dumpsys media.camera | head -40
+Camera module HAL API version: 0x100
+Camera module API version: 0x100
+Camera module name: Exynos Camera HAL1
+Camera module author: Samsung Corporation
+Number of camera devices: 2
+
+Camera 0 static information:
+  Facing: BACK
+  Orientation: 180
+  Device version: 0x100
+  Device is closed, no client instance
+Camera 1 static information:
+  Facing: FRONT
+  Orientation: 90
+  Device version: 0x100
+  Device is closed, no client instance
+
+No active camera clients yet.
+
+Camera traces (0):
+  No camera traces collected.
+
+## 7. 네트워크
+
+$ date
+Tue Jan  1 00:03:18 UTC 2013
+
+$ ping -c 3 8.8.8.8
+PING 8.8.8.8 (8.8.8.8): 56 data bytes
+ping: sendto: Network is unreachable

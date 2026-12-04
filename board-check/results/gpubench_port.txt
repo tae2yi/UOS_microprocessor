@@ -1,0 +1,84 @@
+# gpubench  msaa=0  vsync=끔(scene만 켬)  orient=port  tests=all
+== Java(Dalvik) CPU, 스레드 1개 ==
+Java 힙 한도 96 MB (memoryClass 96 MB, largeHeap 256 MB), 시스템 여유 1078 MB / 전체 1989 MB
+  정수 곱셈-덧셈              99 M회/s
+  float (누적기 8개)       0.361 GFLOPS
+  mat4 곱 (Java 코드)       0.47 M회/s
+  mat4 곱 (Matrix.multiplyMM, JNI)  0.08 M회/s
+  정점 변환 mat4*vec4 (Java)  4.33 M정점/s
+  float[16] 40만 개 할당 1147 ms (GC 멈춤 시간은 logcat의 dalvikvm GC_ 줄)
+  System.gc() 18.8 ms
+EGL 1.4  화면 800x1280  설정 R8G8B8A0 깊이24 스텐실8 MSAA0  (후보 7개)
+GL ARM | Mali-T628 | OpenGL ES 3.0 | GLSL OpenGL ES GLSL ES 3.00
+최대 텍스처 8192, 렌더버퍼 8192, 정점 속성 16, 정점 uniform vec4 1024, 프래그먼트 uniform vec4 1024, varying 15, 텍스처 유닛 16/32
+프래그먼트 highp float: 범위 2^127, 정밀도 2^-23
+압축 텍스처: ETC1 O, ASTC O, 32bit 인덱스 O, VAO O
+== 빈 프레임(지우기만) 5.13 ms  195 fps  Java 0.35 ms  gpu 177MHz  (수직 동기화를 껐을 때 60fps 넘으면 끄기 성공)
+(전체 화면 1겹 = 1024000 픽셀)
+== 필레이트: 불투명 단색 전체화면 겹쳐 그리기 ==
+          1 겹             4.01 ms   249.6 fps  Java  0.46 ms  gpu 177MHz
+          2 겹             3.94 ms   253.7 fps  Java  0.47 ms  gpu 177MHz
+          4 겹             9.08 ms   110.1 fps  Java  0.54 ms  gpu 177MHz
+          8 겹            11.69 ms    85.5 fps  Java  0.59 ms  gpu 177MHz
+         16 겹            13.29 ms    75.2 fps  Java  0.71 ms  gpu 266MHz
+         32 겹            14.18 ms    70.5 fps  Java  0.99 ms  gpu 480MHz
+  -> 겹 1개당 0.3283 ms,  60fps 안: 32 이상,  30fps 안: 32 이상
+== 필레이트: 반투명(블렌딩) 단색 전체화면 겹쳐 그리기 ==
+          1 겹             4.22 ms   237.2 fps  Java  0.46 ms  gpu 177MHz
+          2 겹             3.38 ms   296.2 fps  Java  0.48 ms  gpu 177MHz
+          4 겹             9.41 ms   106.2 fps  Java  0.56 ms  gpu 177MHz
+          8 겹             8.25 ms   121.2 fps  Java  0.59 ms  gpu 266MHz
+         16 겹            12.90 ms    77.5 fps  Java  0.72 ms  gpu 266MHz
+         32 겹            14.60 ms    68.5 fps  Java  0.98 ms  gpu 420MHz
+  -> 겹 1개당 0.3348 ms,  60fps 안: 32 이상,  30fps 안: 32 이상
+== 필레이트: 반투명 텍스처(512x512, 삼선형 밉맵) 전체화면 겹쳐 그리기 ==
+          1 겹             8.29 ms   120.6 fps  Java  0.52 ms  gpu 177MHz
+          2 겹             8.99 ms   111.2 fps  Java  0.56 ms  gpu 177MHz
+          4 겹            12.82 ms    78.0 fps  Java  0.59 ms  gpu 177MHz
+          8 겹            13.49 ms    74.1 fps  Java  0.65 ms  gpu 350MHz
+         16 겹            16.79 ms    59.6 fps  Java  0.79 ms  gpu 480MHz
+         32 겹            29.56 ms    33.8 fps  Java  1.05 ms  gpu 543MHz
+  -> 겹 1개당 0.6859 ms,  60fps 안: 약 16,  30fps 안: 32 이상
+== 픽셀 셰이더 비용: 전체화면 1장, 픽셀마다 점광원 N개(확산+정반사) ==
+          1 광원           12.37 ms    80.8 fps  Java  0.55 ms  gpu 177MHz
+          2 광원           13.44 ms    74.4 fps  Java  0.54 ms  gpu 266MHz
+          4 광원           14.07 ms    71.1 fps  Java  0.55 ms  gpu 420MHz
+          8 광원           17.49 ms    57.2 fps  Java  0.58 ms  gpu 543MHz
+         16 광원           32.11 ms    31.1 fps  Java  0.60 ms  gpu 543MHz
+  -> 광원 1개당 1.3157 ms,  60fps 안: 약 7,  30fps 안: 16 이상
+== 정점/삼각형 처리량: 13만 삼각형 메시(정점 조명)를 k번 ==
+     130050 삼각형           5.07 ms   197.2 fps  Java  0.56 ms  gpu 177MHz
+     260100 삼각형          12.43 ms    80.5 fps  Java  0.58 ms  gpu 177MHz
+     520200 삼각형          12.71 ms    78.7 fps  Java  0.67 ms  gpu 350MHz
+    1040400 삼각형          13.42 ms    74.5 fps  Java  0.72 ms  gpu 480MHz
+    2080800 삼각형          24.25 ms    41.2 fps  Java  0.92 ms  gpu 543MHz
+  -> 삼각형 1개당 0.0000 ms,  60fps 안: 약 1352770,  30fps 안: 2080800 이상
+== 드로우콜: 물체마다 Java에서 행렬 계산 + uniform 2개 + glDrawElements (정육면체 12삼각형) ==
+        100 드로우콜          8.59 ms   116.4 fps  Java  5.82 ms  gpu 177MHz
+        200 드로우콜         11.71 ms    85.4 fps  Java 10.81 ms  gpu 177MHz
+        400 드로우콜         22.03 ms    45.4 fps  Java 20.93 ms  gpu 177MHz
+        800 드로우콜         42.79 ms    23.4 fps  Java 41.47 ms  gpu 177MHz
+       1600 드로우콜         84.39 ms    11.9 fps  Java 82.72 ms  gpu 177MHz
+  -> 드로우콜 1개당 0.0505 ms,  60fps 안: 약 296,  30fps 안: 약 618
+== 드로우콜: glDrawElements만 (행렬·uniform 변경 없음) ==
+        100 드로우콜          7.48 ms   133.8 fps  Java  2.15 ms  gpu 177MHz
+        200 드로우콜         12.34 ms    81.0 fps  Java  3.75 ms  gpu 177MHz
+        400 드로우콜         12.19 ms    82.0 fps  Java  6.42 ms  gpu 350MHz
+        800 드로우콜         15.81 ms    63.2 fps  Java 10.64 ms  gpu 350MHz
+       1600 드로우콜         21.54 ms    46.4 fps  Java 19.05 ms  gpu 543MHz
+       3200 드로우콜         42.90 ms    23.3 fps  Java 37.69 ms  gpu 543MHz
+  -> 드로우콜 1개당 0.0114 ms,  60fps 안: 약 920,  30fps 안: 약 2483
+== 텍스처 업로드 (glTexImage2D RGBA8, glFinish 포함) ==
+   256x256      0.33 ms     754 MB/s
+   512x512      1.76 ms     567 MB/s
+  1024x1024     8.34 ms     479 MB/s
+  2048x2048    38.95 ms     411 MB/s
+  Bitmap 1024x1024 GLUtils.texImage2D  7.97 ms
+  1024x1024 glGenerateMipmap  4.60 ms
+== 장면 가벼움: 배경 메시 13만 삼각형(픽셀 조명 2개+텍스처) + 물체 50개 + UI 5장 ==
+  75.8 fps, 놓친 프레임(25ms 넘음) 0/379, 최악 20.1 ms, Java 4.95 ms/프레임, gpu 350MHz, 삼각형 약 13만, 드로우콜 56
+== 장면 중간: 배경 26만 삼각형 + 물체 200개 + UI 10장 ==
+  62.5 fps, 놓친 프레임(25ms 넘음) 1/313, 최악 26.5 ms, Java 12.85 ms/프레임, gpu 350MHz, 삼각형 약 26만, 드로우콜 212
+== 장면 무거움: 배경 52만 삼각형 + 물체 500개 + UI 10장 ==
+  31.7 fps, 놓친 프레임(25ms 넘음) 159/159, 최악 34.7 ms, Java 30.20 ms/프레임, gpu 420MHz, 삼각형 약 52만, 드로우콜 514
+DONE /data/data/sm9.gpubench/files/gpubench.txt
