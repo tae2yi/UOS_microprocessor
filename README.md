@@ -5,4 +5,5 @@
 - [프로젝트 개요](docs/project-overview.md)
 - [게임 schema](docs/game-schema.md)
 - [스토리와 게임 내용](docs/story.md)
+- [작업 배분 계획 (맥 · 데스크탑)](docs/work-split.md)
 - [보드 점검 절차](board-check/점검절차.md)
