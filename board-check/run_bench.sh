@@ -1,5 +1,5 @@
 #!/bin/sh
-# 보드 자동 점검: 손댈 필요 없는 항목(사양, 장치, ADC 속도/노이즈, 지터, 벤치, 카메라/네트워크)을
+# 보드 자동 점검: 손댈 필요 없는 항목(사양, 장치, CPU/RAM 성능, ADC 속도/노이즈, 지터, 카메라/네트워크)을
 # 한 번에 실행하고 results/<시각>.txt 로 저장합니다.
 # 사람이 조작해야 하는 항목(adcwatch, vib*, sht20, btn)은 마지막에 안내만 출력합니다.
 # 사용: ./run_bench.sh            (보드가 adb로 1대 연결된 상태)
@@ -38,6 +38,9 @@ sm() { run "cd $DIR && ./sm9check $*"; }
   run "ls /data/local/tmp"
   sm devs
   sm bench
+  sm cpu
+  sm mem
+  sm cpuload 4 20
 
   echo; echo "## 1. ADC 한 번 읽기 (손대지 않은 상태)"
   sm adc
@@ -76,3 +79,6 @@ g "vibticks"        vibticks "펄스 길이 5~80ms"
 g "vibab 40 70"     vibab    "보지 말고 쌍마다 센 쪽을 적은 뒤 끝의 정답과 비교"
 g "sht20 500 60"    sht20    "10초 뒤 입김 2~3초, 복귀까지 대기"
 g "btn 20"          btn      "5개 버튼 하나씩, 마지막에 연타"
+echo
+echo "GPU·Dalvik 성능은 앱으로 잽니다 (보드 화면에 그림이 나옴, 약 3분):"
+echo "  (cd gpubench && ./build.sh && ./run.sh port && ./run.sh scene_vsync --ei vsync 1 -e tests scene)"

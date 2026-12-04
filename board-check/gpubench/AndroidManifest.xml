@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GPU/Dalvik 성능 측정 앱. 게임과 같은 조건(Java + OpenGL ES 2.0, 800x1280 전체 화면)에서 잰다 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="sm9.gpubench" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
+    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
+    <application android:label="GPU Bench" android:hasCode="true">
+        <activity android:name=".MainActivity"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
