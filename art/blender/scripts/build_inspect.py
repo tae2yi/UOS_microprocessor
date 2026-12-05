@@ -22,6 +22,7 @@ import random
 import sys
 
 import bpy
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_rooms as R  # noqa: E402  (box, cyl, 재질 도우미)
@@ -53,8 +54,8 @@ def radio_lcd_hint():
 # id: (hint_x, hint_y, hint_w, hint_h, rotate_deg, style, 먼지 있음)
 HINTS = {
     "workbench":    (230, 560, 340, 130, -4, "scratch", True),
-    "c_photo":      (420, 870, 280, 120, 6, "pencil", True),
-    "c_clock":      (265, 805, 270, 60, 0, "scratch", True),
+    "c_photo":      (440, 675, 280, 120, 6, "pencil", True),      # 액자 오른쪽 아래에 기대 세운 카드
+    "c_clock":      (265, 1090, 270, 60, 0, "scratch", True),     # 몸통 문의 놋쇠 명판
     "w_toolchest":  (170, 760, 460, 140, -2, "chalk", True),
     "s_calendar":   (220, 600, 360, 130, -3, "pencil", True),
     "v_portrait":   (275, 1045, 250, 50, 0, "scratch", True),
@@ -98,6 +99,73 @@ def hint_box(hid, z0, z1, m, pad=20, name="hint_surface"):
     """힌트 자리보다 pad 만큼 큰 판 (종이·명판 등)."""
     x, y, w, h, rot, _, _ = HINTS[hid]
     return rbox(x + w / 2, y + h / 2, w + 2 * pad, h + 2 * pad, z0, z1, m, rot, 0.001, name)
+
+
+# ---------------------------------------------------------------- 방 장면과 같은 Poly Haven 모델 (이슈 #45)
+
+def lay_asset(name, cx, cy, width, face="front", rot=0.0, z_top=0.0, keep=None, axis="x", top=None):
+    """build_rooms 의 방 장면과 같은 Poly Haven 모델을, 보이고 싶은 면이 카메라(위, +Z)를 향하게 놓습니다.
+    face: 'front' 이면 앞면(-y)이 위로 오게 등을 대고 눕히고 (모델의 위쪽 = 화면 위쪽), 'top' 이면 그대로 세움.
+    cx, cy: 경계 상자 가운데의 화면 픽셀. width: 화면에서 보이는 너비(axis='x') 또는 높이(axis='y') 픽셀.
+    rot: 화면 시계 방향(도). z_top: 가장 높은 곳의 z. top 을 주면 cy 대신 경계 상자 위 끝을 그 픽셀에. 반환: (메시 목록, 화면 경계 (왼, 위, 오른, 아래) 픽셀)."""
+    path = R.asset_blend(name)
+    if path is None:
+        raise FileNotFoundError(name)
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.collections = [c for c in src.collections if c == name]
+    coll = dst.collections[0]
+    for child in list(coll.children):            # 리그 위젯 모음은 렌더에서 뺌
+        if child.name.startswith("wdg"):
+            coll.children.unlink(child)
+    if keep:
+        for o in [o for o in coll.all_objects if o is not None]:
+            if o.type == "MESH" and not o.name.startswith(tuple(keep)):
+                bpy.data.objects.remove(o)
+    objs = [o for o in coll.all_objects if o is not None]
+    for o in objs:
+        if o.type not in ("MESH", "ARMATURE", "EMPTY"):
+            o.hide_render = True
+    R.COLL[0].children.link(coll)
+    meshes = [o for o in objs if o.type == "MESH" and not o.hide_render]
+    turn = Matrix.Rotation(-math.radians(rot), 4, "Z")
+    if face == "front":
+        turn = turn @ Matrix.Rotation(-math.pi / 2, 4, "X")   # 앞(-y) → 위(+z), 모델 위(+z) → 화면 위(+y)
+    roots = [o for o in objs if o.parent is None]
+    for o in roots:
+        o.matrix_world = turn @ o.matrix_world
+    CUR[0].view_layers[0].update()
+
+    def bounds():
+        pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+        return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]
+    lo, hi = bounds()
+    k = S(width) / ((hi[0] - lo[0]) if axis == "x" else (hi[1] - lo[1]))
+    scale = Matrix.Scale(k, 4)
+    for o in roots:
+        o.matrix_world = scale @ o.matrix_world
+    CUR[0].view_layers[0].update()
+    lo, hi = bounds()
+    ty = Y(top) - hi[1] if top is not None else Y(cy) - (lo[1] + hi[1]) / 2
+    move = Matrix.Translation((X(cx) - (lo[0] + hi[0]) / 2, ty, z_top - hi[2]))
+    for o in roots:
+        o.matrix_world = move @ o.matrix_world
+    CUR[0].view_layers[0].update()
+    lo, hi = bounds()
+    box = (W / 2 + lo[0] * 1000, H / 2 - hi[1] * 1000, W / 2 + hi[0] * 1000, H / 2 - lo[1] * 1000)
+    print("[inspect] %s  배율 %.2f  화면 (%.0f, %.0f)~(%.0f, %.0f)  z %.3f~%.3f" % ((name, k) + box + (lo[2], hi[2])))
+    return meshes, box
+
+
+CUR = [None]         # 지금 짓는 장면 (build 가 정함)
+
+
+def surface_z(cx, cy, default=0.0):
+    """화면 픽셀 (cx, cy) 에서 위에서 내려다본 가장 높은 표면의 z (먼지 판·명판을 얹을 높이)."""
+    scene = CUR[0]
+    vl = scene.view_layers[0]
+    vl.update()
+    hit, loc, *_ = scene.ray_cast(vl.depsgraph, Vector((X(cx), Y(cy), 2.5)), Vector((0, 0, -1)))
+    return loc.z if hit else default
 
 
 # ---------------------------------------------------------------- 먼지
@@ -229,47 +297,168 @@ def sc_workbench():
     dust_plane(0.0015, hid="workbench")
 
 
+def _mesh_obj(name, bm, mat, coll):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = True
+    me.materials.append(mat)
+    ob = bpy.data.objects.new(name, me)
+    coll.objects.link(ob)
+    return ob
+
+
+def family_photo(px=512, samples=48):
+    """액자에 끼울 옛 가족사진: 할아버지·어머니·아이가 집 앞에 선 모습 (얼굴 없이 실루엣).
+    작은 장면을 렌더해 바랜 갈색 사진으로 바꾸고 .blend 에 담습니다 (story.md: 꽝 = 오래된 가족사진)."""
+    import bmesh
+    import tempfile
+    ps = bpy.data.scenes.new("photo_src")
+    coll = ps.collection
+
+    def cone(name, x, r0, r1, z0, z1, m, y=0.0):
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=r0, radius2=r1, depth=z1 - z0,
+                              matrix=Matrix.Translation((x, y, (z0 + z1) / 2)))
+        return _mesh_obj(name, bm, m, coll)
+
+    def ball(name, x, z, r, m, squash=1.0, y=0.0):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=32, v_segments=16, radius=r,
+                                  matrix=Matrix.Translation((x, y, z)) @ Matrix.Diagonal((1, 1, squash, 1)))
+        return _mesh_obj(name, bm, m, coll)
+
+    skin = R.new_mat("ph_skin", (0.42, 0.31, 0.24), 0.7)
+    # 사람: (x, 키, 어깨 반지름, 옷 색, 치마 아래 반지름 또는 None)
+    for x, h, sh, col, skirt in ((-0.42, 1.74, 0.24, (0.05, 0.045, 0.04), None),
+                                 (0.14, 1.60, 0.20, (0.30, 0.25, 0.20), 0.34),
+                                 (0.58, 1.12, 0.15, (0.16, 0.18, 0.22), None)):
+        m = R.new_mat("ph_cloth_%d" % int(x * 100), col, 0.85)
+        legs = R.new_mat("ph_legs_%d" % int(x * 100), (0.04, 0.04, 0.04), 0.8)
+        hip = h * 0.50
+        if skirt:
+            cone("skirt", x, skirt, sh * 0.85, 0.06, hip + 0.05, m)
+        else:
+            for dx in (-sh * 0.40, sh * 0.40):
+                cone("leg", x + dx, 0.06, 0.07, 0.0, hip + 0.05, legs)
+        cone("coat", x, sh * 0.95, sh * 1.02, hip - (0.25 if skirt is None and h > 1.5 else 0.0), h - 0.30, m)
+        ball("shoulders", x, h - 0.30, sh * 1.02, m, 0.42)
+        for side in (-1, 1):                                         # 팔: 어깨에서 허리 옆으로 조금 벌려
+            bm = bmesh.new()
+            bmesh.ops.create_cone(bm, cap_ends=True, segments=16, radius1=sh * 0.22, radius2=sh * 0.26,
+                                  depth=h * 0.36,
+                                  matrix=Matrix.Translation((x + side * sh * 1.02, 0.0, h - 0.30 - h * 0.17))
+                                  @ Matrix.Rotation(side * math.radians(7), 4, "Y"))
+            _mesh_obj("arm", bm, m, coll)
+            ball("hand", x + side * (sh * 1.02 + h * 0.025), h - 0.30 - h * 0.35, sh * 0.2, skin)
+        cone("neck", x, 0.05, 0.05, h - 0.30, h - 0.18, skin)
+        ball("head", x, h - 0.115, 0.10 if h > 1.3 else 0.095, skin, 1.12)
+        if h > 1.7:                                                  # 할아버지 모자
+            cone("hat", x, 0.16, 0.16, h - 0.07, h - 0.055, m)
+            cone("hat_top", x, 0.10, 0.095, h - 0.055, h + 0.06, m)
+    keep_coll, R.COLL[0] = R.COLL[0], coll               # R.box 가 사진 장면에 넣도록
+    ground = R.textured("ph_ground", (0.16, 0.14, 0.10), (0.26, 0.23, 0.17), 8, bump=0.3)
+    R.box(-6, -3, -0.02, 6, 3, 0.0, ground, 0, "ground")
+    R.box(-6, 1.6, 0.0, 6, 2.0, 4.0, R._M["plaster"], 0, "house")
+    dark = R.new_mat("ph_dark", (0.03, 0.03, 0.03), 0.8)
+    R.box(-1.45, 1.55, 0.0, -0.75, 1.62, 2.1, dark, 0, "door")
+    R.box(0.95, 1.55, 0.95, 1.75, 1.62, 1.9, dark, 0, "window")
+    R.COLL[0] = keep_coll
+    sun = bpy.data.objects.new("ph_sun", bpy.data.lights.new("ph_sun", "SUN"))
+    sun.data.energy = 3.5
+    sun.data.angle = math.radians(8)
+    sun.rotation_euler = (math.radians(50), 0, math.radians(-35))
+    coll.objects.link(sun)
+    cam = bpy.data.objects.new("ph_cam", bpy.data.cameras.new("ph_cam"))
+    cam.data.lens = 50
+    cam.data.shift_y = 0.0
+    cam.data.dof.use_dof = True
+    cam.data.dof.focus_distance = 4.0
+    cam.data.dof.aperture_fstop = 2.8
+    cam.location = (0.08, -4.0, 1.05)
+    cam.rotation_euler = (math.radians(90), 0, 0)
+    coll.objects.link(cam)
+    ps.camera = cam
+    w = bpy.data.worlds.new("ph_world")
+    if w.node_tree is None:
+        w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.45
+    ps.world = w
+    render.setup_gpu(ps)
+    render.apply_common(ps, px, px, alpha=False, samples=samples)
+    path = os.path.join(tempfile.gettempdir(), "sd_family_photo.png")
+    render.render_to(ps, path)
+    bpy.data.scenes.remove(ps)
+    # 바랜 갈색 사진: 흑백 → 대비 줄임 → 갈색 → 가장자리 어둡게 → 입자
+    img = bpy.data.images.load(path)
+    img.name = "family_photo"
+    pix = list(img.pixels)
+    rnd = random.Random(1950)
+    for i in range(0, len(pix), 4):
+        k = i // 4
+        u, v = (k % px) / px - 0.5, (k // px) / px - 0.5
+        lum = 0.30 * pix[i] + 0.59 * pix[i + 1] + 0.11 * pix[i + 2]
+        lum = 0.06 + 0.86 * lum ** 1.5
+        lum *= 1.0 - 0.9 * (u * u + v * v)
+        lum = min(1.0, max(0.0, lum + rnd.gauss(0, 0.025)))
+        pix[i], pix[i + 1], pix[i + 2] = lum * 1.06, lum * 0.92, lum * 0.72
+    img.pixels = pix
+    img.pack()
+    return img
+
+
+def put_photo(meshes, img):
+    """standing_picture_frame_01 의 그림(운하 사진)을 img 로 바꿈. 무늬가 남지 않게 노멀·거칠기 연결은 끊음."""
+    for o in meshes:
+        for slot in o.material_slots:
+            m = slot.material
+            if m is not None and "glass" in m.name:              # 유리 반사가 사진을 가리지 않게
+                b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+                for lk in list(b.inputs["Alpha"].links):
+                    m.node_tree.links.remove(lk)
+                b.inputs["Alpha"].default_value = 0.0
+            if m is None or "artwork" not in m.name:
+                continue
+            nt = m.node_tree
+            bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+            for name in ("Normal", "Roughness"):
+                for lk in list(bsdf.inputs[name].links):
+                    nt.links.remove(lk)
+            bsdf.inputs["Roughness"].default_value = 0.55
+            for lk in list(bsdf.inputs["Base Color"].links):
+                if lk.from_node.type == "TEX_IMAGE":
+                    lk.from_node.image = img
+
+
 def sc_c_photo():
+    """복도 사진 탁자: 맵과 같은 콘솔 위에 선 액자(옛 가족사진). 액자 오른쪽 아래에 기대 세운 카드가 힌트 자리."""
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood_dark"], 0, "table")
-    pbox(150, 160, 650, 780, 0.0, 0.02, M["brass"], 0.006, "frame")
-    pbox(190, 200, 610, 740, 0.02, 0.021, R.new_mat("sky", (0.42, 0.48, 0.52), 0.9), 0, "photo_sky")
-    pbox(190, 520, 610, 740, 0.021, 0.022, R.new_mat("ground", (0.25, 0.24, 0.17), 0.9), 0, "photo_ground")
-    # 사람 셋 (얼굴 없이 도형만): 할아버지, 어머니, 아이
-    for cx, top, w, col in ((300, 380, 110, (0.12, 0.10, 0.09)), (420, 400, 100, (0.45, 0.33, 0.25)),
-                            (510, 520, 70, (0.20, 0.24, 0.32))):
-        m = R.new_mat("fig_%d" % cx, col, 0.9)
-        pbox(cx - w / 2, top + 70, cx + w / 2, 740, 0.022, 0.023, m, 0.002, "body")
-        pcyl(cx, top + 30, 34 * w / 100, 0.022, 0.023, R.new_mat("face_%d" % cx, (0.55, 0.42, 0.33), 0.9), 32, "head")
-    hint_box("c_photo", 0.0, 0.003, M["paper"], 20, "card")
-    pcyl(170, 1080, 70, 0, 0.20, M["white"], 40, "vase")
-    pcyl(170, 1080, 40, 0.20, 0.201, M["dark"], 40, "vase_mouth")
-    dust_plane(0.025, hid="c_photo")
+    img = family_photo()
+    k = 2.2                                                       # 1px = 1/k mm (액자를 크게 보려고 모두 2.2배)
+    table = 830                                                   # 콘솔 윗면의 화면 높이
+    pbox(-20, -20, W + 20, H + 20, -1.62, -1.60, M["plaster"], 0, "wall")
+    pbox(-20, table + 260, W + 20, H + 20, -1.75, -1.73, M["plaster"], 0, "wall_low")
+    lay_asset("ClassicConsole_01", 520, 0, 1543 * k, top=table, z_top=0.0)
+    fw = 201 * k
+    meshes, fb = lay_asset("standing_picture_frame_01", 370, 0, fw, top=table - fw * 250 / 201, z_top=-0.55)
+    put_photo(meshes, img)
+    hint_box("c_photo", -0.50, -0.498, M["paper"], 20, "card")
+    dust_plane(0.01, l=fb[0], t=fb[1], r=fb[2], b=fb[3], hid="c_photo")          # 액자 유리 위와 카드 위
 
 
 def sc_c_clock():
+    """괘종시계: 맵과 같은 모델의 머리(문자판)와 몸통 윗부분. 몸통 문의 놋쇠 명판이 힌트 자리."""
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood_dark"], 0, "case")
-    pbox(60, 60, 740, 1220, 0.0, 0.006, M["wood"], 0.004, "panel")
-    pcyl(400, 450, 270, 0.006, 0.03, M["brass"], 96, "bezel")
-    pcyl(400, 450, 240, 0.03, 0.032, M["white"], 96, "face")
-    for i in range(12):
-        a = math.radians(i * 30)
-        ln = 34 if i % 3 == 0 else 20
-        cx, cy = 400 + math.sin(a) * (205 - ln / 2), 450 - math.cos(a) * (205 - ln / 2)
-        rbox(cx, cy, 10, ln, 0.032, 0.034, M["dark"], i * 30, 0, "tick")
-    rbox(400 + math.sin(math.radians(300)) * 60, 450 - math.cos(math.radians(300)) * 60, 14, 120,
-         0.034, 0.037, M["dark"], 300, 0.002, "hour_hand")
-    rbox(400 + math.sin(math.radians(50)) * 85, 450 - math.cos(math.radians(50)) * 85, 9, 170,
-         0.037, 0.040, M["dark"], 50, 0.002, "minute_hand")
-    pcyl(400, 450, 14, 0.040, 0.043, M["brass"], 24, "cap")
-    pbox(240, 790, 560, 880, 0.006, 0.012, M["brass"], 0.003, "plate")
-    for sx, sy in ((252, 802), (548, 802), (252, 868), (548, 868)):
-        pcyl(sx, sy, 6, 0.012, 0.014, M["metal_dark"], 16, "plate_screw")
-    pbox(280, 930, 520, 1200, 0.002, 0.004, M["glass"], 0.003, "window")
-    rbox(400, 1040, 8, 190, 0.004, 0.006, M["brass"], 0, 0, "rod")
-    pcyl(400, 1140, 60, 0.006, 0.012, M["brass"], 48, "bob")
-    dust_plane(0.045, hid="c_clock")
+    pbox(-20, -20, W + 20, H + 20, -0.62, -0.60, M["plaster"], 0, "wall")
+    lay_asset("vintage_grandfather_clock_01", 400, 0, 780, top=20)
+    x, y, w, h, _, _, _ = HINTS["c_clock"]
+    z = surface_z(x + w / 2, y + h / 2)
+    print("[inspect] 명판 자리 z %.3f" % z)
+    pbox(x - 25, y - 30, x + w + 25, y + h + 30, z, z + 0.004, M["brass"], 0.002, "plate")
+    for sx, sy in ((x - 13, y - 18), (x + w + 13, y - 18), (x - 13, y + h + 18), (x + w + 13, y + h + 18)):
+        pcyl(sx, sy, 6, z + 0.004, z + 0.006, M["metal_dark"], 16, "plate_screw")
+    dust_plane(0.002, hid="c_clock")
 
 
 def sc_w_toolchest():
@@ -317,16 +506,15 @@ def sc_v_portrait():
 def sc_c_guard_desk():
     """경비원 책상: 휴대용 무전기(안테나, 빈 표시창, 다이얼 손잡이)가 주인공. 옆에 순찰 일지 클립보드, 펜, 커피."""
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood"], 0, "desk")
-    # 순찰 일지: 왼쪽 위에 작게, 화면 밖으로 조금 잘림
-    board = R.new_mat("board", (0.30, 0.20, 0.12), 0.8)
-    rbox(95, 330, 300, 420, 0.0, 0.006, board, 8, 0.004, "clipboard")
-    rbox(95, 345, 270, 370, 0.006, 0.007, M["paper"], 8, 0.0, "sheet")
-    rbox(115, 128, 110, 50, 0.006, 0.02, M["metal"], 8, 0.006, "clip")
+    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["desk_top"], 0, "desk")          # 맵 책상과 같은 나무 상판
+    # 순찰 일지: 맵과 같은 클립보드 모델, 왼쪽 위에 작게, 화면 밖으로 조금 잘림
+    lay_asset("clipboard", 95, 330, 300, face="top", rot=8, z_top=0.046)
+    z = surface_z(95, 420) + 0.0005
+    rbox(92, 385, 236, 340, z, z + 0.0005, M["paper"], 8, 0.0, "sheet")
     for i in range(6):
         a = math.radians(8)
         dy = -90 + i * 45
-        rbox(95 - dy * math.sin(a), 345 + dy * math.cos(a), 220, 2, 0.007, 0.0075, M["canvas"], 8, 0.0, "row")
+        rbox(92 - dy * math.sin(a), 385 + dy * math.cos(a), 190, 2, z + 0.0005, z + 0.0008, M["canvas"], 8, 0.0, "row")
     rbox(140, 1010, 18, 300, 0.0, 0.018, R.new_mat("pen", (0.05, 0.07, 0.18), 0.4), 25, 0.006, "pen")
     pcyl(690, 1135, 62, 0.0, 0.10, M["white"], 48, "mug")
     pcyl(690, 1135, 50, 0.10, 0.101, R.new_mat("coffee", (0.08, 0.04, 0.02), 0.2), 48, "coffee")
@@ -436,8 +624,14 @@ def setup(scene):
     scene.world = w
 
 
+ROOM_OF = {"c_clock": "corridor", "c_photo": "corridor", "c_guard_desk": "corridor",
+           "w_toolchest": "workroom", "workbench": "workroom", "s_calendar": "storage", "s_crate_note": "storage",
+           "v_portrait": "vault"}
+
+
 def build(hid, scene):
-    R.make_materials()
+    CUR[0] = scene
+    R.make_materials(ROOM_OF.get(hid))         # 그 방 장면과 같은 재질 (벽·바닥·나무)
     R._M["dust"] = dust_material(0.30, 0.62, "dust")
     _, _, w, h, _, _, _ = HINTS[hid]
     R._M["dust_hint"] = dust_material(0.90, 0.98, "dust_hint",
