@@ -5,6 +5,8 @@
 
 예시 art 폴더(방 4개 블록아웃 + 계약 규격대로의 빈 그림)를 임시 폴더에 만들어
 통과하는지 보고, 한 군데씩 일부러 틀리게 바꿔 실패하는지 봅니다.
+기본 예시는 카메라 B(12/05) 다 끝난 상태: camera.csv 4개 방, 방 그림·_n·_z, fg 없음, lens.csv.
+legacy=True 는 예전(55° 카메라, 800×1280 방 그림 + 잘라 낸 fg) 상태입니다.
 예시만 따로 만들어 보려면:  python3 tools/test_check_assets.py --write-example 폴더
 """
 
@@ -35,7 +37,7 @@ def obj(id, kind, room, x, y, w="", h="", bm="", bs="", fg="", fg_x="", fg_y="",
                         fg, str(fg_x), str(fg_y), inspect, hint, str(order), target, note]))
 
 
-OBJECT_ROWS = [
+LEGACY_ROWS = [
     # corridor
     obj("c_wall_back", "wall", "corridor", 0, 0, 800, 300, 1, 1),
     obj("c_crate", "hide", "corridor", 560, 420, 140, 90, 1, 1, "fg_corridor_crate.png", 548, 300),
@@ -75,6 +77,9 @@ OBJECT_ROWS = [
     obj("v_from_s", "spawn", "vault", 400, 1180),
 ]
 
+# 카메라 B 방: 잘라 낸 전경(fg)을 쓰지 않음 (§3.2)
+OBJECT_ROWS = [dict(r, fg="", fg_x="", fg_y="") for r in LEGACY_ROWS]
+
 INSPECT_ROWS = [
     ["c_photo", 300, 640, 260, 90, -4, "print"],
     ["workbench", 300, 640, 260, 90, -4, "scratch"],
@@ -85,26 +90,38 @@ INSPECT_ROWS = [
 ]
 
 FULL = (800, 1280)
-IMAGES = {   # 이름: (너비, 높이, 투명)
+ROOM_B = (240, 300)                  # 예시의 카메라 B 방 그림 크기 (실제는 약 1300×1420, 검사가 빠르게 작게)
+FLOOR_B = (128, 209, 225)            # 카메라 B 에서 평평한 바닥 노멀 (§3.7)
+DEPTH_FILL = (10, 20, 0)             # 깊이 값 (R 위, G 아래, B = 0)
+COMMON_IMAGES = {   # 이름: (너비, 높이, 투명[, 채울 값])
     "safe_small_bg.png": FULL + (False,),
     "safe_main_bg.png": FULL + (False,),
     "safe_dial_knob.png": (512, 512, True),
-    "spr_player.png": (640, 512, True),
-    "spr_guard.png": (640, 512, True),
+    "spr_player.png": (960, 768, True),
+    "spr_guard.png": (960, 768, True),
+    "fx_smudge.png": (128, 128, True),
+    "ui_icon_inspect.png": (64, 64, True),
+}
+for _i in INSPECT_ROWS:
+    COMMON_IMAGES["obj_%s.png" % _i[0]] = FULL + (False,)
+for _o in LEGACY_ROWS:
+    if _o["kind"] == "inspect_dust":
+        COMMON_IMAGES["obj_%s_dust.png" % _o["inspect"]] = FULL + (True,)
+IMAGES = dict(COMMON_IMAGES)
+for _r in ROOMS_ROWS:
+    IMAGES[_r[1]] = ROOM_B + (False,)
+    IMAGES[_r[1][:-4] + "_n.png"] = ROOM_B + (False, FLOOR_B)
+    IMAGES[_r[1][:-4] + "_z.png"] = ROOM_B + (False, DEPTH_FILL)
+LEGACY_IMAGES = dict(COMMON_IMAGES, **{
     "fg_corridor_crate.png": (160, 220, True),
     "fg_workroom_pillar.png": (100, 380, True),
     "fg_storage_boxes.png": (180, 340, True),
     "fg_vault_pillar.png": (100, 380, True),
-    "fx_smudge.png": (128, 128, True),
-    "ui_icon_inspect.png": (64, 64, True),
-}
+})
 for _r in ROOMS_ROWS:
-    IMAGES[_r[1]] = FULL + (False,)
-for _i in INSPECT_ROWS:
-    IMAGES["obj_%s.png" % _i[0]] = FULL + (False,)
-for _o in OBJECT_ROWS:
-    if _o["kind"] == "inspect_dust":
-        IMAGES["obj_%s_dust.png" % _o["inspect"]] = FULL + (True,)
+    LEGACY_IMAGES[_r[1]] = FULL + (False,)
+CAMERA_ROWS = [[r[0], ROOM_B[0], ROOM_B[1], 30, 280, -3, 9] for r in ROOMS_ROWS]
+LENS_ROWS = [[k, f, 90 + f, 100] for k in ("player", "guard") for f in range(4)]
 
 
 def write_png(path, w, h, alpha, depth=8, color=None, fill=None):
@@ -139,17 +156,28 @@ def write_csv(path, header, rows):
             wr.writerow([r[k] for k in header] if isinstance(r, dict) else r)
 
 
-def write_example(art, objects=None, images=None, rooms=None, inspect=None, with_render=True):
+def write_example(art, objects=None, images=None, rooms=None, inspect=None, with_render=True, legacy=False,
+                  camera=None, lens=None):
     write_csv(os.path.join(art, "map", "rooms.csv"), check_assets.ROOMS_HEADER,
               ROOMS_ROWS if rooms is None else rooms)
-    write_csv(os.path.join(art, "map", "objects.csv"), H, OBJECT_ROWS if objects is None else objects)
+    default_rows = LEGACY_ROWS if legacy else OBJECT_ROWS
+    write_csv(os.path.join(art, "map", "objects.csv"), H, default_rows if objects is None else objects)
+    if not legacy:
+        write_csv(os.path.join(art, "map", "camera.csv"), check_assets.CAMERA_HEADER,
+                  CAMERA_ROWS if camera is None else camera)
+        with open(os.path.join(art, "CREDITS.md"), "w", encoding="utf-8") as f:
+            f.write("# credits\n")
+    if lens is not False:
+        write_csv(os.path.join(art, "map", "lens.csv"), check_assets.LENS_HEADER, LENS_ROWS if lens is None else lens)
     if inspect is not False:
         write_csv(os.path.join(art, "inspect", "inspect.csv"), check_assets.INSPECT_HEADER,
                   INSPECT_ROWS if inspect is None else inspect)
     if with_render:
         os.makedirs(os.path.join(art, "render"), exist_ok=True)
-        for name, (w, h, a) in (IMAGES if images is None else images).items():
-            write_png(os.path.join(art, "render", name), w, h, a)
+        default_images = LEGACY_IMAGES if legacy else IMAGES
+        for name, spec in (default_images if images is None else images).items():
+            write_png(os.path.join(art, "render", name), spec[0], spec[1], spec[2],
+                      fill=spec[3] if len(spec) > 3 else None)
 
 
 def edited(rows, oid, **changes):
@@ -214,7 +242,7 @@ class CheckAssetsTest(unittest.TestCase):
 
     def test_rgba_where_rgb_expected(self):
         write_example(self.art)
-        write_png(os.path.join(self.art, "render", "bg_room_vault.png"), 800, 1280, True)
+        write_png(os.path.join(self.art, "render", "bg_room_vault.png"), ROOM_B[0], ROOM_B[1], True)
         self.assertFails("투명이 필요 없는 그림인데 RGBA")
 
     def test_rgb_where_alpha_expected(self):
@@ -300,21 +328,28 @@ class CheckAssetsTest(unittest.TestCase):
         self.assertFails("순찰 1→2 직선이 'c_bench' 에 막힘")
 
     def test_room_without_hide(self):
-        write_example(self.art, objects=without(OBJECT_ROWS, "s_boxes"),
-                      images={k: v for k, v in IMAGES.items() if k != "fg_storage_boxes.png"})
+        write_example(self.art, objects=without(OBJECT_ROWS, "s_boxes"))
         self.assertFails("방 storage 에 hide 가 없음")
 
+    def test_legacy_example_passes(self):
+        """예전(55° 카메라) 상태: 오류 없음. camera.csv 가 없어 대기만."""
+        write_example(self.art, legacy=True)
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(rep.warnings, [])
+        self.assertTrue(any("camera.csv 가 아직 없음" in m for _, m in rep.pending))
+
     def test_hide_without_fg(self):
-        write_example(self.art, objects=edited(OBJECT_ROWS, "v_pillar", fg="", fg_x="", fg_y=""),
-                      images={k: v for k, v in IMAGES.items() if k != "fg_vault_pillar.png"})
+        write_example(self.art, legacy=True, objects=edited(LEGACY_ROWS, "v_pillar", fg="", fg_x="", fg_y=""),
+                      images={k: v for k, v in LEGACY_IMAGES.items() if k != "fg_vault_pillar.png"})
         self.assertFails("hide 는 fg")
 
     def test_fg_outside_screen(self):
-        write_example(self.art, objects=edited(OBJECT_ROWS, "c_crate", fg_x=700))
+        write_example(self.art, legacy=True, objects=edited(LEGACY_ROWS, "c_crate", fg_x=700))
         self.assertFails("전경 그림 160×220 를 (700,300)에 두면 화면 밖으로")
 
     def test_fg_rendered_but_no_position(self):
-        write_example(self.art, objects=edited(OBJECT_ROWS, "c_crate", fg_x="", fg_y=""))
+        write_example(self.art, legacy=True, objects=edited(LEGACY_ROWS, "c_crate", fg_x="", fg_y=""))
         self.assertFails("fg_x, fg_y 가 비어 있음")
 
     def test_k_hint_in_keypad_room(self):
@@ -347,11 +382,11 @@ class CheckAssetsTest(unittest.TestCase):
         write_example(self.art, rooms=rooms)
         self.assertFails("bg 는 'bg_room_vault.png'")
 
-    # ---- 노멀맵 (§3.7)
+    # ---- 노멀맵 (§3.7): 예전 상태(fg 노멀맵이 있는)로 시험
     FLOOR = (128, 201, 232)          # 55° 카메라에서 평평한 바닥
 
     def write_normals(self, credits=True, fill=FLOOR, fg_alpha=255, n_alpha=255):
-        write_example(self.art)
+        write_example(self.art, legacy=True)
         r = os.path.join(self.art, "render")
         for room in ("corridor", "workroom", "storage", "vault"):
             write_png(os.path.join(r, "bg_room_%s_n.png" % room), 800, 1280, False, fill=fill)
@@ -364,7 +399,7 @@ class CheckAssetsTest(unittest.TestCase):
     def test_normal_maps_pass(self):
         """방 4장 + fg 노멀맵: 통과하고, 노멀맵은 전체화면 25장 상한에 세지 않음."""
         self.write_normals()
-        rep = self.run_check(strict=True)
+        rep = self.run_check()
         self.assertEqual(rep.errors, [])
         self.assertEqual(rep.warnings, [])
 
@@ -396,6 +431,99 @@ class CheckAssetsTest(unittest.TestCase):
     def test_normal_needs_credits(self):
         self.write_normals(credits=False)
         self.assertFails("CREDITS.md 이 없음")
+
+
+    # ---- 카메라 B (§3.2, §3.8, §4.4, §3.3 렌즈 자리)
+    def test_camera_b_room_wrong_size(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "bg_room_corridor.png"), 800, 1280, False)
+        self.assertFails("크기 800×1280 (기대 240×300)")
+
+    def test_camera_b_normal_size_follows_camera(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "bg_room_vault_n.png"), 800, 1280, False, fill=FLOOR_B)
+        self.assertFails("bg_room_vault_n.png: 크기 800×1280 (기대 240×300)")
+
+    def test_depth_bad_blue(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "bg_room_storage_z.png"), ROOM_B[0], ROOM_B[1], False,
+                  fill=(10, 20, 7))
+        self.assertFails("B 가 0(깊이 값) 도 255(빈 곳) 도 아닌 픽셀")
+
+    def test_depth_bad_empty(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "bg_room_storage_z.png"), ROOM_B[0], ROOM_B[1], False,
+                  fill=(10, 20, 255))
+        self.assertFails("빈 곳(B = 255)인데 (255, 255, 255) 가 아닌 픽셀")
+
+    def test_depth_missing_is_pending(self):
+        write_example(self.art, images={k: v for k, v in IMAGES.items() if k != "bg_room_vault_z.png"})
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("bg_room_vault_z.png 이 아직 없음" in m for _, m in rep.pending))
+        self.assertFails("bg_room_vault_z.png 이 아직 없음", strict=True)
+
+    def test_depth_for_room_without_camera(self):
+        write_example(self.art, legacy=True)
+        write_png(os.path.join(self.art, "render", "bg_room_vault_z.png"), 800, 1280, False, fill=DEPTH_FILL)
+        self.assertFails("camera.csv 에 없는 방의 깊이 그림")
+
+    def test_camera_csv_missing_room(self):
+        """7a: 복도만 카메라 B. 나머지 방은 예전 그림 그대로 대기 (strict 에서는 오류)."""
+        images = dict(LEGACY_IMAGES)
+        for k in [k for k in images if k.startswith("fg_corridor_")]:
+            del images[k]
+        for k in [k for k in IMAGES if k.startswith("bg_room_corridor")]:
+            images[k] = IMAGES[k]
+        rows = [dict(r, fg="", fg_x="", fg_y="") if r["room"] == "corridor" else r for r in LEGACY_ROWS]
+        write_example(self.art, objects=rows, images=images, camera=CAMERA_ROWS[:1])
+        with open(os.path.join(self.art, "CREDITS.md"), "w", encoding="utf-8") as f:
+            f.write("# credits\n")
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(rep.warnings, [])
+        self.assertTrue(any("camera.csv 에 방 'vault' 이 아직 없음" in m for _, m in rep.pending))
+        self.assertFails("camera.csv 에 방 'workroom' 이 아직 없음", strict=True)
+
+    def test_camera_bad_values(self):
+        write_example(self.art, camera=[r if r[0] != "vault" else ["vault", 240, 300, 30, 280, 9, -3]
+                                        for r in CAMERA_ROWS])
+        self.assertFails("zmin(9) 이 zmax(-3) 보다 작아야 함")
+        write_example(self.art, camera=[r if r[0] != "vault" else ["vault", 3000, 300, 30, 280, -3, 9]
+                                        for r in CAMERA_ROWS])
+        self.assertFails("width, height 는 1~2048")
+
+    def test_fg_left_in_camera_b_room(self):
+        write_example(self.art, objects=LEGACY_ROWS)
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("카메라 B 방(camera.csv)인데 fg 가 남아 있음" in m for _, m in rep.warnings))
+
+    def test_old_fg_image_in_camera_b_room(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "fg_corridor_crate.png"), 160, 220, True)
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("카메라 B 방의 예전 전경 그림" in m for _, m in rep.warnings))
+
+    def test_old_sprite_size(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "spr_guard.png"), 640, 512, True)
+        self.assertFails("크기 640×512 (기대 960×768)")
+
+    def test_lens_missing_facing(self):
+        write_example(self.art, lens=LENS_ROWS[:-1])
+        self.assertFails("guard 방향 3 의 렌즈 자리가 없음")
+
+    def test_lens_outside_cell(self):
+        write_example(self.art, lens=[r if r[:2] != ["player", 0] else ["player", 0, 200, 100] for r in LENS_ROWS])
+        self.assertFails("칸(192×192) 안의 픽셀")
+
+    def test_lens_missing_file_is_pending(self):
+        write_example(self.art, lens=False)
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("lens.csv 가 아직 없음" in m for _, m in rep.pending))
 
 
 if __name__ == "__main__":
