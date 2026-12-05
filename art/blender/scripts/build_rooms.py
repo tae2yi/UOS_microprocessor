@@ -41,7 +41,8 @@ TEX_SIZE = {"herringbone_parquet": 3.4, "plastered_wall_04": 3.2, "concrete_floo
 # 방마다 바닥·벽·벽 아래 판자·벽 윗면
 ROOM_SURF = {
     "corridor": {"floor": "herringbone_parquet", "wall": "plastered_wall_04", "wainscot": True},
-    "workroom": {"floor": "concrete_floor_worn_001", "wall": "grey_plaster_02", "wainscot": False},
+    "workroom": {"floor": "concrete_floor_worn_001", "wall": "plastered_wall_04", "wainscot": False,
+                 "wall_tint": (0.62, 0.64, 0.64)},
     "storage": {"floor": "garage_floor", "wall": "painted_brick", "wainscot": False},
     "vault": {"floor": "marble_01", "wall": "plastered_wall_04", "wainscot": True},
 }
@@ -138,11 +139,12 @@ def tex_path(tex, kind):
 
 
 def pbr(name, tex, tint=(1.0, 1.0, 1.0), rough=1.0, normal=1.0, scale=1.0, metal=0.0, rot=0.0, spec=0.25,
-        sat=1.0, vary=0.0, hue=0.5):
+        sat=1.0, vary=0.0, hue=0.5, color=None):
     """Poly Haven 텍스처 재질 (색·거칠기·노멀맵). 좌표는 box() 의 미터 단위 UV.
     tint 는 색에 곱하고, rough 는 거칠기에 곱하고, scale 은 텍스처 한 장 크기에 곱합니다.
     spec(반사 세기)은 기본보다 낮춰, 천장 빛이 바닥에 비쳐 번들거리지 않게 합니다.
-    sat 는 채도, vary 는 큰 얼룩(밝기 ±vary)으로 텍스처 반복이 덜 보이게 합니다."""
+    sat 는 채도, vary 는 큰 얼룩(밝기 ±vary)으로 텍스처 반복이 덜 보이게 합니다.
+    color 를 주면 텍스처의 밝기 변화(나뭇결)만 남기고 색을 그 값으로 바꿉니다 (tint 대신)."""
     m = bpy.data.materials.new(name)
     if m.node_tree is None:
         m.use_nodes = True
@@ -171,6 +173,17 @@ def pbr(name, tex, tint=(1.0, 1.0, 1.0), rough=1.0, normal=1.0, scale=1.0, metal
     mul.inputs["B"].default_value = tuple(tint) + (1.0,)
     nt.links.new(diff.outputs["Color"], mul.inputs["A"])
     col = mul.outputs["Result"]
+    if color is not None:
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(diff.outputs["Color"], bw.inputs["Color"])
+        mr = nt.nodes.new("ShaderNodeMapRange")
+        mr.inputs["From Min"].default_value = 0.0
+        mr.inputs["From Max"].default_value = 0.25
+        mr.inputs["To Min"].default_value = 0.55
+        mr.inputs["To Max"].default_value = 1.35
+        nt.links.new(bw.outputs["Val"], mr.inputs["Value"])
+        mul.inputs["B"].default_value = tuple(color) + (1.0,)
+        nt.links.new(mr.outputs["Result"], mul.inputs["A"])
     if sat != 1.0 or hue != 0.5:
         hs = nt.nodes.new("ShaderNodeHueSaturation")
         hs.inputs["Saturation"].default_value = sat
@@ -270,16 +283,17 @@ def make_materials_hq(room):
     _M.update(
         floor=pbr("floor", surf["floor"], rot=90 if surf["floor"] == "herringbone_parquet" else 0,
                   rough=1.4, spec=0.15, vary=0.12, normal=FLOOR_NORMAL),
-        plaster=pbr("plaster", surf["wall"], tint=(0.92, 0.88, 0.80), normal=1.5, vary=0.06),
+        plaster=pbr("plaster", surf["wall"], tint=surf.get("wall_tint", (0.92, 0.88, 0.80)), normal=1.5, vary=0.06,
+                    scale=surf.get("wall_scale", 1.0)),
         desk_top=textured("desk_top", (0.34, 0.22, 0.13), (0.44, 0.30, 0.18), 5, (1, 12, 1), rough=0.6, bump=0.2),
-        wall_top=pbr("wall_top", "grey_plaster_02", tint=(0.42, 0.40, 0.38), normal=0.8),
+        wall_top=pbr("wall_top", "grey_plaster_02", tint=(0.42, 0.40, 0.38), normal=0.8, scale=2.5),
         wainscot=pbr("wainscot", "dark_wood", tint=(0.85, 0.80, 0.75), rot=90),
-        wood=pbr("wood", "dark_wood", tint=(1.35, 1.15, 1.0), rot=90),
+        wood=pbr("wood", "dark_wood", color=(0.20, 0.12, 0.065), rot=90),
         wood_dark=pbr("wood_dark", "dark_wood", tint=(0.6, 0.55, 0.5), rot=90),
-        wood_light=pbr("wood_light", "dark_wood", tint=(2.2, 1.85, 1.5), rot=90),
+        wood_light=pbr("wood_light", "dark_wood", color=(0.40, 0.27, 0.15), rot=90),
         metal=pbr("metal", "metal_plate_02", tint=(0.8, 0.8, 0.8), metal=1.0, rough=0.8),
         metal_dark=pbr("metal_dark", "metal_plate_02", tint=(0.25, 0.26, 0.27), metal=0.7),
-        machine=pbr("machine", "metal_plate_02", tint=(0.35, 0.5, 0.42), metal=0.3),
+        machine=pbr("machine", "metal_plate_02", color=(0.10, 0.17, 0.13), metal=0.25),
         brass=new_mat("brass", (0.62, 0.44, 0.20), 0.38, 1.0),
         safe=pbr("safe", "metal_plate_02", tint=(0.07, 0.15, 0.10), metal=0.4, rough=0.9),
         red=pbr("red", "metal_plate_02", tint=(0.7, 0.12, 0.08), metal=0.2),
@@ -453,10 +467,13 @@ def m_wall(x0, y0, x1, y1, h, r):
         box(x0, y0, h - 0.002, x1, y1, h + 0.001, _M["wall_top"], 0)
     if r["_y"] + r["_h"] >= 1240 and (y1 - y0) > (x1 - x0):
         box(x0, y0 - 0.004, 0, x1, y0 + 0.004, h, _M["wall_top"], 0)       # 앞쪽에서 잘린 옆 벽 끝면은 어둡게
-    if (x1 - x0) > (y1 - y0):               # 뒤쪽 벽: 아래 판자벽 + 걸레받이
+    wainscot = not HQ[0] or ROOM_SURF.get(r["room"], {}).get("wainscot", True)
+    if (x1 - x0) > (y1 - y0) and wainscot:   # 뒤쪽 벽: 아래 판자벽 + 걸레받이
         box(x0, y0 - 0.025, 0, x1, y0 + 0.01, 1.0, _M["wainscot"], 0.006)
         box(x0, y0 - 0.035, 0.98, x1, y0 + 0.01, 1.04, _M["wood_dark"], 0.006)
         box(x0, y0 - 0.035, 0, x1, y0, 0.12, _M["wood_dark"], 0.004)
+    elif (x1 - x0) > (y1 - y0):              # 판자벽 없는 방: 낮은 걸레받이만
+        box(x0, y0 - 0.02, 0, x1, y0, 0.15, _M["wall_top"], 0.004)
 
 
 def m_door(x0, y0, x1, y1, h, r):
@@ -745,11 +762,85 @@ def hq_photo(x0, y0, x1, y1, h, r):
                 rot=-15, back=False)
 
 
+def hq_toolchest(x0, y0, x1, y1, h, r):
+    place_asset("metal_tool_chest", x0, y0, x1, y1, h)
+
+
+def hq_workbench(x0, y0, x1, y1, h, r):
+    """작업대는 발자국(2.7×1.4m)에 맞는 에셋이 없어 직접 짓고, 위에 바이스·공구함을 올립니다."""
+    box(x0, y0, h - 0.07, x1, y1, h, _M["wood_light"], 0.012)
+    legs(x0, y0, x1, y1, h - 0.07, _M["wood"], 0.09, 0.05)
+    box(x0 + 0.08, y0 + 0.08, 0.16, x1 - 0.08, y1 - 0.08, 0.20, _M["wood"], 0.006)
+    place_asset("bench_vice_01", x0 + 0.05, y0 - 0.05, x0 + 0.45, y0 + 0.40, z0=h, scale=1.3, rot=90, back=False)
+    place_asset("metal_toolbox", x0 + 1.0, y1 - 0.55, x0 + 1.6, y1 - 0.10, z0=h, scale=1.5, rot=-12)
+    place_asset("old_drill_press", x1 - 0.70, y1 - 0.70, x1 - 0.10, y1 - 0.05, z0=h, scale=0.8)
+    rnd = random.Random("workbench")
+    for i in range(4):                       # 잔 공구 (나무 손잡이·쇠막대)
+        px = x0 + 0.8 + i * 0.32
+        box(px, y0 + 0.2 + rnd.random() * 0.3, h, px + 0.04, y0 + 0.45 + rnd.random() * 0.3, h + 0.03,
+            _M["metal"] if i % 2 else _M["wood_dark"], 0.004)
+
+
+def hq_shelf(x0, y0, x1, y1, h, r):
+    """철제 선반 두 개를 나란히 (발자국 너비 2m)."""
+    mid = (x0 + x1) / 2
+    shelves = [place_asset("steel_frame_shelves_01", a, y0, b, y1, h) for a, b in ((x0, mid), (mid, x1))]
+    top = shelves[0][5]
+    levels = [0.299, 0.533, 0.771]           # 선반 판 윗면 높이 (모델에서 잰 0.64·1.14·1.65m ÷ 2.14m)
+    for i, (sx0, sy0, _, sx1, sy1, _) in enumerate(shelves):
+        for j, f in enumerate(levels):
+            if (i + j) % 3 == 2:
+                continue
+            z = top * f
+            name = ("cardboard_box_01", "metal_toolbox", "wooden_crate_01")[(i + j) % 3]
+            place_asset(name, sx0 + 0.08, sy0 + 0.05, sx1 - 0.08, sy1 - 0.04, 0.32, z0=z, rot=0 if j % 2 else 90)
+
+
 HQ_BUILDERS = {"c_clock": hq_clock, "c_guard_desk": hq_guard_desk, "c_cabinet": hq_cabinet,
-               "c_bench": hq_bench, "c_photo": hq_photo}
+               "c_bench": hq_bench, "c_photo": hq_photo,
+               "w_toolchest": hq_toolchest, "workbench": hq_workbench, "w_shelf": hq_shelf}
 
 
 # ---------------------------------------------------------------- 방 장식 (충돌 없는 것만)
+
+def stain(cx, cy, r, seed):
+    """바닥 얼룩: 납작한 원판에 노이즈로 가장자리가 들쭉날쭉한 반투명 어둠."""
+    m = bpy.data.materials.new("stain_%d" % seed)
+    if m.node_tree is None:
+        m.use_nodes = True
+    nt = m.node_tree
+    b = _bsdf(m)
+    b.inputs["Base Color"].default_value = (0.015, 0.013, 0.012, 1)
+    b.inputs["Roughness"].default_value = 0.35
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    nz = nt.nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 3.0
+    nz.inputs["Detail"].default_value = 6.0
+    nz.noise_dimensions = "4D"
+    nz.inputs["W"].default_value = seed
+    gr = nt.nodes.new("ShaderNodeTexGradient")
+    gr.gradient_type = "SPHERICAL"
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = (1.0 / r, 1.0 / r, 1.0)
+    mp.inputs["Location"].default_value = (0, 0, 0)
+    mul = nt.nodes.new("ShaderNodeMath")
+    mul.operation = "MULTIPLY"
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.inputs["From Min"].default_value = 0.18
+    ramp.inputs["From Max"].default_value = 0.32
+    ramp.inputs["To Max"].default_value = 0.4
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], gr.inputs["Vector"])
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    nt.links.new(gr.outputs["Fac"], mul.inputs[0])
+    nt.links.new(nz.outputs["Fac"], mul.inputs[1])
+    nt.links.new(mul.outputs["Value"], ramp.inputs["Value"])
+    nt.links.new(ramp.outputs["Result"], b.inputs["Alpha"])
+    ob = cyl(0, 0, r * 1.3, 0.001, 0.0015, m, 32, name="stain")
+    ob.location = (cx, cy, 0)
+    return ob
+
+
 
 def decorate(room, scene, coll):
     COLL[0] = coll
@@ -778,6 +869,9 @@ def decorate(room, scene, coll):
             px = x0 + 0.15 + i * (x1 - x0 - 0.3) / 7
             ln = 0.15 + rnd.random() * 0.35
             box(px, yb - 0.04, 2.15 - ln, px + 0.04, yb - 0.02, 2.15, _M["metal"] if i % 2 else _M["wood_dark"], 0.003)
+    if room == "workroom" and HQ[0]:         # 바닥 기름 얼룩 (평평해서 막는 물체로 보이지 않음)
+        for i, (px, py, rx) in enumerate(((180, 1080, 0.5), (640, 380, 0.35), (470, 640, 0.22))):
+            stain(*render.px_to_floor(px, py), rx, i)
     if room == "storage":                    # 뒤쪽 벽 높은 선반
         _, yb = render.px_to_floor(0, 270)
         for a, b in ((560, 760), (40, 100)):
