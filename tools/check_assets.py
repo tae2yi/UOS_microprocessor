@@ -23,7 +23,7 @@ import sys
 
 SCREEN_W, SCREEN_H = 800, 1280          # §2 화면
 MAX_TEX = 1024                          # 전체화면이 아닌 그림의 한 변 최대 (work-split §5.2)
-FULLSCREEN_TARGET = 24                  # §5 전체화면 그림 20장 안팎
+FULLSCREEN_TARGET = 25                  # §5 전체화면 그림 25장까지 (12/05 계약 변경)
 GITHUB_HARD_MB, GITHUB_WARN_MB = 100, 50
 
 ROOMS = ["corridor", "workroom", "storage", "vault"]   # §3.2
@@ -274,7 +274,7 @@ def check_render(art, rep):
     if images:
         rep.info("render PNG %d개 (전체화면 %d장, 텍스처 메모리 약 %.1fMB)" % (len(images), full_count, mem / 1048576.0))
     if full_count > FULLSCREEN_TARGET:
-        rep.warn("전체화면 그림이 %d장. 계약 목표 20장 안팎을 넘으면 맥과 먼저 상의 (§5)" % full_count)
+        rep.warn("전체화면 그림이 %d장. 계약 상한 %d장을 넘으면 맥과 먼저 상의 (§5)" % (full_count, FULLSCREEN_TARGET))
     return images
 
 

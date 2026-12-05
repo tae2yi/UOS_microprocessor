@@ -147,3 +147,21 @@ blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/pr
 - 기준점 아래 여유가 8px(배율 포함 바닥 깊이 약 11cm)뿐이라 두 발을 붙여 세우고 신발 앞뒤를 짧게 둡니다. 옆 방향 걷기는 다리를 앞뒤로 흔들고 뒤 다리 무릎을 굽히며, 앞·뒤 방향은 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
 - 비교 미리보기(`sprites_turnaround.jpg`)는 시안 아래에 같은 방향의 서 있는 칸을 3배로 놓습니다.
 - 발밑 그림자는 넣지 않습니다 (앱이 기준점에 타원을 그리는 쪽이 싸고 칸 경계 문제가 없음).
+
+## 키패드·UI (`build_ui.py`, `preview_ui.py`)
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_ui.py      # → fx_smudge.png, ui_icon_*.png (바로 그림) + art/blender/ui.blend
+py tools/render.py still art/blender/ui.blend bg_keypad
+py tools/render.py still art/blender/ui.blend ui_title_bg
+py tools/render.py still art/blender/ui.blend ui_letter_bg
+py tools/render.py still art/blender/ui.blend ui_logo --size 640x118   # 크기는 build_ui.py 가 출력
+blender -b --factory-startup -P art/blender/scripts/preview_ui.py -- art/preview/ui.jpg
+```
+
+- `bg_keypad`: 나무 문 위 금속 키패드. 키는 계약 §3.5 좌표(지름 120px)의 둥근 버튼이고 바깥을 가리키는 화살표와 가운데 점만 있습니다. 정면 정사영 1px = 1mm라 키 자리 픽셀이 그대로 장면 좌표입니다.
+- `fx_smudge`: 128×128 투명. 소용돌이 지문 무늬를 numpy로 그립니다 (알파 최대 약 0.6, 가장자리 0). 앱이 코드에 든 키 가운데에 겹칩니다.
+- `ui_title_bg`: 어두운 공방 구석의 녹색 금고(작은 금고 문을 그대로 씀), 바닥에 세운 손전등, 배낭. 위쪽은 로고, 아래쪽은 글자 자리로 비워 둡니다. 스토리보드 sb_01의 인물은 넣지 않았습니다 (큰 화면에서 도형 인물은 어색함).
+- `ui_letter_bg`: 세 번 접었다 편 오래된 편지지. 왼쪽 위에서 비스듬한 빛으로 접힌 자국이 보이고, 가장자리가 바랬습니다. 글은 앱이 씁니다.
+- `ui_logo`: "SILENT DIAL" 황동 글자 (Noto Serif Bold, OFL, 작은 대문자). 글꼴은 윈도우·맥 기본 위치에서 찾고, 그림으로 굳혀 넣으므로 앱에는 필요 없습니다.
+- `ui_icon_*`: 64×64 흰색 선(굵기 4px). 4배 격자에서 거리장으로 그린 뒤 줄입니다.
