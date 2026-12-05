@@ -21,7 +21,7 @@ art/
     layout_<room>.png   배치도 (사람이 보는 참고용, 앱은 안 씀)
   inspect/
     inspect.csv         물건 확대 화면의 힌트 글씨 자리 (§4.3)
-  fonts/                화면 글꼴 (OFL 등 재배포 가능한 것만)
+  fonts/                (12/05: 화면 글자를 영어로 바꿔 쓰지 않음)
   preview/              PR 미리보기 그림 (사람이 보는 용도, 앱과 검사기는 안 씀)
 tools/
   check_assets.py       이 문서의 규칙 검사기 (§6)
@@ -114,7 +114,7 @@ tools/
 | `ui_letter_bg.png` | 800×1280 | 없음 | 편지지. 편지 글은 앱이 그림 |
 | `ui_icon_<name>.png` | 64×64 | 있음 | 흰색 선 아이콘: `inspect`(돋보기), `safe`, `keypad`, `stetho`, `alert`(!), `question`(?), `exit`(화살표) |
 
-- 화면 글자는 한국어로 쓰고, 글꼴은 `art/fonts/`에 둡니다: UI용 고딕 1종, 힌트 손글씨용 1종 (예: Noto Sans KR, 나눔손글씨 펜 — 둘 다 OFL).
+- 화면 글자는 **영어**입니다 (12/05 변경). 안드로이드 기본 글꼴(Roboto, Droid Serif, monospace)로 그리므로 `art/fonts/`는 필요 없습니다. 힌트 손글씨 느낌은 앱이 기본 글꼴의 기울임·색으로 냅니다.
 - 패널·테두리·게이지는 앱이 그립니다 (반투명 검정, 1px 연회색 선, 강조색 주황 1가지).
 
 ## 4. 좌표표
@@ -209,6 +209,6 @@ workbench,300,640,260,90,-4,scratch
 | 3 | `bg_room_*` 4장, `fg_*` | 맵 화면 | 12/10 |
 | 4 | `spr_player.png`, `spr_guard.png` | 캐릭터 | 12/11 |
 | 5 | `obj_*`, `inspect.csv`, `safe_*_open`, `safe_main_bg` | 조사·힌트, 금고 열림 | 12/13 |
-| 6 | `bg_keypad.png`, `fx_smudge.png`, `ui_*`, 글꼴 | 키패드, 타이틀·결과 | 12/15 |
+| 6 | `bg_keypad.png`, `fx_smudge.png`, `ui_*` (글꼴은 12/05 영어로 바꾸며 뺌) | 키패드, 타이틀·결과 | 12/15 |
 
 날짜는 [work-split.md §7](work-split.md#7-일정에-맞춘-흐름)의 흐름을 12/05 기준으로 당긴 것입니다 (잠정).

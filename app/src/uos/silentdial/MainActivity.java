@@ -64,8 +64,8 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         }
         hub.start();
 
-        String msg = (!Native.LOADED ? "장치 라이브러리 없음: 화면만 동작 (키보드·터치로 조작)"
-                : "보드 장치 " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas 렌더러" : "");
+        String msg = (!Native.LOADED ? "No device library: screen only (keyboard / touch)"
+                : "Board devices " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas renderer" : "");
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 
