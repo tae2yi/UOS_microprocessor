@@ -266,27 +266,28 @@ final class Overlay {
     private void drawIntro(RenderSnapshot s) {
         IntroScript.Shot[] shots = IntroScript.of(s.map);
         if (s.introShot < 0 || s.introShot >= shots.length) return;
+        IntroScript.Shot sh = shots[s.introShot];
         boolean last = s.introShot == shots.length - 1;
         long ms = stage.shotMs(now);
-        int shown = (int) Math.max(0, (ms - TYPE_DELAY) * TYPE_CPS / 1000);
-        String[] lines = shots[s.introShot].lines;
         float y = 1280 - Stage.BAR_PX - 120;
-        for (String l : lines) {
+        if (sh.label != null && ms > 250) {   // 장면 라벨: 자막보다 먼저 살짝 나타남
+            int a = (int) Math.min(255, (ms - 250) * 255 / 400);
+            text(sh.label, 400, y - 58, condSemi, 22, (a << 24) | (BRASS & 0xffffff), Paint.Align.CENTER, 8, true);
+            fill.setColor(((a * 0x90 / 255) << 24) | (BRASS & 0xffffff));
+            c.drawRect(360, y - 44, 440, y - 43, fill);
+        }
+        int shown = (int) Math.max(0, (ms - TYPE_DELAY) * TYPE_CPS / 1000);
+        for (String l : sh.lines) {
             String part = l.substring(0, Math.min(l.length(), Math.max(0, shown)));
             shown -= l.length();
             if (!part.isEmpty()) {
-                tp.setTypeface(serifMed); tp.setTextSize(42);
+                tp.setTypeface(serifMed); tp.setTextSize(40);
                 float x0 = 400 - tp.measureText(l) / 2;   // 다 쓴 줄 기준으로 가운데 → 타이핑 중에 흔들리지 않음
-                text(part, x0, y, serifMed, 42, INK, Paint.Align.LEFT, 0, true);
+                text(part, x0, y, serifMed, 40, INK, Paint.Align.LEFT, 0, true);
             }
-            y += 54;
+            y += 52;
         }
-        if (last && logo != null && ms > 600) {
-            int a = (int) Math.min(255, (ms - 600) / 4);
-            Paint lp = new Paint(Paint.FILTER_BITMAP_FLAG); lp.setAlpha(a);
-            c.drawBitmap(logo, (800 - logo.getWidth()) / 2f, 150, lp);
-        }
-        if (last) footer(1280 - Stage.BAR_PX / 2f + 9, "center", "BEGIN", "left", "BACK");
+        if (last) footer(1280 - Stage.BAR_PX / 2f + 9, "center", "BEGIN");
         else footer(1280 - Stage.BAR_PX / 2f + 9, "center", "NEXT", "down", "SKIP STORY");
     }
 

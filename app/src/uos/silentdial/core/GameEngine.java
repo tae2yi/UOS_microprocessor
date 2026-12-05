@@ -191,8 +191,8 @@ public final class GameEngine {
         if (now - lastDialMs > DIAL_IDLE_MS) dialSpeed = 0;
         switch (phase) {
             case BOOT: enter(Phase.TITLE); break;
-            case INTRO:   // 마지막 샷 전까지는 저절로 넘김
-                if (introShot < IntroScript.of(mapMode).length - 1 && now - shotStartMs >= INTRO_SHOT_MS) nextShot();
+            case INTRO:   // 장면 길이만큼 지나면 다음 장면, 마지막 장면이 끝나면 게임 시작
+                if (now - shotStartMs >= IntroScript.of(mapMode)[introShot].durMs) nextShot();
                 break;
             case READY:
                 if (now - phaseStartMs >= READY_MS) {

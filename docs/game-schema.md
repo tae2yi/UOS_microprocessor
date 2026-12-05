@@ -276,7 +276,7 @@ final class GameEvent {
 ### 5.1 게임 단계 `Phase`
 
 ```
- BOOT ─▶ TITLE ──START──▶ DIFFICULTY ──가운데──▶ INTRO ──마지막 샷 가운데 / 아래──▶ READY (3초) ──▶ PLAYING ──┐
+ BOOT ─▶ TITLE ──START──▶ DIFFICULTY ──가운데──▶ INTRO ──끝나면 / 아래──▶ READY (3초) ──▶ PLAYING ──┐
   │        │  ▲                                                                              │ 메인 금고 열림
   │        │  └── HOW_TO / RANKING                                                           │ (맵 버전, ESCAPE_ENABLED)
   ▼        │                                                                                 ▼
@@ -290,7 +290,7 @@ final class GameEvent {
 ```
 
 - READY 3초 동안 CDS 밝음 기준(`cdsBright`)과 습도 기준선을 잽니다. 이때 CDS를 가리지 말라는 안내를 띄웁니다.
-- INTRO (12/05 사용자 결정, [story.md §3.3](story.md#33-표현-방법)): 정지 샷 `IntroScript.MAP` 6장 / `IntroScript.SAFE` 5장. 샷은 `INTRO_SHOT_MS`(6000)마다 저절로 넘어가고 마지막 샷은 가운데를 기다립니다. **가운데 = 다음 샷 (마지막이면 시작), 아래 = 건너뛰고 바로 시작, 왼쪽 = 난이도로.** 스냅샷: `introShot`, `introShotMs`, `phaseMs`. LCD: `THE WORKSHOP 1/6` / `C:NEXT  D:SKIP`.
+- INTRO (12/06 사용자 결정, [story.md §3.3](story.md#33-표현-방법)): 영상 한 편(`assets/video/intro.mp4`, 약 44초)을 장면 7개(`IntroScript.MAP` / `SAFE`, 같은 영상에 자막만 다름)로 나눠 컷신처럼 보여 줍니다. 장면은 제 길이(`Shot.durMs`)만큼 지나면 저절로 넘어가고, **마지막 장면(금고가 열리며 빛 → 어둠)이 끝나면 바로 READY.** **가운데 = 다음 장면 (마지막이면 시작), 아래 = 건너뛰고 바로 시작, 왼쪽 = 난이도로.** 스냅샷: `introShot`, `introShotMs`, `phaseMs`. LCD: `THE WORKSHOP 1/7` / `C:NEXT  D:SKIP`.
 - 화면 연출 (앱 `gfx/Stage`, `gfx/Overlay`, 규칙에는 영향 없음): 화면이 바뀌면 글자 층이 아래에서 떠오르며 나타남, 인트로·준비·결과로 들어갈 때 검정에서 밝아짐, 잡히면 붉게·금고가 열리면 금빛으로 번쩍, 타이틀은 키아트를 천천히 줌 + 먼지 + 비네트.
 
 ### 5.2 PLAYING 내부: 화면 모드 `Mode`

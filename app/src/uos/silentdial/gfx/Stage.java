@@ -2,7 +2,6 @@ package uos.silentdial.gfx;
 
 import android.graphics.Bitmap;
 
-import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.IntroScript;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Mode;
@@ -18,8 +17,26 @@ import uos.silentdial.core.Types.Phase;
  * <li>효과: 잡히면 붉게 번쩍, 금고가 열리면 금빛으로 번쩍</li>
  * </ul>
  * 시간은 렌더 쪽 시계로 잰다 (스냅샷은 엔진 틱마다만 바뀌어서 그대로 쓰면 끊겨 보임).
+ * 인트로 영상(Movie, GL만)이 있으면 그 영상을 컷신 틀(띠·그늘·자막) 안에 틀고, 없거나 실패하면 정지 그림으로 한다.
  */
 final class Stage {
+    /** 인트로 영상 재생 (GL 렌더러가 넣음). 모두 렌더 스레드에서 부른다. */
+    interface Movie {
+        void play(String asset, long startMs);
+        void seek(long ms);
+        void stop();
+        long positionMs();      // 재생 전이면 -1
+        boolean ready();        // 그릴 프레임이 있음
+        boolean failed();
+        void draw(float alpha); // 화면에 꽉 차게
+    }
+
+    private Movie movie;
+
+    void setMovie(Movie m) { movie = m; }
+
+    /** GL 문맥을 새로 만든 뒤: 다음 track에서 지금 화면을 처음 들어온 것처럼 다룸 (인트로면 영상을 다시 틂). */
+    void restart() { phase = null; shot = -1; }
     static final int SHOT_FADE_MS = 700, UI_IN_MS = 380, BAR_PX = 72;
 
     private final Bitmap vignette = Art.vignette(), scrim = Art.scrim(), dot = Art.blob();
@@ -37,7 +54,8 @@ final class Stage {
     /** 매 프레임 처음에 부름: 화면·샷이 바뀐 때를 잰다. */
     void track(RenderSnapshot s, long now) {
         if (s.phase != phase) {
-            if (phase == Phase.INTRO) release = true;
+            if (phase == Phase.INTRO) { release = true; if (movie != null) movie.stop(); }
+            if (s.phase == Phase.INTRO && movie != null && !movie.failed()) movie.play(IntroScript.VIDEO, IntroScript.of(s.map)[Math.max(0, s.introShot)].startMs);
             fromPhase = phase;
             phase = s.phase; phaseAt = now; uiAt = now;
             if (s.phase == Phase.RESULT && s.outcome == Outcome.CAUGHT) flash(now, 0xb4c0180c);
@@ -55,6 +73,11 @@ final class Stage {
         if (sh != shot) {
             if (sh >= 0 && shot >= 0) { prevShot = shot; prevShotAt = shotAt; } else prevShot = -1;
             shot = sh; shotAt = now;
+            // CENTER로 넘긴 경우 영상도 그 장면으로 (저절로 넘어간 경우는 이미 거기쯤이라 그대로)
+            if (sh >= 0 && movie != null && !movie.failed()) {
+                long want = IntroScript.of(s.map)[sh].startMs, pos = movie.positionMs();
+                if (pos >= 0 && Math.abs(pos - want) > 700) movie.seek(want);
+            }
         }
     }
 
@@ -141,7 +164,9 @@ final class Stage {
         IntroScript.Shot[] shots = IntroScript.of(s.map);
         if (shot < 0 || shot >= shots.length) return;
         long sm = now - shotAt;
-        if (prevShot >= 0 && prevShot < shots.length && sm < SHOT_FADE_MS) {
+        if (movie != null && !movie.failed()) syncMovie(shots[shot], sm, now);
+        if (movie != null && !movie.failed() && movie.ready()) movie.draw(1f);
+        else if (prevShot >= 0 && prevShot < shots.length && sm < SHOT_FADE_MS) {
             drawShot(p, shots[prevShot], now - prevShotAt, 0xffffffff);
             float a = sm / (float) SHOT_FADE_MS;
             drawShot(p, shots[shot], sm, ((int) (a * 255) << 24) | 0xffffff);
@@ -153,9 +178,19 @@ final class Stage {
         p.rect(0, 1280 - BAR_PX, 800, BAR_PX, 0xff000000);
     }
 
+    private long lastSeekAt = -1;
+
+    /** 영상이 장면 시계(자막)와 0.6초 넘게 어긋나면 맞춤 (재생 준비가 늦거나 기기가 느릴 때). 1.5초에 한 번까지만. */
+    private void syncMovie(IntroScript.Shot sh, long shotMs, long now) {
+        long pos = movie.positionMs();
+        if (pos < 0 || lastSeekAt >= 0 && now - lastSeekAt < 1500) return;
+        long want = sh.startMs + shotMs;
+        if (Math.abs(pos - want) > 600) { movie.seek(want); lastSeekAt = now; }
+    }
+
     /** 샷 하나: 처음 → 끝으로 천천히 (샷 길이의 1.15배에 걸쳐, 시작·끝이 부드럽게). */
     private void drawShot(Painter p, IntroScript.Shot sh, long ms, int argb) {
-        float u = Math.min(1f, ms / (GameConfig.INTRO_SHOT_MS * 1.15f));
+        float u = Math.min(1f, ms / (sh.durMs * 1.15f));
         float e = 0.5f - 0.5f * (float) Math.cos(Math.PI * u);
         float cx = lerp(sh.from[0], sh.to[0], e), cy = lerp(sh.from[1], sh.to[1], e), z = lerp(sh.from[2], sh.to[2], e);
         String img = p.has(sh.image) ? sh.image : sh.fallback;
@@ -165,7 +200,8 @@ final class Stage {
     private void introBars(Painter p, RenderSnapshot s, long now) {
         int n = IntroScript.of(s.map).length;
         float gap = 10, w = (560 - gap * (n - 1)) / n, x0 = 120, y = BAR_PX / 2f - 2;
-        float f = Math.min(1f, (now - shotAt) / (float) GameConfig.INTRO_SHOT_MS);
+        IntroScript.Shot[] shots = IntroScript.of(s.map);
+        float f = shot >= 0 && shot < n ? Math.min(1f, (now - shotAt) / (float) shots[shot].durMs) : 0;
         for (int i = 0; i < n; i++) {
             float x = x0 + i * (w + gap);
             p.rect(x, y, w, 4, 0x40ffffff);
