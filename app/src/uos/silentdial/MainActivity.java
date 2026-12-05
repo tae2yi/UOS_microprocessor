@@ -24,6 +24,7 @@ import uos.silentdial.gfx.CanvasView;
 import uos.silentdial.gfx.SceneRenderer;
 import uos.silentdial.hw.Hub;
 import uos.silentdial.hw.Native;
+import uos.silentdial.sfx.GameAudio;
 
 /**
  * 과제 구조: MainActivity → JNIDriver.c → /dev/sm9s5422_* (work-split §3).
@@ -34,8 +35,9 @@ import uos.silentdial.hw.Native;
  *  - 다이얼(VR)이 없으면 화면을 다이얼처럼 돌림
  *  - 발표 모드(타이틀 왼쪽 위 세 번 터치): 아래쪽 손전등·입김 터치 버튼 (§8.4)
  */
-public class MainActivity extends Activity implements SceneRenderer.Source {
+public class MainActivity extends Activity implements SceneRenderer.Source, GameAudio.Source {
     private Hub hub;
+    private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조와 따로)
     private GLSurfaceView view;        // OpenGL ES 2.0 (보드 Mali-T628)
     private SceneRenderer renderer;
     private CanvasView canvas;         // GLES 2.0이 없을 때 (Android-x86 VM 등)
@@ -64,7 +66,12 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
             canvas = new CanvasView(this, this, map);
             setContentView(canvas);
         }
+        // [소리] 엔진 출력과 스냅샷을 듣고 소리를 낸다. 인트로 영상(GL)은 제 소리가 있어 그동안은 조용히
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        audio = new GameAudio(this, this, renderer != null);
+        hub.setOutputTap(audio);
         hub.start();
+        audio.start();
 
         String msg = (!Native.LOADED ? "No device library: screen only (keyboard / touch)"
                 : "Board devices " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas renderer" : "");
@@ -127,7 +134,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         } finally { in.close(); }
     }
 
-    @Override protected void onResume() { super.onResume(); if (view != null) view.onResume(); }
+    @Override protected void onResume() { super.onResume(); if (view != null) view.onResume(); audio.resume(); }
 
     @Override protected void onPause() {
         // 화면을 떠나면 판을 멈춘다
@@ -135,10 +142,11 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
         if (renderer != null) renderer.onPause();
         if (view != null) view.onPause();
+        audio.pause();   // [소리] 모두 끄고 반복 소리는 멈춰 둠
         super.onPause();
     }
 
-    @Override protected void onDestroy() { hub.stop(); super.onDestroy(); }
+    @Override protected void onDestroy() { hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy(); }
 
     // ------------------------------------------------------------------
     // 키보드 (에뮬레이터, USB 키보드)
