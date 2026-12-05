@@ -3,11 +3,13 @@
     py tools/fetch_assets.py                       (처음 한 번: Poly Haven CC0 에셋을 저장소 밖에 받기)
     blender -b --factory-startup -P art/blender/scripts/build_rooms.py -- [방 ...] [--simple]
         → art/blender/room_<방>.blend
-    그다음 렌더 (bg_room_<방>.png + fg_<방>_*.png + 각 _n.png 노멀맵, objects.csv 의 fg_x·fg_y 채움):
+    그다음 렌더 (카메라 B: 방 전체 bg_room_<방>.png + 노멀 _n + 깊이 _z, art/map/camera.csv 의 그 방 줄):
     py tools/render.py room <방>
 
 - 좌표표가 원본이고, 모델은 발자국(x, y, w, h) 안에 맞춰 넣습니다. 높이는 HEIGHT 표.
-- 카메라는 정사영 55° 라 물체의 **윗면과 앞면(카메라 쪽, -y)** 만 보입니다. 옆면은 정확히 모서리로 보입니다.
+- 카메라 B (contract §3.2): 정사영, 바닥에서 50° 내려다보고 20° 돌려서 물체의 윗면·앞면(-y)과
+  오른쪽 면(+x)이 보입니다. 그래서 카메라 쪽 벽(앞쪽, 오른쪽)은 낮게 잘라 내고, 방 밖은 검정입니다.
+  가구는 모두 방 그림에 들어갑니다 (캐릭터를 가리는 것은 앱이 깊이 그림으로).
 - 스타일 (contract §2, 12/05): 사실적인 재질. 바닥·벽은 Poly Haven 텍스처, 가구는 Poly Haven 모델
   (ASSET_MODELS). 에셋 폴더가 없거나 --simple 이면 예전의 단순한 모델·노이즈 재질로 짓습니다.
 - 조명: 넓은 천장 빛 + 주변광만. 방향이 보이는 그림자는 넣지 않고, 물체 밑·구석의 은은한 어둠만 남깁니다.
@@ -456,17 +458,23 @@ def legs(x0, y0, x1, y1, z1, m, t=0.05, inset=0.02):
 # 인자: (x0, y0, x1, y1) 바닥 발자국(월드 m, y0 이 카메라 쪽), h 높이, r 좌표표 행
 
 def m_wall(x0, y0, x1, y1, h, r):
-    if r["_y"] >= 1200:                      # 앞쪽 벽: 잘라 낸 단면만 낮게
+    side = (y1 - y0) > (x1 - x0)
+    if r["_y"] >= 1200 or (side and r["_x"] >= 400):
+        # 카메라 쪽 벽(앞쪽, 오른쪽): 잘라 낸 단면만 낮게. 카메라 B 는 오른쪽에서 비스듬히 보므로
+        # 오른쪽 벽이 높으면 그 옆 바닥을 가림 (contract §3.2)
         box(x0, y0, 0, x1, y1, FRONT_WALL_H, _M["wall_top"], 0.005)
         return
+    cut_r = not side and r["_x"] + r["_w"] >= 790    # 뒤쪽 벽 오른쪽 끝: 오른쪽 벽이 낮아 잘린 단면이 보임
     box(x0, y0, 0, x1, y1, h, _M["plaster"], 0.0)
     if HQ[0]:                               # 두꺼운 윗면 마감(갓): 벽 두께가 보이게 (ref_10)
-        box(x0 - 0.03, y0 - 0.03, h - 0.12, x1 + 0.03, y1, h + 0.03, _M["wall_top"], 0.01)
+        box(x0 - 0.03, y0 - 0.03, h - 0.12, x1 + (0.0 if cut_r else 0.03), y1, h + 0.03, _M["wall_top"], 0.01)
     else:
         box(x0, y1 - 0.004, h - 0.03, x1, y1, h, _M["wall_top"], 0)        # 윗면 띠
         box(x0, y0, h - 0.002, x1, y1, h + 0.001, _M["wall_top"], 0)
-    if r["_y"] + r["_h"] >= 1240 and (y1 - y0) > (x1 - x0):
+    if r["_y"] + r["_h"] >= 1240 and side:
         box(x0, y0 - 0.004, 0, x1, y0 + 0.004, h, _M["wall_top"], 0)       # 앞쪽에서 잘린 옆 벽 끝면은 어둡게
+    if cut_r:
+        box(x1 - 0.004, y0 - 0.04, 0, x1 + 0.002, y1, h + 0.03, _M["wall_top"], 0)   # 잘린 끝면은 어둡게
     wainscot = not HQ[0] or ROOM_SURF.get(r["room"], {}).get("wainscot", True)
     if (x1 - x0) > (y1 - y0) and wainscot:   # 뒤쪽 벽: 아래 판자벽 + 걸레받이
         box(x0, y0 - 0.025, 0, x1, y0 + 0.01, 1.0, _M["wainscot"], 0.006)
@@ -479,11 +487,13 @@ def m_wall(x0, y0, x1, y1, h, r):
 def m_door(x0, y0, x1, y1, h, r):
     # 옆 벽 문: 벽 두께 안의 문턱 + 벽 끝의 진한 나무 문틀 기둥
     wt = 30.0 / render.PX_PER_M
-    a, b = (x0, x0 + wt) if r["_x"] < 400 else (x1 - wt, x1)
+    right = r["_x"] >= 400
+    a, b = (x1 - wt, x1) if right else (x0, x0 + wt)
     box(a, y0, -0.005, b, y1, 0.012, _M["wood_dark"], 0.004)
     t = 0.10
+    post_h = FRONT_WALL_H + 0.05 if right else 2.3      # 오른쪽 벽은 낮게 잘라 내므로 문틀도 낮게
     for yy in (y0 - t, y1):
-        box(a - 0.02, yy, 0, b + 0.02, yy + t, 2.3, _M["wood_dark"], 0.006)
+        box(a - 0.02, yy, 0, b + 0.02, yy + t, post_h, _M["wood_dark"], 0.006)
 
 
 def m_exit(x0, y0, x1, y1, h, r):
@@ -899,24 +909,16 @@ def build_room(room, rows):
     base = bpy.data.collections.new("room")
     scene.collection.children.link(base)
     COLL[0] = base
-    # 바닥 (화면 전체를 덮게 조금 넓게)
-    fx0, fy0 = render.px_to_floor(-20, 1300)
-    fx1, fy1 = render.px_to_floor(820, 240)
+    # 바닥: 방 바깥 테두리(벽 바깥 면)까지만. 방 밖은 렌더에서 검정 (카메라 B, contract §3.2)
+    fx0, fy0 = render.px_to_floor(0, 1280)
+    fx1, fy1 = render.px_to_floor(800, 240)
     floor = _M["floor_stone"] if room == "vault" and "floor_stone" in _M else _M["floor"]
-    box(fx0, fy0, -0.03, fx1, fy1 + 0.4, 0.0, floor, 0, "floor")
+    box(fx0, fy0, -0.03, fx1, fy1, 0.0, floor, 0, "floor")
 
-    fg_colls = {}
-    for r in rows:
+    for r in rows:              # 가구도 모두 방 그림에 (카메라 B 는 잘라 낸 전경을 쓰지 않음, §3.2)
         if r["room"] != room or r["kind"] in ("spawn", "patrol"):
             continue
-        if r["fg"]:
-            name = r["fg"][:-4]
-            if name not in fg_colls:
-                fg_colls[name] = bpy.data.collections.new(name)
-                scene.collection.children.link(fg_colls[name])
-            COLL[0] = fg_colls[name]
-        else:
-            COLL[0] = base
+        COLL[0] = base
         x0, y0, x1, y1 = build_map.rect_world(r)
         h = HEIGHT.get(r["id"], build_map.HEIGHT_BY_KIND.get(r["kind"], 0.8))
         if r["kind"] == "wall":
@@ -939,10 +941,6 @@ def build_room(room, rows):
             em.location = (px, py, 0)
             base.objects.link(em)
     decorate(room, scene, base)
-    # 뒤쪽 벽 너머는 어둡게 (카메라가 벽 위로 바깥을 보지 않게). 빛은 막지 않도록 그림자를 끔
-    COLL[0] = base
-    back = box(fx0 - 1, fy1 + 0.5, -1.0, fx1 + 1, fy1 + 0.6, 12.0, _M["dark"], 0, "backdrop")
-    back.visible_shadow = False
 
     # 빛 (contract §2): 방 전체를 덮는 넓은 천장 빛 + 주변광. 방향이 보이는 그림자(해)는 넣지 않고,
     # 넓은 빛이 만드는 물체 밑·구석의 은은한 어둠만 남깁니다.
@@ -960,7 +958,7 @@ def build_room(room, rows):
     w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.80, 0.80, 0.82, 1)
     w.node_tree.nodes["Background"].inputs["Strength"].default_value = WORLD_STRENGTH
     scene.world = w
-    render.setup_map_camera(scene)
+    render.setup_room_camera(scene)
     return scene
 
 
