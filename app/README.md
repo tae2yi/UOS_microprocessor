@@ -44,7 +44,7 @@ src/uos/silentdial/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
     Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
   gfx/
-    SceneRenderer        GLES 2.0 (흑백·어둡게, 문틈 빛줄기, 붉은 비네트, 맵은 FBO + 손전등 셰이더, `_n` 노멀맵이 있으면 노멀 버퍼)
+    SceneRenderer        GLES 2.0 (흑백·어둡게, 문틈 빛줄기, 붉은 비네트, 맵은 FBO + 손전등 셰이더(빛줄기, 렌즈 반짝임, 사람 그림자), `_n` 노멀맵이 있으면 노멀 버퍼)
     CanvasView           GLES 2.0이 없을 때 같은 화면을 Canvas로 (손전등은 saveLayer로 근사)
     MapScene, Painter    맵·조사·키패드·무전기 화면. GL과 Canvas가 Painter로 같은 순서를 그림
     Overlay              영어 글자 층 (그림에 글자를 굽지 않음)
