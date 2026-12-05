@@ -56,7 +56,7 @@ HINTS = {
     "workbench":    (230, 560, 340, 130, -4, "scratch", True),
     "c_photo":      (440, 675, 280, 120, 6, "pencil", True),      # 액자 오른쪽 아래에 기대 세운 카드
     "c_clock":      (265, 1090, 270, 60, 0, "scratch", True),     # 몸통 문의 놋쇠 명판
-    "w_toolchest":  (170, 760, 460, 140, -2, "chalk", True),
+    "w_toolchest":  (170, 475, 460, 140, -2, "chalk", True),      # 공구함 뚜껑 앞판
     "s_calendar":   (220, 600, 360, 130, -3, "pencil", True),
     "v_portrait":   (275, 1045, 250, 50, 0, "scratch", True),
     "c_guard_desk": radio_lcd_hint(),      # 무전기 표시창 (아래 RADIO)
@@ -277,6 +277,7 @@ def dust_plane(z, l=-10, t=-10, r=W + 10, b=H + 10, hid=None):
 # ---------------------------------------------------------------- 장면별
 
 def sc_workbench():
+    """작업대 윗면 (맵처럼 직접 지은 나무 상판): 자, 망치, 연필, 나사. 맵과 같은 바이스·공구 상자 모델이 가장자리에."""
     M = R._M
     pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood_light"], 0, "top")
     for sy in (300, 480, 780, 960, 1140):                       # 판자 이음매 (힌트 자리 밖)
@@ -285,16 +286,15 @@ def sc_workbench():
     for i in range(0, 69):
         ln = 18 if i % 10 == 0 else (12 if i % 5 == 0 else 7)
         pbox(70 + i * 9.6, 162, 71.5 + i * 9.6, 162 + ln, 0.004, 0.0045, M["dark"], 0, "tick")
-    # 망치, 연필, 나사, 바이스
-    rbox(260, 1030, 300, 34, 0, 0.03, M["wood"], 18, 0.006, "hammer_handle")
-    rbox(395, 1074, 50, 120, 0, 0.045, M["metal_dark"], 18, 0.006, "hammer_head")
-    rbox(560, 860, 260, 16, 0, 0.016, M["red"], -30, 0.004, "pencil")
+    lay_asset("bench_vice_01", 760, 420, 300, face="top", rot=90, z_top=0.20, axis="y")
+    lay_asset("metal_toolbox", 700, 1190, 520, face="top", rot=-12, z_top=0.16)
+    rbox(250, 1010, 300, 34, 0, 0.03, M["wood"], 18, 0.006, "hammer_handle")
+    rbox(385, 1054, 50, 120, 0, 0.045, M["metal_dark"], 18, 0.006, "hammer_head")
+    rbox(560, 830, 260, 16, 0, 0.016, M["red"], -30, 0.004, "pencil")
     rnd = random.Random(7)
     for _ in range(9):
-        pcyl(520 + rnd.random() * 200, 960 + rnd.random() * 160, 9, 0, 0.008, M["metal"], 16, "screw")
-    pbox(680, 360, 820, 560, 0, 0.09, M["machine"], 0.01, "vise")
-    pbox(650, 420, 690, 500, 0, 0.05, M["metal"], 0.004, "vise_jaw")
-    dust_plane(0.0015, hid="workbench")
+        pcyl(80 + rnd.random() * 160, 800 + rnd.random() * 120, 9, 0, 0.008, M["metal"], 16, "screw")
+    dust_plane(0.21, hid="workbench")                         # 바이스 위까지 덮도록 가장 높은 곳 위
 
 
 def _mesh_obj(name, bm, mat, coll):
@@ -462,13 +462,11 @@ def sc_c_clock():
 
 
 def sc_w_toolchest():
+    """공구함: 맵과 같은 빨간 철제 공구함을 앞에서. 뚜껑 앞판(평평한 칠)이 분필 힌트 자리, 아래로 서랍 손잡이."""
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["red"], 0, "body")
-    for i, top in enumerate((120, 400, 680, 960)):
-        pbox(40, top, 760, top + 260, 0.0, 0.015, M["red"], 0.006, "drawer")
-        pbox(330, top + 28, 470, top + 52, 0.015, 0.03, M["metal"], 0.004, "handle")
-    pbox(-20, -20, W + 20, 80, 0.0, 0.02, M["metal_dark"], 0.004, "lid_edge")
-    dust_plane(0.032, hid="w_toolchest")
+    pbox(-20, -20, W + 20, H + 20, -0.70, -0.68, M["plaster"], 0, "wall")
+    _, b = lay_asset("metal_tool_chest", 400, 0, 1300, top=400)
+    dust_plane(0.002, l=-10, t=b[1], r=W + 10, b=H + 10, hid="w_toolchest")
 
 
 def sc_s_calendar():

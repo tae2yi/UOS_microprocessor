@@ -2,7 +2,7 @@ id,hint_x,hint_y,hint_w,hint_h,rotate_deg,style
 workbench,230,560,340,130,-4,scratch
 c_photo,440,675,280,120,6,pencil
 c_clock,265,1090,270,60,0,scratch
-w_toolchest,170,760,460,140,-2,chalk
+w_toolchest,170,475,460,140,-2,chalk
 s_calendar,220,600,360,130,-3,pencil
 v_portrait,275,1045,250,50,0,scratch
 c_guard_desk,303,478,224,96,-5,lcd
