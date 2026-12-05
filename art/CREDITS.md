@@ -50,3 +50,21 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Marble 01 | https://polyhaven.com/a/marble_01 | Rob Tuytel | 금고 방 바닥 |
 
 방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림 8장도 맵과 같은 모델·재질로 다시 렌더했습니다 (#45, 12/05). 에셋을 더 쓰면 이 표에 더합니다.
+
+## MakeHuman (CC0) — 리깅 캐릭터 (#40)
+
+http://www.makehumancommunity.org: MakeHuman 기본 에셋(`makehuman_system_assets_cc0`)은 Creative Commons Zero (CC0)입니다.
+캐릭터는 블렌더 확장 **MPFB2** (MakeHuman Plugin For Blender, v2.0.18, 코드는 GPLv3, https://extensions.blender.org/add-ons/mpfb/)로 지었습니다.
+MPFB2는 도구로만 쓰고 저장소에 넣지 않습니다. 받기: `py tools/fetch_mpfb.py` (받는 곳 `../UOS_assets/mpfb`).
+렌더한 스프라이트(`spr_player*`, `spr_guard*`)와 `art/blender/characters.blend`(메시·리그, 텍스처는 저장소 밖을 가리킴)를 커밋합니다.
+
+| 에셋 (기본 에셋 팩 안) | 쓴 곳 |
+|---|---|
+| 기본 몸(base mesh), 기본 리그 `default` | 도둑, 경비원 |
+| 피부 `young_asian_female`, `middleage_caucasian_male` | 도둑, 경비원 |
+| 머리카락 `bob02`, `short02` / 눈썹 `eyebrow001`, `eyebrow002` / 눈 `low-poly` | 도둑, 경비원 |
+| 옷 `male_casualsuit02` (윗옷은 남색, 바지는 검정으로 칠함) | 도둑 |
+| 옷 `male_casualsuit06` (윗옷은 회색, 바지는 짙은 회색으로 칠함) | 경비원 |
+| 신발 `shoes06`, `shoes03` | 도둑, 경비원 |
+
+후드·배낭·정모·벨트·주머니·손전등은 직접 지었습니다 (`build_characters.py`).
