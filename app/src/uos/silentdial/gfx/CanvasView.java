@@ -317,5 +317,9 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         }
 
         public void setDim(float gray, float dark) { g = gray; d = dark; }
+
+        public boolean wantsNormals() { return false; }   // Canvas는 노멀맵 조명 없음 (대체 렌더러)
+        public void beginNormals() {}
+        public void setFlat(boolean on, int rgb) {}
     }
 }

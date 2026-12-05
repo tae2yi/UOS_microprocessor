@@ -37,11 +37,21 @@ interface Painter {
     /** beginLit 이후 그린 장면에 어둠·손전등·흑백을 입혀 화면에 낸다. */
     void endLit(Light l);
 
+    /** 노멀맵 패스를 받는지 (GL만). true면 MapScene이 같은 순서로 한 번 더 그린다. */
+    boolean wantsNormals();
+
+    /** beginLit 이후: 이제부터 그리는 것은 노멀 버퍼로 간다 (평평한 바닥 노멀로 지운 상태에서 시작). */
+    void beginNormals();
+
+    /** on이면 이후 그림은 색 대신 rgb 한 색으로, 알파만 그림에서 가져온다 (노멀맵이 없는 물체 = 바닥 노멀). */
+    void setFlat(boolean on, int rgb);
+
     /** 확대 화면(조사·키패드·무전기)용 단순 효과: 흑백 g, 어둡게 d (0..1). 다음 그리기부터 적용. */
     void setDim(float gray, float dark);
 
     final class Light {
         float px, py, pdx, pdy;      // 손전등 위치(렌즈)와 방향 (단위 벡터)
+        float footX, footY, gFootX, gFootY;   // 노멀맵 조명용: 빛이 선 바닥 위치 (발)
         float bodyX, bodyY;          // 둘레 빛의 가운데 (몸)
         boolean on;                  // 플레이어 손전등 켜짐
         boolean guard;               // 경비원이 같은 방
