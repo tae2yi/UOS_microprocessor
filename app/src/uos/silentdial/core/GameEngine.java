@@ -520,8 +520,9 @@ public final class GameEngine {
         if (phase == Phase.PLAYING) {   // 탈출 중에는 의심도를 갱신하지 않음 (§5.11)
             boolean dialMode = mode == Mode.SAFE || mode == Mode.RADIO;
             if (dialMode && dialSpeed > NOISE_SPEED) suspicion += (dialSpeed - NOISE_SPEED) * NOISE_GAIN * s;
-            else if (mapLevel == 0 && !seen) suspicion -= SUSPICION_DECAY * s;
+            else if (mapLevel == 0 && !seen && !mguard.lightSeen()) suspicion -= SUSPICION_DECAY * s;
             if (seen) suspicion += SEEN_GAIN * s;
+            else if (mguard.lightSeen()) suspicion += LIGHT_GAIN * s;   // 빛만 들킴: 천천히 (§5.3.2)
             suspicion = clamp(suspicion);
             if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
         }
@@ -540,6 +541,7 @@ public final class GameEngine {
     private void fillView() {
         view.room = room; view.x = px; view.y = py;
         view.lightOn = !lightCovered; view.keypadOpen = keypadOpen; view.escape = phase == Phase.ESCAPE;
+        view.facing = facing;
     }
 
     private NavGrid grid(String r) {
