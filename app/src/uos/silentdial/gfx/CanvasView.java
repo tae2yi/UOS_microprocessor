@@ -1,6 +1,7 @@
 package uos.silentdial.gfx;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrix;
@@ -8,13 +9,22 @@ import android.graphics.ColorMatrixColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 import uos.silentdial.core.GameConfig;
+import uos.silentdial.core.MapData;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Phase;
@@ -22,11 +32,15 @@ import uos.silentdial.core.Types.Phase;
 /**
  * OpenGL ES 2.0이 없을 때 쓰는 Canvas 렌더러 (Android-x86 VM의 소프트웨어 그래픽, 또는 보드에서 GL이 실패할 때).
  * SceneRenderer와 같은 그림·같은 효과를 Canvas로 그린다. 매 프레임 RenderSnapshot만 읽는다.
+ * 맵 장면은 MapScene을 CanvasPainter로 그린다 (손전등은 saveLayer + DST_OUT으로 근사).
  */
 public final class CanvasView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
     private final SceneRenderer.Source source;
+    private final AssetManager assets;
     private final Overlay overlay = new Overlay();
-    private final Bitmap bg, knob, open, menu;
+    private final MapScene mapScene;
+    private final CanvasPainter painter = new CanvasPainter();
+    private final Bitmap knob, fallbackBg, fallbackOpen, menu;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix m = new Matrix();
@@ -37,14 +51,25 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
     private float shownAngle, gray, dark, beam, red;
     private long lastFrame;
 
-    public CanvasView(Context ctx, SceneRenderer.Source source) {
+    /** 큰 그림은 몇 장만 메모리에 (VM 힙이 작음). */
+    private final Map<String, Bitmap> cache = new LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> e) {
+            int big = 0;
+            for (Bitmap b : values()) if (b != null && b.getWidth() >= 800) big++;
+            return big > 8 && e.getValue() != null && e.getValue().getWidth() >= 800;
+        }
+    };
+
+    public CanvasView(Context ctx, SceneRenderer.Source source, MapData map) {
         super(ctx);
         this.source = source;
-        bg = Art.or(ctx.getAssets(), "safe_small_bg", Art.safeBg());
-        knob = Art.or(ctx.getAssets(), "safe_dial_knob", Art.dialKnob());
-        open = Art.or(ctx.getAssets(), "safe_small_open", Art.safeOpen());
-        menu = Art.or(ctx.getAssets(), "ui_title_bg", Art.menuBg());
-        overlay.setLogo(Art.load(ctx.getAssets(), "ui_logo"));
+        this.assets = ctx.getAssets();
+        this.mapScene = map != null ? new MapScene(map) : null;
+        knob = Art.or(assets, "safe_dial_knob", Art.dialKnob());
+        fallbackBg = Art.safeBg();
+        fallbackOpen = Art.safeOpen();
+        menu = Art.or(assets, "ui_title_bg", Art.menuBg());
+        overlay.setLogo(Art.load(assets, "ui_logo"));
         getHolder().addCallback(this);
     }
 
@@ -79,6 +104,13 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         }
     }
 
+    private Bitmap img(String name) {
+        if (cache.containsKey(name)) return cache.get(name);
+        Bitmap b = Art.load(assets, name, true);
+        cache.put(name, b);
+        return b;
+    }
+
     private void frame(Canvas c) {
         RenderSnapshot s = source.snapshot();
         long now = SystemClock.uptimeMillis();
@@ -90,17 +122,22 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.translate(offX, offY);
         c.scale(scale, scale);
         c.clipRect(0, 0, 800, 1280);
+        painter.c = c;
 
-        boolean safeScene = s.phase == Phase.PLAYING || s.phase == Phase.PAUSED || s.phase == Phase.READY || s.phase == Phase.RESULT;
+        boolean mapView = mapScene != null && mapScene.handles(s);
+        boolean safeScene = !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
+                || s.phase == Phase.READY || s.phase == Phase.RESULT);
         float k = 1 - (float) Math.exp(-dt * 8);
         boolean dimmed = safeScene && s.lightCovered && s.phase != Phase.RESULT;
         gray += ((dimmed ? 1 : 0) - gray) * k;
         dark += ((dimmed ? 0.55f : 0) - dark) * k;
-        boolean playing = s.phase == Phase.PLAYING && s.mode == Mode.SAFE;
+        boolean playing = (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.mode == Mode.SAFE;
         beam += ((playing ? (s.watching ? 1f : s.guardLevel >= 3 ? 0.55f : s.guardLevel == 2 ? 0.15f : 0f) : 0f) - beam) * k;
         red += ((playing ? (s.watching ? 1f : s.guardLevel >= 3 ? 0.35f : 0f) : 0f) - red) * k;
 
-        if (safeScene) drawSafe(c, s, dt); else c.drawBitmap(menu, 0, 0, paint);
+        if (mapView) mapScene.draw(painter, s, now, dt);
+        else if (safeScene) drawSafe(c, s, dt);
+        else c.drawBitmap(menu, 0, 0, paint);
 
         if (beam > 0.01f) {
             int a = (int) (beam * 200);
@@ -116,7 +153,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         }
         fx.setShader(null);
 
-        if (s.phase == Phase.PLAYING && s.stethoActive) {
+        if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.stethoActive && s.mode == Mode.SAFE) {
             fx.setColor(0xcc404040); c.drawRect(300, 210, 500, 218, fx);
             fx.setColor(0xffd8c08a); c.drawRect(300, 210, 300 + 200 * s.stethoFrac, 218, fx);
         }
@@ -127,24 +164,23 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
     }
 
     private void drawSafe(Canvas c, RenderSnapshot s, float dt) {
+        boolean main = s.map && "safe_main".equals(s.safeName);
+        Bitmap bg = img(main ? "safe_main_bg" : "safe_small_bg");
+        if (bg == null) bg = fallbackBg;
         float target = -s.dialValue * 360f / (GameConfig.DIAL_MAX + 1);
         shownAngle += (target - shownAngle) * (1 - (float) Math.exp(-dt * 25));
-        ColorMatrix cm = new ColorMatrix();
-        cm.setSaturation(1 - gray);
-        float v = 1 - dark;
-        ColorMatrix dim = new ColorMatrix(new float[] { v, 0, 0, 0, 0, 0, v, 0, 0, 0, 0, 0, v, 0, 0, 0, 0, 0, 1, 0 });
-        cm.postConcat(dim);
-        paint.setColorFilter(gray > 0.01f || dark > 0.01f ? new ColorMatrixColorFilter(cm) : null);
+        paint.setColorFilter(gray > 0.01f || dark > 0.01f ? dimFilter(gray, dark, 0xffffffff) : null);
 
         float sx = 1, extraAngle = 0;
-        if (s.phase == Phase.PLAYING && s.mode == Mode.OPENING) {
+        if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.mode == Mode.OPENING) {
+            Bitmap open = img(main ? "safe_main_open" : "safe_small_open");
             float f = s.openingFrac, e = f * f * (3 - 2 * f);
-            c.drawBitmap(open, 0, 0, paint);
+            c.drawBitmap(open != null ? open : fallbackOpen, null, new Rect(0, 0, 800, 1280), paint);
             sx = 1 - 0.88f * e;
             extraAngle = -540 * e;
         }
         m.reset();
-        m.setScale(sx, 1);
+        m.setScale(sx * 800f / bg.getWidth(), 1280f / bg.getHeight());
         c.drawBitmap(bg, m, paint);
         m.reset();
         float ks = 400f / knob.getWidth();
@@ -156,5 +192,130 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         paint.setColorFilter(null);
     }
 
+    /** 흑백 g + 어둡게 d + 곱할 색. */
+    static ColorMatrixColorFilter dimFilter(float g, float d, int argb) {
+        ColorMatrix cm = new ColorMatrix();
+        cm.setSaturation(1 - g);
+        float v = 1 - d;
+        float r = (argb >> 16 & 0xff) / 255f * v, gg = (argb >> 8 & 0xff) / 255f * v, b = (argb & 0xff) / 255f * v;
+        cm.postConcat(new ColorMatrix(new float[] { r, 0, 0, 0, 0, 0, gg, 0, 0, 0, 0, 0, b, 0, 0, 0, 0, 0, 1, 0 }));
+        return new ColorMatrixColorFilter(cm);
+    }
+
     public void stop() { running = false; }
+
+    // ------------------------------------------------------------------
+
+    private final class CanvasPainter implements Painter {
+        Canvas c;
+        private float g, d;
+        private boolean litGray;
+        private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        private final Paint solid = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cut = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix mm = new Matrix();
+        private final Rect src = new Rect();
+        private final RectF dst = new RectF();
+
+        CanvasPainter() { cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT)); }
+
+        public boolean has(String name) { return img(name) != null; }
+        public int width(String name) { Bitmap b = img(name); return b == null ? 0 : b.getWidth(); }
+        public int height(String name) { Bitmap b = img(name); return b == null ? 0 : b.getHeight(); }
+
+        private Paint paintFor(int argb) {
+            float gg = litGray ? 1 : g;
+            boolean tint = (argb & 0xffffff) != 0xffffff;
+            p.setColorFilter(gg > 0.01f || d > 0.01f || tint ? dimFilter(gg, d, argb) : null);
+            p.setAlpha(argb >>> 24);
+            return p;
+        }
+
+        public void image(String name, float x, float y, float w, float h, int argb) {
+            Bitmap b = img(name);
+            if (b == null) return;
+            dst.set(x, y, x + w, y + h);
+            c.drawBitmap(b, null, dst, paintFor(argb));
+        }
+
+        public void imageSrc(String name, int sx, int sy, int sw, int sh, float x, float y, float w, float h, int argb) {
+            Bitmap b = img(name);
+            if (b == null) return;
+            src.set(sx, sy, sx + sw, sy + sh);
+            dst.set(x, y, x + w, y + h);
+            c.drawBitmap(b, src, dst, paintFor(argb));
+        }
+
+        public void imageRotated(String name, float cx, float cy, float w, float h, float deg, int argb) {
+            Bitmap b = img(name);
+            if (b == null) return;
+            c.save();
+            c.rotate(deg, cx, cy);
+            dst.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+            c.drawBitmap(b, null, dst, paintFor(argb));
+            c.restore();
+        }
+
+        public void bitmap(String key, int version, Bitmap b, float cx, float cy, float w, float h, float deg, float alpha) {
+            c.save();
+            c.rotate(deg, cx, cy);
+            dst.set(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+            c.drawBitmap(b, null, dst, paintFor(((int) (alpha * 255) << 24) | 0xffffff));
+            c.restore();
+        }
+
+        public void rect(float x, float y, float w, float h, int argb) {
+            solid.setStyle(Paint.Style.FILL);
+            solid.setColor(argb);
+            c.drawRect(x, y, x + w, y + h, solid);
+        }
+
+        public void line(float x1, float y1, float x2, float y2, float width, int argb) {
+            solid.setColor(argb);
+            solid.setStrokeWidth(width);
+            solid.setStrokeCap(Paint.Cap.BUTT);
+            c.drawLine(x1, y1, x2, y2, solid);
+        }
+
+        public void ring(float cx, float cy, float r, int argb) {
+            solid.setStyle(Paint.Style.STROKE);
+            solid.setStrokeWidth(Math.max(2, r * 7 / 128f));
+            solid.setColor(argb);
+            c.drawCircle(cx, cy, r, solid);
+            solid.setStyle(Paint.Style.FILL);
+        }
+
+        public void beginLit(boolean on) { litGray = !on; }
+
+        public void endLit(Light l) {
+            litGray = false;
+            int sc = c.saveLayer(0, 0, 800, 1280, null, Canvas.ALL_SAVE_FLAG);
+            c.drawColor(l.on ? 0xd6000000 : 0xbc000000);
+            if (l.on) {
+                cut.setShader(new RadialGradient(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
+                c.drawCircle(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, cut);
+                cone(l.px, l.py, l.pdx, l.pdy, 560, 25);
+            }
+            if (l.guard) cone(l.gx, l.gy, l.gdx, l.gdy, GameConfig.GUARD_VIEW_DIST, GameConfig.GUARD_VIEW_ANGLE / 2f);
+            cut.setShader(null);
+            c.restoreToCount(sc);
+            if (l.red > 0.01f) rect(0, 0, 800, 1280, ((int) (l.red * 90) << 24) | 0xc01008);
+        }
+
+        private void cone(float x, float y, float dx, float dy, float len, float halfDeg) {
+            Path path = new Path();
+            double a = Math.atan2(dy, dx), h = Math.toRadians(halfDeg);
+            path.moveTo(x, y);
+            for (int i = 0; i <= 8; i++) {
+                double t = a - h + 2 * h * i / 8;
+                path.lineTo(x + (float) Math.cos(t) * len, y + (float) Math.sin(t) * len);
+            }
+            path.close();
+            cut.setShader(new RadialGradient(x, y, len, new int[] { 0xff000000, 0xee000000, 0x00000000 }, new float[] { 0f, 0.6f, 1f },
+                    Shader.TileMode.CLAMP));
+            c.drawPath(path, cut);
+        }
+
+        public void setDim(float gray, float dark) { g = gray; d = dark; }
+    }
 }
