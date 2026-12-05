@@ -6,10 +6,14 @@
 
 - 칸: 열 0 서 있기, 1~4 걷기 / 행 0 아래(카메라 쪽), 1 왼쪽, 2 오른쪽, 3 위.
 - 기준점: 발바닥 가운데가 칸 안 (64, 120). 카메라는 맵과 같은 정사영 55°, 1m = 90px.
-- 단순한 도형으로 만든 캐릭터를 방향마다 돌리고, 걷기는 엉덩이·어깨 관절만 흔듭니다.
-  다리를 벌린 프레임은 발이 바닥에 닿도록 몸을 낮춰서 걸을 때 위아래로 출렁입니다.
+- 모델 기준: docs/reference/characters/thief_turnaround.jpg, guard_turnaround.jpg (README "캐릭터 턴어라운드").
+  도둑은 약 7등신(흑갈색 단발, 남색 후드 모자 내림, 검은 작은 배낭, 검은 바지·운동화, 오른손 작은 손전등),
+  경비원은 다부진 체격(회색 반팔 제복, 짙은 회색 바지, 납작한 정모, 검은 벨트·주머니, 오른손 큰 손전등).
+- 실제 사람 치수로 만들고 root 배율(SCALE)로 키를 맞춥니다. 관절: 엉덩이·무릎·발목, 어깨·팔꿈치.
+  다리를 벌리거나 굽힌 프레임은 디딘 발이 바닥에 닿도록 몸을 낮춰서 걸을 때 위아래로 출렁입니다.
 - 빛은 월드에 고정(방향과 상관없이 같은 쪽에서)이고 중립. 발밑 그림자는 넣지 않습니다 (앱이 타원으로).
-- 기준점 아래 여유가 8px(바닥 깊이 11cm)뿐이라 발 간격을 좁게 하고, 앞·뒤 방향 걷기는 발을 번갈아 들어 올립니다.
+- 기준점 아래 여유가 8px(바닥 깊이 11cm)뿐이라 두 발을 붙여 세우고 신발 앞코를 짧게 하고,
+  앞·뒤 방향 걷기는 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다.
 """
 
 import argparse
@@ -18,6 +22,7 @@ import os
 import sys
 import tempfile
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -29,11 +34,13 @@ CELL = 128
 ANCHOR = (64, 120)
 COLS, ROWS = 5, 4
 DIRECTIONS = [("down", 0.0), ("left", -90.0), ("right", 90.0), ("up", 180.0)]   # 행 순서, Z 회전
-SWING = 28.0            # 걷기 다리 흔들림 (도)
-ARM_SWING = 24.0
-LEAN = 0.0              # 걸을 때 앞으로 숙임 (도). 바닥 원점 기준이라 켜면 앞발이 바닥 아래로 내려가 칸 밖으로 잘림
-FOOT_LIFT = 0.07        # 앞·뒤 방향 걷기에서 드는 발 높이 (m)
-LAMP_ARM = 30.0         # 경비원이 손전등 든 팔을 앞으로 드는 각도 (칸 밖으로 나가지 않게)
+SCALE = {"player": 1.17, "guard": 1.11}   # 실제 치수 → 스프라이트 (키 도둑 약 109px, 경비원 약 114px)
+SWING = 20.0            # 옆 방향 걷기 엉덩이 흔들림 (도)
+KNEE_BACK = 22.0        # 옆 방향 걷기에서 뒤 다리 무릎 굽힘
+ARM_SWING = 22.0
+LIFT_HIP, LIFT_KNEE = 24.0, 48.0   # 앞·뒤 방향 걷기: 드는 다리 (발이 약 7cm 거의 제자리에서 올라감)
+LAMP_HOLD = {False: (-6.0, -30.0), True: (-4.0, -24.0)}   # 손전등 든 오른팔 (어깨, 팔꿈치): 도둑, 경비원
+LAMP_TILT = 12.0        # 손전등이 수평에서 아래로 기운 각도
 
 
 # ---------------------------------------------------------------- 재질·도형
@@ -119,109 +126,231 @@ def empty(name, loc, parent=None):
 
 
 # ---------------------------------------------------------------- 캐릭터
-# 정면(아래 행)이 -y. 관절은 빈 물체이고, 팔다리는 관절의 자식이라 관절을 돌리면 흔들림.
+# 실제 사람 치수(m)로 만들고 root 배율(SCALE)로 키를 계약 값(약 110px)에 맞춥니다.
+# 정면(아래 행)이 -y, 캐릭터의 오른쪽이 -x. 관절은 빈 물체이고, 팔다리는 관절의 자식이라 관절을 돌리면 움직입니다.
+# 기준점 아래 여유가 8px(배율 포함 바닥 깊이 약 11cm)뿐이라 두 발을 붙여 세우고 신발 앞코를 짧게 둡니다.
+
+def cone(loc, r_bot, r_top, depth, m, parent=None, rot=(0, 0, 0), scale=(1, 1, 1), verts=24):
+    bpy.ops.mesh.primitive_cone_add(radius1=r_bot, radius2=r_top, depth=depth, location=loc, rotation=rot,
+                                    vertices=verts)
+    ob = bpy.context.active_object
+    ob.scale = scale
+    _finish(ob, m, parent)
+    md = ob.modifiers.new("bevel", "BEVEL")
+    md.width = min(r_top, r_bot) * 0.35
+    md.segments = 2
+    md.harden_normals = True
+    return ob
+
+
+def limb(x, y, z_top, z_bot, r_top, r_bot, m, parent, scale=(1, 1, 1)):
+    """세로로 선 팔다리 토막 (위아래 굵기가 다름)."""
+    return cone((x, y, (z_top + z_bot) / 2), r_bot, r_top, z_top - z_bot, m, parent, scale=scale)
+
+
+def hair_shell(loc, r, m, parent, scale=(1, 1, 1), face=(-0.30, 0.30), bottom=-0.85):
+    """머리 위·뒤·옆을 덮는 껍데기. 얼굴 앞 아래쪽(y < face[0]·r 이고 z < face[1]·r)과 bottom 아래를 잘라 냄."""
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=loc, segments=32, ring_count=16)
+    ob = bpy.context.active_object
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    kill = [v for v in bm.verts if (v.co.y < face[0] * r and v.co.z < face[1] * r) or v.co.z < bottom * r]
+    bmesh.ops.delete(bm, geom=kill, context="VERTS")
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.scale = scale
+    md = ob.modifiers.new("solid", "SOLIDIFY")
+    md.thickness = r * 0.08
+    md.offset = 1.0
+    return _finish(ob, m, parent)
+
+
+def materials(guard):
+    return dict(
+        skin=mat("skin", (0.70, 0.41, 0.29) if guard else (0.74, 0.47, 0.34), 0.55),
+        hair=mat("hair", (0.035, 0.022, 0.015) if guard else (0.030, 0.020, 0.015), 0.45),
+        top=mat("top", (0.16, 0.163, 0.172) if guard else (0.014, 0.016, 0.042), 0.8),
+        top_dark=mat("top_dark", (0.09, 0.092, 0.10) if guard else (0.009, 0.010, 0.028), 0.8),
+        pants=mat("pants", (0.040, 0.043, 0.052) if guard else (0.020, 0.020, 0.024), 0.75),
+        shoe=mat("shoe", (0.012, 0.012, 0.012) if guard else (0.022, 0.024, 0.034), 0.4 if guard else 0.7),
+        sole=mat("sole", (0.02, 0.02, 0.02) if guard else (0.32, 0.32, 0.32), 0.7),
+        cap=mat("cap", (0.075, 0.077, 0.085), 0.6),
+        black=mat("black", (0.012, 0.012, 0.013), 0.5),
+        metal=mat("metal", (0.025, 0.025, 0.027), 0.35, 0.6),
+        silver=mat("silver", (0.60, 0.60, 0.60), 0.3, 1.0),
+        lens=mat("lens", (0.75, 0.75, 0.70), 0.15),
+        eye=mat("eye", (0.01, 0.008, 0.006), 0.3),
+    )
+
+
+# 치수표 (m). x 는 몸 가운데에서 바깥쪽, 오른쪽 = -x
+DIMS = {
+    "player": dict(leg_x=0.032, ankle=0.07, knee=0.46, hip=0.86, thigh_r=(0.056, 0.046), shin_r=(0.043, 0.034),
+                   shoe=(0.070, -0.068, 0.068, 0.08), sh_x=0.175, sh_z=1.36, upper=0.28, fore=0.25,
+                   arm_r=(0.052, 0.045, 0.040), hand_r=0.038),
+    "guard": dict(leg_x=0.035, ankle=0.075, knee=0.47, hip=0.87, thigh_r=(0.070, 0.063), shin_r=(0.061, 0.056),
+                  shoe=(0.070, -0.070, 0.070, 0.085), sh_x=0.245, sh_z=1.41, upper=0.26, fore=0.25,
+                  arm_r=(0.078, 0.058, 0.047), hand_r=0.05),
+}
+
 
 def build_character(kind):
-    """반환: dict(root, body, hip_l, hip_r, sh_l, sh_r, leg_len, arm_fixed_r)"""
+    """반환: 관절과 길이를 담은 dict (pose 가 씀)."""
     guard = kind == "guard"
-    M = dict(
-        skin=mat("skin", (0.62, 0.42, 0.30), 0.6),
-        top=mat("top", (0.26, 0.28, 0.29) if guard else (0.04, 0.06, 0.16), 0.8),
-        top_dark=mat("top_dark", (0.17, 0.18, 0.19) if guard else (0.025, 0.035, 0.10), 0.8),
-        pants=mat("pants", (0.10, 0.11, 0.12) if guard else (0.06, 0.06, 0.07), 0.8),
-        shoe=mat("shoe", (0.025, 0.02, 0.02), 0.5),
-        eye=mat("eye", (0.01, 0.01, 0.01), 0.3),
-        bag=mat("bag", (0.30, 0.17, 0.08), 0.7),
-        metal=mat("metal", (0.05, 0.05, 0.055), 0.35, 0.6),
-        badge=mat("badge", (0.75, 0.55, 0.15), 0.35, 1.0),
-        hair=mat("hair", (0.05, 0.035, 0.025), 0.6),
-    )
-    s = 1.06 if guard else 1.0                     # 경비원이 조금 큼
-    leg = 0.80 * s
-    hip_z = leg + 0.05
+    M = materials(guard)
+    D = DIMS[kind]
     root = empty("root", (0, 0, 0))
-    body = empty("body", (0, 0, 0), root)          # 출렁임·숙임용
-    # 다리
-    hips = {}
-    # 발 간격·신발 길이는 칸 아래 여유(기준점 아래 8px = 바닥 11cm) 안에 들게 좁게
-    for side, x in (("l", -0.045), ("r", 0.045)):
-        h = empty("hip_" + side, (x, 0, hip_z), body)
-        cylinder((x, 0, hip_z - leg / 2), 0.056 * s, leg, M["pants"], h)
-        ank = empty("ankle_" + side, (x, 0, 0.042), h)       # 신발이 늘 바닥과 평행하게
-        cube((x, -0.012, 0.042), (0.075, 0.14, 0.084), M["shoe"], ank, 0.025)
-        hips[side] = h
-        hips["ankle_" + side] = ank
-    # 몸통
-    cube((0, 0, hip_z + 0.03), (0.32 * s, 0.20 * s, 0.14), M["pants"], body, 0.04)
-    tz0, tz1 = hip_z + 0.05, hip_z + 0.62 * s
-    cylinder((0, 0, (tz0 + tz1) / 2), 0.21 * s, tz1 - tz0, M["top"], body, scale=(1.0, 0.62, 1.0), verts=28)
-    neck_z = tz1
-    # 팔
-    shoulders = {}
-    for side, x in (("l", -0.25 * s), ("r", 0.25 * s)):
-        sh = empty("sh_" + side, (x, 0, neck_z - 0.06), body)
-        ln = 0.60 * s
-        cylinder((x, 0, neck_z - 0.06 - ln / 2), 0.058 * s, ln, M["top"], sh)
-        sphere((x, 0, neck_z - 0.06 - ln - 0.02), 0.06 * s, M["skin"], sh)
-        shoulders[side] = sh
+    body = empty("body", (0, 0, 0), root)          # 출렁임용
+    j = dict(root=root, body=body, guard=guard, thigh=D["hip"] - D["knee"], shin=D["knee"] - D["ankle"])
+    # 다리: 엉덩이 → 무릎 → 발목 (발목은 신발이 늘 바닥과 평행하게)
+    sw, sy0, sy1, sh = D["shoe"]
+    for side, sx in (("l", D["leg_x"]), ("r", -D["leg_x"])):
+        hip = empty("hip_" + side, (sx, 0, D["hip"]), body)
+        limb(sx, 0, D["hip"] + 0.03, D["knee"], D["thigh_r"][0], D["thigh_r"][1], M["pants"], hip)
+        knee = empty("knee_" + side, (sx, 0, D["knee"]), hip)
+        limb(sx, 0, D["knee"] + 0.02, D["ankle"] + 0.01, D["shin_r"][0], D["shin_r"][1], M["pants"], knee)
+        ank = empty("ankle_" + side, (sx, 0, D["ankle"]), knee)
+        cube((sx, (sy0 + sy1) / 2, sh / 2 + 0.012), (sw, sy1 - sy0, sh - 0.024), M["shoe"], ank, 0.03)
+        cube((sx, (sy0 + sy1) / 2, 0.0125), (sw, (sy1 - sy0) * 1.02, 0.025), M["sole"], ank, 0.008)
+        if not guard:      # 바지 밑단을 한 번 접음
+            cylinder((sx, 0, D["ankle"] + 0.05), D["shin_r"][1] * 1.12, 0.035, M["pants"], knee)
+        j["hip_" + side], j["knee_" + side], j["ankle_" + side] = hip, knee, ank
+    # 팔: 어깨 → 팔꿈치 → 손. 오른손(-x)에 손전등
+    elbow_z = D["sh_z"] - D["upper"]
+    hand_z = elbow_z - D["fore"] - D["hand_r"] * 0.9
+    for side, ax in (("l", D["sh_x"]), ("r", -D["sh_x"])):
+        sh_ = empty("sh_" + side, (ax, 0, D["sh_z"]), body)
+        r0, r1, r2 = D["arm_r"]
+        if guard:          # 반팔: 소매 + 맨살
+            limb(ax, 0, D["sh_z"] + 0.02, D["sh_z"] - 0.17, r0, r0 * 0.95, M["top"], sh_)
+            cylinder((ax, 0, D["sh_z"] - 0.165), r0 * 0.99, 0.035, M["top_dark"], sh_)
+            limb(ax, 0, D["sh_z"] - 0.15, elbow_z, r1 * 1.05, r1, M["skin"], sh_)
+        else:
+            limb(ax, 0, D["sh_z"] + 0.02, elbow_z, r0, r1, M["top"], sh_)
+        el = empty("elbow_" + side, (ax, 0, elbow_z), sh_)
+        limb(ax, 0, elbow_z + 0.02, elbow_z - D["fore"], r1, r2, M["skin" if guard else "top"], el)
+        if not guard:      # 소매 끝 시보리
+            cylinder((ax, 0, elbow_z - D["fore"] + 0.015), r2 * 1.06, 0.03, M["top_dark"], el)
+        sphere((ax, 0, hand_z), D["hand_r"], M["skin"], el, scale=(0.85, 1.0, 1.2))
+        j["sh_" + side], j["elbow_" + side] = sh_, el
+    lx = -D["sh_x"]
+    lamp = empty("lamp", (lx, 0, hand_z), j["elbow_r"])      # 손에 쥔 손전등 (앞 = -y 를 향함)
+    ry = (math.radians(90), 0, 0)
+    if guard:              # 큰 검은 손전등
+        cylinder((lx, 0.02, hand_z), 0.030, 0.20, M["metal"], lamp, rot=ry)
+        cone((lx, -0.11, hand_z), 0.032, 0.050, 0.07, M["metal"], lamp, rot=ry)
+        cylinder((lx, -0.147, hand_z), 0.046, 0.008, M["lens"], lamp, rot=ry)
+    else:                  # 작은 손전등
+        cylinder((lx, -0.01, hand_z), 0.020, 0.12, M["metal"], lamp, rot=ry)
+        cylinder((lx, -0.08, hand_z), 0.026, 0.035, M["metal"], lamp, rot=ry)
+        cylinder((lx, -0.099, hand_z), 0.022, 0.006, M["lens"], lamp, rot=ry)
+    j["lamp"] = lamp
+    (build_guard_body if guard else build_player_body)(M, D, j)
+    return j
+
+
+def build_player_body(M, D, j):
+    """도둑: 남색 후드(모자 내림), 검은 바지, 검은 작은 배낭, 흑갈색 단발."""
+    body = j["body"]
+    cube((0, 0, 0.885), (0.27, 0.17, 0.13), M["pants"], body, 0.05)
+    cone((0, 0, 1.12), 0.165, 0.18, 0.56, M["top"], body, scale=(1.0, 0.62, 1.0), verts=32)
+    sphere((0, 0, 1.385), 0.19, M["top"], body, scale=(1.0, 0.60, 0.42))
+    cylinder((0, 0, 0.865), 0.168, 0.05, M["top_dark"], body, scale=(1.0, 0.64, 1.0), verts=32)
+    sphere((0, 0.072, 1.435), 0.13, M["top"], body, scale=(1.0, 0.62, 0.45))       # 내린 후드
+    cylinder((0, 0.01, 1.435), 0.08, 0.05, M["top"], body, scale=(1.08, 0.95, 1.0))  # 목둘레
+    cylinder((0, 0, 1.46), 0.042, 0.10, M["skin"], body)
     # 머리
-    head_r = 0.17 * s
-    hz = neck_z + 0.04 + head_r
+    hz = 1.565
     head = empty("head", (0, 0, hz), body)
-    sphere((0, -0.015, hz), head_r, M["skin"], head)
-    for x in (-0.06, 0.06):
-        sphere((x * s, -0.015 - head_r * 0.93, hz + 0.01), 0.018, M["eye"], head)
-    if guard:
-        sphere((0, 0.02, hz + 0.02), head_r * 1.02, M["hair"], head, scale=(1, 1, 0.9))
-        cylinder((0, 0.0, hz + head_r * 0.72), head_r * 1.05, 0.11, M["top_dark"], head)
-        cube((0, -head_r * 0.95, hz + head_r * 0.55), (head_r * 1.6, head_r * 0.9, 0.025), M["top_dark"], head, 0.01)
-        cube((0, -head_r * 1.0, hz + head_r * 0.72), (0.05, 0.02, 0.05), M["badge"], head, 0.005)
-        # 벨트, 배지
-        cylinder((0, 0, tz0 + 0.04), 0.215 * s, 0.06, M["metal"], body, scale=(1.0, 0.64, 1.0), verts=28)
-        cube((-0.09, -0.135 * s, tz1 - 0.16), (0.05, 0.02, 0.06), M["badge"], body, 0.005)
-        # 오른손 손전등: 팔을 앞으로 들고 고정
-        hand_z = neck_z - 0.06 - 0.60 * s - 0.02
-        lamp = empty("lamp", (0.25 * s, 0, hand_z), shoulders["r"])
-        cylinder((0.25 * s, -0.09, hand_z), 0.042, 0.20, M["metal"], lamp, rot=(math.radians(90), 0, 0))
-        cylinder((0.25 * s, -0.20, hand_z), 0.062, 0.05, M["metal"], lamp, rot=(math.radians(90), 0, 0))
-    else:
-        # 후드: 머리보다 조금 큰 공을 뒤로 밀어 얼굴만 앞에 나오게 + 배낭
-        sphere((0, 0.055, hz + 0.02), head_r * 1.16, M["top"], head)
-        cylinder((0, 0.02, neck_z + 0.01), 0.14, 0.08, M["top_dark"], body, scale=(1.2, 1.0, 1.0))
-        cube((0, 0.20 * s, (tz0 + tz1) / 2 + 0.06), (0.30, 0.14, 0.36), M["bag"], body, 0.04)
-        cube((0, 0.27 * s, (tz0 + tz1) / 2 + 0.02), (0.22, 0.04, 0.16), M["bag"], body, 0.02)
-        for x in (-0.12, 0.12):
-            cube((x, -0.125, tz1 - 0.15), (0.035, 0.02, 0.30), M["bag"], body, 0.008)
-    return dict(root=root, body=body, hip_l=hips["l"], hip_r=hips["r"], sh_l=shoulders["l"],
-                sh_r=shoulders["r"], leg=leg, guard=guard, lamp=lamp if guard else None,
-                hip_z=hips["l"].location.z, ankle_l=hips["ankle_l"], ankle_r=hips["ankle_r"])
+    sphere((0, -0.005, hz), 0.098, M["skin"], head, scale=(0.95, 1.0, 1.15))
+    for x in (-0.035, 0.035):
+        sphere((x, -0.092, hz + 0.01), 0.011, M["eye"], head)
+    hair_shell((0, 0.008, hz + 0.013), 0.106, M["hair"], head, scale=(1.0, 1.02, 1.12),
+               face=(-0.30, 0.55), bottom=-0.85)
+    # 배낭 (검정, 작게) + 앞으로 내려오는 끈
+    cube((0, 0.155, 1.17), (0.23, 0.11, 0.27), M["black"], body, 0.045)
+    cube((0, 0.217, 1.09), (0.17, 0.028, 0.11), M["black"], body, 0.014)
+    for x in (-0.118, 0.118):
+        cube((x, -0.104, 1.30), (0.024, 0.012, 0.16), M["black"], body, 0.005)
+        cube((x, 0.02, 1.405), (0.034, 0.21, 0.026), M["black"], body, 0.008)
+
+
+def build_guard_body(M, D, j):
+    """경비원: 회색 반팔 제복, 짙은 회색 바지, 검은 벨트와 주머니, 납작한 정모. 다부지고 머리·손이 조금 큼."""
+    body = j["body"]
+    cube((0, 0, 0.90), (0.36, 0.24, 0.14), M["pants"], body, 0.05)
+    cone((0, 0, 1.17), 0.215, 0.225, 0.58, M["top"], body, scale=(1.0, 0.66, 1.0), verts=32)
+    sphere((0, -0.03, 1.06), 0.19, M["top"], body, scale=(0.95, 0.66, 0.9))         # 배
+    sphere((0, 0, 1.43), 0.245, M["top"], body, scale=(1.0, 0.58, 0.38))
+    # 벨트, 버클, 주머니, 무전기
+    cylinder((0, 0, 0.925), 0.222, 0.065, M["black"], body, scale=(1.0, 0.72, 1.0), verts=32)
+    cube((0, -0.163, 0.925), (0.07, 0.015, 0.05), M["silver"], body, 0.006)
+    for x in (-0.215, 0.215):
+        cube((x, -0.03, 0.90), (0.06, 0.08, 0.10), M["black"], body, 0.012)
+    cube((0.15, -0.15, 0.91), (0.06, 0.05, 0.12), M["black"], body, 0.012)
+    # 견장, 가슴 주머니, 이름표
+    for x in (-0.17, 0.17):
+        cube((x, 0, 1.478), (0.11, 0.06, 0.016), M["top_dark"], body, 0.005)
+        cube((x * 0.55, -0.148, 1.31), (0.075, 0.014, 0.075), M["top_dark"], body, 0.005)
+    cube((0.095, -0.152, 1.375), (0.06, 0.008, 0.016), M["silver"], body, 0.003)
+    cylinder((0, 0, 1.475), 0.088, 0.04, M["top"], body)                              # 깃
+    cylinder((0, 0, 1.49), 0.068, 0.09, M["skin"], body)
+    # 머리 + 정모
+    hz = 1.625
+    head = empty("head", (0, 0, hz), body)
+    sphere((0, -0.01, hz), 0.118, M["skin"], head, scale=(1.0, 0.98, 1.08))
+    for x in (-0.115, 0.115):
+        sphere((x, 0.0, hz - 0.005), 0.026, M["skin"], head, scale=(0.6, 1.0, 1.2))
+    for x in (-0.04, 0.04):
+        sphere((x, -0.113, hz + 0.012), 0.013, M["eye"], head)
+    hair_shell((0, 0.012, hz + 0.015), 0.122, M["hair"], head, face=(-0.25, 0.65), bottom=-0.55)
+    cylinder((0, 0, hz + 0.09), 0.127, 0.035, M["black"], head, verts=32)              # 모자 띠
+    cone((0, 0, hz + 0.14), 0.128, 0.150, 0.065, M["cap"], head, verts=32)              # 윗부분
+    cylinder((0, -0.115, hz + 0.08), 0.095, 0.014, M["black"], head, rot=(math.radians(-12), 0, 0),
+             scale=(1.0, 0.62, 1.0), verts=32)                                          # 챙
+    cube((0, -0.128, hz + 0.125), (0.03, 0.01, 0.025), M["silver"], head, 0.004)        # 모자 휘장
+
+
+def leg_extent(j, hip_deg, knee_deg):
+    return (j["thigh"] * math.cos(math.radians(hip_deg))
+            + j["shin"] * math.cos(math.radians(hip_deg + knee_deg)))
 
 
 def pose(c, frame, side_view):
-    """frame 0 서 있기, 1 오른발 앞, 2 지나감, 3 왼발 앞, 4 지나감.
-    옆(side_view)은 다리를 앞뒤로 흔들고, 앞·뒤 방향은 발을 번갈아 들어 올립니다
-    (앞뒤로 내디딘 발이 카메라 쪽으로 나오면 칸 아래로 잘림)."""
+    """frame 0 서 있기, 1 오른발 앞, 2 지나감(왼발이 앞으로), 3 왼발 앞, 4 지나감(오른발이 앞으로).
+    옆(side_view)은 다리를 앞뒤로 흔들고 뒤 다리 무릎을 굽힙니다. 앞·뒤 방향은 엉덩이와 무릎을 같이 굽혀
+    발을 거의 제자리에서 번갈아 들어 올립니다 (앞으로 내디딘 발이 카메라 쪽으로 나오면 칸 아래로 잘림).
+    각도: 엉덩이·어깨 음수 = 앞으로, 무릎 양수 = 뒤로 굽힘, 팔꿈치 음수 = 앞으로 굽힘."""
     a = {0: 0.0, 1: 1.0, 2: 0.0, 3: -1.0, 4: 0.0}[frame]
     walk = frame != 0
-    swing = SWING if side_view else 0.0
+    legs = {"r": (0.0, 0.0), "l": (0.0, 0.0)}
+    if side_view and walk:
+        if a:
+            fwd, back = ("r", "l") if a > 0 else ("l", "r")
+            legs[fwd] = (-SWING, 4.0)
+            legs[back] = (SWING, KNEE_BACK)
+        else:
+            passing = "l" if frame == 2 else "r"
+            legs[passing] = (-10.0, 34.0)
+    elif walk and a:
+        legs["r" if a > 0 else "l"] = (-LIFT_HIP, LIFT_KNEE)
+    for side, (h, k) in legs.items():
+        c["hip_" + side].rotation_euler = (math.radians(h), 0, 0)
+        c["knee_" + side].rotation_euler = (math.radians(k), 0, 0)
+        c["ankle_" + side].rotation_euler = (math.radians(-(h + k)), 0, 0)
+    rest = c["thigh"] + c["shin"]
+    planted = max(leg_extent(c, *legs["r"]), leg_extent(c, *legs["l"]))
+    c["body"].location = (0, 0, planted - rest)
+    # 팔: 왼팔은 다리와 반대로 흔들고, 오른팔은 손전등을 앞으로 들고 걸음에 맞춰 조금만 흔듦
     arm = ARM_SWING if side_view else ARM_SWING * 0.45
-    leg_r = -swing * a                  # 음수 = 앞으로 (정면이 -y)
-    c["hip_r"].rotation_euler = (math.radians(leg_r), 0, 0)
-    c["hip_l"].rotation_euler = (math.radians(-leg_r), 0, 0)
-    c["ankle_r"].rotation_euler = (math.radians(-leg_r), 0, 0)
-    c["ankle_l"].rotation_euler = (math.radians(leg_r), 0, 0)
-    lift = 0.0 if side_view else FOOT_LIFT
-    c["hip_r"].location.z = c["hip_z"] + (lift if a > 0 else 0.0)
-    c["hip_l"].location.z = c["hip_z"] + (lift if a < 0 else 0.0)
-    c["sh_l"].rotation_euler = (math.radians(-arm * a), 0, 0)
-    if c["guard"]:
-        c["sh_r"].rotation_euler = (math.radians(-LAMP_ARM), 0, 0)    # 손전등을 앞으로
-        c["lamp"].rotation_euler = (math.radians(LAMP_ARM - 10), 0, 0)  # 손전등은 살짝 아래로
-    else:
-        c["sh_r"].rotation_euler = (math.radians(arm * a), 0, 0)
-    drop = c["leg"] * (1 - math.cos(math.radians(swing * abs(a))))
-    c["body"].location = (0, 0, -drop + (0.012 if walk and a == 0 else 0.0))
-    c["body"].rotation_euler = (math.radians(LEAN if walk and side_view else 0.0), 0, 0)
+    sl = -arm * a                                     # 왼다리가 앞(a<0)이면 왼팔은 뒤(+)
+    c["sh_l"].rotation_euler = (math.radians(sl), 0, 0)
+    c["elbow_l"].rotation_euler = (math.radians(-12.0 - (14.0 if sl < 0 else 0.0)), 0, 0)
+    hold_sh, hold_el = LAMP_HOLD[c["guard"]]
+    sh_r = hold_sh + (4.0 * a if side_view else 0.0)
+    c["sh_r"].rotation_euler = (math.radians(sh_r), 0, 0)
+    c["elbow_r"].rotation_euler = (math.radians(hold_el), 0, 0)
+    c["lamp"].rotation_euler = (math.radians(-(sh_r + hold_el) + LAMP_TILT), 0, 0)   # 앞으로, 살짝 아래로
 
 
 # ---------------------------------------------------------------- 장면·카메라·빛
@@ -292,6 +421,7 @@ def render_sheet(scene, kind, out_dir, samples):
     COLL[0] = bpy.data.collections.new(kind)
     scene.collection.children.link(COLL[0])
     c = build_character(kind)
+    c["root"].scale = (SCALE[kind],) * 3
     setup_scene(scene)
     render.setup_gpu(scene)
     render.apply_common(scene, CELL, CELL, alpha=True, samples=samples)
