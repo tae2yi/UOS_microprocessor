@@ -7,12 +7,12 @@
 ```
 python3 tools/check_assets.py                # art/ 검사 (에셋 PR 전에 꼭)
 python3 tools/check_assets.py --strict       # 표에서 가리키는 그림이 하나라도 없으면 실패 (최종 확인)
-python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 30여 개 실패, 노멀맵 7개)
+python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 50여 개 실패, 노멀맵·카메라 B 포함)
 
-python3 tools/render.py room workroom        # art/blender/room_workroom.blend → bg_room_workroom.png + fg_workroom_*.png
+python3 tools/render.py room workroom        # art/blender/room_workroom.blend → bg_room_workroom.png + _n + _z, camera.csv 의 workroom 줄
 python3 tools/render.py room workroom --sync-footprints   # objects.csv 의 x, y, w, h 도 블렌더 물체에서 다시 씀
 python3 tools/render.py still art/blender/safe_small.blend safe_small_bg
-python3 tools/render.py selftest             # 카메라·fg 자르기 자체 시험 (임시 폴더)
+python3 tools/render.py selftest             # 카메라 B·노멀·깊이 자체 시험 (임시 폴더)
 ```
 
 - 윈도우에서는 `python3` 대신 `py`를 씁니다.
@@ -23,19 +23,22 @@ python3 tools/render.py selftest             # 카메라·fg 자르기 자체 �
 
 | 값 | 내용 | 근거 |
 |---|---|---|
-| 화면 | 800×1280, PNG 8bit. 투명이 없으면 RGB, 있으면 RGBA | contract §2 |
-| 맵 카메라 | 정사영, 바닥에서 **55°**, 방의 벽과 축을 맞춤 (`SD_MapCamera`를 스크립트가 만들거나 고쳐 씀) | work-split §5.1.1 |
-| 축척 | 바닥 **1m = 가로 90px** (세로는 0.82배 = 73.7px, 높이 1m는 화면에서 51.6px). 키 1.7m 캐릭터가 약 110px **(잠정)** | contract §3.3 |
+| 화면 | 800×1280, PNG 8bit. 투명이 없으면 RGB, 있으면 RGBA. 방 그림만 방 전체 크기 (2048 이하) | contract §2, §3.2 |
+| 맵 카메라 (카메라 B) | 정사영, `rotation_euler (40°, 0, 20°)` (바닥에서 50°, 20° 돌림), **1m = 95px**. 방과 스프라이트가 같음 (`CAM_B_*`, `SD_MapCamera`를 스크립트가 만들거나 고쳐 씀) | contract §3.2 (12/05 사용자 결정) |
+| 게임 좌표 | 예전 55° 카메라의 800×1280 픽셀 그대로: `X = x/90`, `Y = (1280 − y)/73.72` (`px_to_floor`, `world_to_px`). `objects.csv`는 이 좌표 | contract §3.2, §4 |
 | 색 변환 | **AgX** (Filmic/AgX 중 하나로 통일, 첫 렌더 때 확정) **(잠정)** | contract §2 |
 | 엔진 | Cycles, GPU(OptiX 등) 자동, 노이즈 제거 켬, 시드 고정 | |
 
 ## 맵 장면 만드는 규칙 (`room_<방>.blend`)
 
-- **좌표:** 바닥이 z=0, x는 오른쪽, y는 카메라에서 멀어지는 쪽(화면 위쪽). **화면 왼쪽 아래 모서리가 바닥 원점 (0, 0)** 이고, 화면에 들어가는 바닥은 가로 8.89m × 세로 17.4m입니다.
-  - 픽셀 ↔ 월드: `px = x × 90`, `py = 1280 − (y × 0.819 + z × 0.574) × 90`
-- **카메라 쪽 벽은 잘라 냅니다.** 카메라는 스크립트가 놓으므로 장면에 따로 둘 필요가 없습니다.
-- **전경(fg) 물체:** 캐릭터를 가릴 수 있는 물체는 `fg_<방>_<물체>` 이름의 **컬렉션**에 넣습니다. 스크립트가 그 컬렉션만 카메라에 보이게 하고(나머지 물체는 그림자·반사에만 남음) 투명 배경으로 렌더한 뒤, 투명 여백을 잘라 `fg_<방>_<물체>.png`로 저장합니다. 그리고 `objects.csv`에서 `fg` 열이 그 파일인 행의 `fg_x, fg_y`를 채웁니다.
-  - 배경(`bg_room_`)에는 fg 물체도 그대로 들어갑니다. 앱이 같은 자리에 fg를 다시 얹으므로 그림자까지 맞습니다.
+- **좌표:** 바닥이 z=0, x는 오른쪽, y는 뒤쪽 벽 쪽. 방의 앞쪽 왼쪽 모서리(게임 좌표 (0, 1280))가 바닥 원점 (0, 0)이고, 방은 가로 8.89m × 깊이 14.1m입니다.
+- **카메라 B (contract §3.2):** `render.py room`이 보이는 메시 전체가 들어가게(가장자리 검정 24px) 카메라를 놓고 그림 크기를 정합니다. 월드 점 P가 찍히는 픽셀은 `(u0 + 95·P·r, v0 − 95·P·u)`이고, `u0, v0`(정수가 되게 맞춤)와 크기, 깊이 범위를 `art/map/camera.csv`에 씁니다. 픽셀은 연속 좌표 (그림 왼쪽 위 모서리 (0, 0)).
+  - 방 밖은 검정입니다. 월드 빛은 물체를 그대로 비추고, 카메라가 곧바로 보는 배경만 검정으로 바꿉니다 (`black_outside`).
+- **카메라 쪽 벽(앞쪽, 오른쪽)은 낮게 잘라 냅니다.** 카메라가 오른쪽에서 비스듬히 보므로 오른쪽 벽이 높으면 그 옆 바닥 약 0.9m를 가립니다.
+- **가구는 모두 방 그림에 넣습니다.** 잘라 낸 전경(`fg_*`)은 카메라 B에서 쓰지 않고, 캐릭터를 가리는 것은 앱이 깊이 그림(`_z`)으로 화소마다 정합니다. `render.py room`은 그 방의 `objects.csv` `fg, fg_x, fg_y`를 비웁니다.
+- **깊이 (contract §3.8):** 같은 렌더의 Depth 패스(정사영: 카메라 평면까지 거리)에 카메라 위치의 `P·f`를 더해 `d = P·f`를 만들고, `q = (d − zmin)/(zmax − zmin) × 65535`를 R(위 8bit)·G(아래 8bit)에, B = 0으로 `bg_room_<방>_z.png`에 씁니다. 빈 곳은 (255, 255, 255). Depth 패스는 화소마다 한 샘플이라 가장자리에서 섞이지 않습니다.
+  - 블렌더 5.3의 File Output(멀티레이어 EXR)은 Normal과 Depth를 서로 다른 부분 그림(subimage)에 씁니다. `_read_exr`이 모두 읽습니다.
+  - 깊이에서 화소의 높이를 되살릴 수 있습니다: `z = sin40°·(v0 − v)/95 − cos40°·d`. 바닥(깔개 포함)은 z ≈ 0이라 캐릭터를 가리지 않게 거를 수 있습니다 (`preview_room.py`가 이 규칙으로 가림).
 - **발자국 맞추기 (`--sync-footprints`):** `objects.csv`의 `id`와 이름이 같은 컬렉션(먼저) 또는 물체를 찾아, 월드 경계 상자의 x·y 범위를 바닥 발자국 `x, y, w, h`로 씁니다. 순찰점·도착점처럼 점인 것은 같은 이름의 **빈 물체(Empty)** 위치를 씁니다. 보이지 않는 벽 상자는 렌더에서 빼려면 물체의 `Visibility > Renderable`을 끕니다(발자국에는 그대로 쓰임).
 
 ## 그 밖의 그림 (`still`)
@@ -45,13 +48,17 @@ python3 tools/render.py selftest             # 카메라·fg 자르기 자체 �
 
 ## 자체 시험 결과 (selftest)
 
-빈 장면에 바닥, 뒤쪽 벽, 0.6×0.6×2.4m 기둥(`fg_test_pillar` 컬렉션)을 만들어 room 렌더를 돌리고, 계산값과 비교합니다.
+빈 장면에 바닥, 뒤쪽 벽, 0.6×0.6×2.4m 기둥(`pillar_test` 컬렉션)을 만들어 카메라 B로 room 렌더를 돌리고, 계산값과 비교합니다 (12/05).
 
 | 항목 | 계산 | 렌더 결과 |
 |---|---|---|
-| 기둥 발자국 x, y, w, h | 180, 940.9, 54, 44.2 | 180, 941, 54, 44 |
-| fg 그림 위치·크기 | 180, 817.0, 54×168.1 | 179, 816, 56×170 (안티에일리어싱 1px) |
-| fg 픽셀과 배경 픽셀 차이 | — | 불투명 부분 평균 0.0006, 최대 0.02 (8bit 5단계, 노이즈 제거 차이) |
+| 기둥 발자국 x, y, w, h (게임 좌표) | 180, 940.9, 54, 44.2 | 180, 941, 54, 44 |
+| objects.csv fg 열 | 비움 | 비움 |
+| 그림 크기 | camera.csv 1289×1378 | 색·_n·_z 모두 1289×1378 RGB 8bit |
+| 픽셀 식 `(u0 + 95·P·r, v0 − 95·P·u)` | 블렌더 투영 | 최대 차이 0.0001px |
+| 방 밖 (왼쪽 위 픽셀) | 색 (0,0,0), 깊이 (255,255,255), 노멀 (128,128,255) | 같음 |
+| 노멀맵 평평한 바닥 | (128, 209, 225) | (128, 209, 225) |
+| 깊이 그림에서 읽은 d | P·f | 최대 차이 0.004m |
 
 ## 금고 화면 (`build_safe.py`, `preview_safe.py`)
 
@@ -125,9 +132,8 @@ blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/prev
 ```
 py tools/fetch_assets.py                                                        # 처음 한 번: Poly Haven CC0 에셋 (약 146MB, 저장소 밖)
 blender -b --factory-startup -P art/blender/scripts/build_rooms.py              # → art/blender/room_<방>.blend (4개)
-py tools/render.py room corridor                                                # → bg_room_corridor.png + fg_corridor_*.png + 각 _n.png, objects.csv fg_x·fg_y
-blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/preview/room_corridor_hq.jpg 2 art/render/bg_room_corridor.png art/render/bg_room_corridor_n.png
-blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/preview/rooms.jpg
+py tools/render.py room corridor                                                # → bg_room_corridor.png + _n + _z, camera.csv 복도 줄, objects.csv 복도 fg 열 비움
+blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/preview/room_corridor_b.jpg corridor
 ```
 
 - **고품질 (contract §2, 12/05):** 바닥·벽은 Poly Haven 텍스처(`ROOM_SURF`, `pbr()`), 가구는 Poly Haven 모델(`HQ_BUILDERS`, `place_asset()`)입니다. 모델은 발자국 너비·깊이와 `HEIGHT` 중 가장 작은 비율로 고르게 줄이고, 뒤쪽(벽 쪽)에 붙입니다. 너비가 모자란 긴 의자 같은 것은 `stretch_x`로 x 방향만 늘립니다.
@@ -135,29 +141,31 @@ blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/previ
   - 에셋 폴더가 없거나 `-- --simple`을 주면 예전의 단순한 모델·노이즈 재질로 짓습니다.
   - 조사 그림과 모양이 이어져야 하는 것(복도 책상의 무전기)은 직접 지은 모델을 둡니다.
   - 빛은 넓은 천장 빛과 주변광뿐입니다. 방향이 보이는 그림자(예전의 해)는 뺐고, 물체 밑·구석의 은은한 어둠만 남습니다. 바닥·벽은 반사를 낮춰 천장 빛이 번들거리지 않게 했습니다.
-- **노멀맵 (contract §3.7):** `render.py room`이 같은 렌더의 Normal 패스(월드 공간, 텍스처 노멀맵 굴곡 포함)를 합성의 File Output으로 EXR에 쓰고, 카메라 오브젝트의 회전으로 카메라 공간으로 바꿔 `bg_room_<방>_n.png`, `fg_<방>_<물체>_n.png`(fg와 같은 자리·같은 알파)를 저장합니다. 색 관리 없이 `n × 0.5 + 0.5`. 평평한 바닥 (128, 201, 232), 뒤쪽 벽 (128, 23, 201). `--no-normals`로 끕니다.
+- **노멀맵 (contract §3.7):** `render.py room`이 같은 렌더의 Normal 패스(월드 공간, 텍스처 노멀맵 굴곡 포함)를 합성의 File Output으로 EXR에 쓰고, 카메라 오브젝트의 회전으로 카메라 공간으로 바꿔 `bg_room_<방>_n.png`를 저장합니다. 색 관리 없이 `n × 0.5 + 0.5`. 카메라 B에서 평평한 바닥 (128, 209, 225), 뒤쪽 벽 (84, 36, 205), 왼쪽 벽 안쪽 (247, 94, 156). 방 밖은 (128, 128, 255). `--no-normals`로 노멀·깊이를 끕니다.
   - 블렌더 Vector Transform의 Camera 공간은 Z가 반대라 쓰지 않습니다. Geometry 노드의 Normal에는 노멀맵 굴곡이 없습니다.
   - 바닥 텍스처는 노멀맵 세기를 `FLOOR_NORMAL`(2.5)로 올려 90px/m에서도 널 이음새·결이 남게 했습니다.
 - 물건마다 만드는 함수가 `BUILDERS`(id별)와 `KIND_BUILDERS`(kind별)에 있습니다. 없으면 상자로 대신합니다.
-- 카메라는 물체의 **윗면과 앞면**만 봅니다. 옆면은 모서리로 보이므로 꾸미지 않습니다.
-- 뒤쪽 벽 너머는 어두운 뒷판으로 가렸습니다 (벽 위로 바깥이 보이지 않게).
-- `preview_room.py`는 앱의 그리는 순서(발자국 아래쪽 y 순)를 흉내 내어, fg 물체마다 바로 뒤에 시험용 사람(36×110px, 주황)을 세워 가려지는지 보여 줍니다.
+- 카메라는 물체의 **윗면, 앞면(−y), 오른쪽 면(+x)** 을 봅니다.
+- 바닥은 방 바깥 테두리(벽 바깥 면)까지만 깝니다. 뒤쪽 벽 오른쪽 끝처럼 잘린 단면은 어둡게 칠합니다.
+- `preview_room.py`는 방 그림에 실제 스프라이트를 세우고 앱처럼 깊이 그림으로 화소마다 가린 그림, 노멀맵, 깊이(노랑 가까움 → 파랑 멂), 깊이에서 되살린 높이(회색 = 바닥)를 2×2로 붙입니다. 가림 규칙: 캐릭터는 발 위치에 선 세로 판(`d = F·f − cos40°·h`), 높이 3cm 아래 화소(바닥)는 가리지 않고, 그 밖은 방 화소가 2cm 넘게 가까우면 가림.
 
 ## 스프라이트 (`build_sprites.py`, `preview_sprites.py`)
 
 ```
-blender -b --factory-startup -P art/blender/scripts/build_sprites.py            # → art/render/spr_player.png, spr_guard.png
+blender -b --factory-startup -P art/blender/scripts/build_sprites.py            # → art/render/spr_player.png, spr_guard.png + _n, art/map/lens.csv
 blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/preview/sprites.jpg art/preview/sprites_turnaround.jpg
 ```
 
 - 모델 기준은 턴어라운드 시안 `docs/reference/characters/thief_turnaround.jpg`, `guard_turnaround.jpg`입니다 (꼭 살릴 특징은 `docs/reference/README.md`의 "캐릭터 턴어라운드" 절).
   - 도둑: 약 7등신, 흑갈색 단발, 남색 후드(모자 내림), 검은 작은 배낭, 검은 바지·운동화(회색 밑창), 오른손 작은 손전등.
   - 경비원: 다부진 체격, 회색 반팔 제복(견장·가슴 주머니·이름표), 짙은 회색 바지, 납작한 정모, 검은 벨트·주머니·무전기, 오른손 큰 손전등. 머리·손이 조금 큼.
-- 실제 사람 치수(m, 표 `DIMS`)로 도형을 조립하고 root 배율(`SCALE`)로 키를 맞춥니다 (도둑 109px, 경비원 114px). 관절은 엉덩이·무릎·발목, 어깨·팔꿈치이고, 손전등은 손 관절이 팔 각도를 되돌려 늘 앞쪽 살짝 아래를 향합니다.
-- 방향마다 돌려 맵과 같은 카메라(정사영 55°, 1m = 90px)로 128×128 칸을 렌더합니다. 기준점(발바닥 가운데)은 칸 안 (64, 120).
+- 실제 사람 치수(m, 표 `DIMS`)로 도형을 조립하고 root 배율(`SCALE`)로 키를 맞춥니다 (카메라 B에서 도둑 127px, 경비원 132px. 발바닥 가운데에서 머리 끝까지). 관절은 엉덩이·무릎·발목, 어깨·팔꿈치이고, 손전등은 손 관절이 팔 각도를 되돌려 늘 앞쪽 살짝 아래를 향합니다.
+- 방향마다 돌려 방과 같은 카메라 B(정사영, `rotation_euler (40°, 0, 20°)`, 1m = 95px)로 192×192 칸을 렌더합니다 (시트 960×768). 기준점(발바닥 가운데)은 칸 안 (96, 172). 행은 게임 좌표 방향(0 아래 = 월드 −Y, 1 왼쪽, 2 오른쪽, 3 위)이라 화면에서는 비스듬히 보입니다. 빛도 카메라와 같이 20° 돌려 두었습니다.
+- 같은 렌더의 Normal 패스로 `spr_*_n.png`(카메라 공간, 시트와 같은 알파)를 만듭니다.
+- 서 있기 프레임마다 손전등 렌즈 원판 가운데가 찍히는 칸 픽셀을 `art/map/lens.csv`(`sprite,facing,x,y`)에 씁니다 (contract §3.3).
 - 렌더가 끝나면 키(서 있는 아래 방향 칸), 몸과 칸 경계 사이 최소 여백, 칸 가장자리 알파를 출력합니다. **가장자리 알파가 0이 아니면 칸 밖으로 잘린 것**입니다.
-- 기준점 아래 여유가 8px(배율 포함 바닥 깊이 약 11cm)뿐이라 두 발을 붙여 세우고 신발 앞뒤를 짧게 둡니다. 옆 방향 걷기는 다리를 앞뒤로 흔들고 뒤 다리 무릎을 굽히며, 앞·뒤 방향은 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
-- 비교 미리보기(`sprites_turnaround.jpg`)는 시안 아래에 같은 방향의 서 있는 칸을 3배로 놓습니다.
+- 카메라가 20° 돌아가 있어 옆으로 걸을 때 +X 쪽 발이 기준점 아래 14px까지 내려옵니다 (아래 여유 19px). 두 발을 붙여 세우고 신발 앞뒤를 짧게 둡니다. 옆 방향 걷기는 다리를 앞뒤로 흔들고 뒤 다리 무릎을 굽히며, 앞·뒤 방향은 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
+- 미리보기(`sprites.jpg`)는 복도에 캐릭터를 세워 깊이로 가린 그림과 시트(빨간 점 기준점, 초록 점 렌즈 자리)입니다. 비교 미리보기(`sprites_turnaround.jpg`)는 시안 아래에 같은 방향의 서 있는 칸을 2배로 놓습니다.
 - 발밑 그림자는 넣지 않습니다 (앱이 기준점에 타원을 그리는 쪽이 싸고 칸 경계 문제가 없음).
 
 ## 키패드·UI (`build_ui.py`, `preview_ui.py`)
