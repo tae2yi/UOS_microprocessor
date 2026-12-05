@@ -329,7 +329,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             solid.setShader(null);
         }
 
-        public void blob(float cx, float cy, float rx, float ry, int argb) {
+        public void blob(float cx, float cy, float rx, float ry, int argb, float footDepth) {
             c.save();
             c.translate(cx, cy);
             c.scale(1, ry / rx);
@@ -340,7 +340,15 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             c.restore();
         }
 
-        public void setPerson(boolean on) {}
+        // Canvas는 깊이 그림을 쓰지 않음: 사람은 늘 방 그림 위에 (대체 렌더러)
+        public void beginRoom(uos.silentdial.core.MapCamera cam, float scrollX, float scrollY, String depth) {}
+        public boolean wantsDepth() { return false; }
+        public void beginDepth() {}
+
+        public void person(String name, int sx, int sy, int sw, int sh, float x, float y, float w, float h,
+                float fx, float fy, float footDepth, int argb) {
+            imageSrc(name, sx, sy, sw, sh, x, y, w, h, argb);
+        }
 
         public boolean wantsNormals() { return false; }   // Canvas는 노멀맵 조명 없음 (대체 렌더러)
         public void beginNormals() {}

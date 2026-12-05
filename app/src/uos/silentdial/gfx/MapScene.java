@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import uos.silentdial.core.MapCamera;
 import uos.silentdial.core.MapData;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types;
@@ -19,15 +20,17 @@ import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Phase;
 
 /**
- * 맵 버전 장면 (game-schema §5.7 그리는 순서): bg_room → fg 물체와 캐릭터를 발자국 아래쪽 y 순 → 어둠·손전등
+ * 맵 버전 장면 (game-schema §5.7 그리는 순서): bg_room → (예전 카메라만 fg 물체와) 캐릭터를 먼 것부터 → 어둠·손전등
  * → 순찰 경로·소음 원·아이콘 → 문 지날 때 검게. 조사·키패드·무전기 확대 화면도 여기서.
+ * 게임 좌표는 방마다 MapCamera로 화면에 옮긴다 (contract §3.2). 카메라 B 방은 플레이어를 따라 방 그림을 밀고,
+ * 캐릭터가 물건 뒤로 가려지는 것은 방 깊이 그림(_z)으로 GL이 화소마다 정한다.
  * GL과 Canvas가 같은 코드를 쓰도록 Painter로만 그린다.
  */
 final class MapScene {
     static final int WHITE = 0xffffffff;
     /** 키패드 키 가운데 (contract §3.5), 버튼 id 순서 1 C, 2 U, 3 R, 4 D, 5 L. */
     static final float[][] KEY_XY = { null, { 400, 620 }, { 400, 470 }, { 550, 620 }, { 400, 770 }, { 250, 620 } };
-    /** 손전등 렌즈 위치 (발 기준, PR #28). [아래, 왼쪽, 오른쪽, 위] */
+    /** 예전 128칸 스프라이트의 손전등 렌즈 위치 (발 기준 화면 px, PR #28). [아래, 왼쪽, 오른쪽, 위]. lens.csv가 있으면 그것. */
     private static final float[][] THIEF_LENS = { { -18, -25 }, { -31, -65 }, { 31, -35 }, { 18, -75 } };
     private static final float[][] GUARD_LENS = { { -24, -25 }, { -30, -69 }, { 30, -29 }, { 24, -74 } };
     private static final float[][] DIR = { { 0, 1 }, { -1, 0 }, { 1, 0 }, { 0, -1 } };
@@ -38,7 +41,13 @@ final class MapScene {
     private Bitmap radioLcd;
     private int radioVersion = -1;
     private final List<Object[]> sorted = new ArrayList<Object[]>();
+    private final float[] pt = new float[2], wd = new float[2], sd = new float[2], scroll = new float[2];
     private float red;
+    /** 렌즈 자리를 모를 때 월드에서: 발 앞 0.3m, 오른손 쪽 0.15m, 높이 1.05m. 손전등은 12° 아래로. */
+    private static final float LENS_FWD = 0.30f, LENS_SIDE = 0.15f, LENS_UP = 1.05f;
+    private static final float TILT_COS = (float) Math.cos(Math.toRadians(12)), TILT_SIN = (float) Math.sin(Math.toRadians(12));
+    /** 머리 위 아이콘 높이 (m): 물건 아이콘 가운데, 경비원 '?'·'!' 가운데. */
+    private static final float ICON_UP = 1.0f, GUARD_ICON_UP = 2.75f;
 
     MapScene(MapData map) { this.map = map; }
 
@@ -74,123 +83,203 @@ final class MapScene {
     // 방
     // ------------------------------------------------------------------
 
-    /** 55° 카메라에서 평평한 바닥의 카메라 공간 노멀 (contract §3.7): 노멀맵이 없는 그림은 이 값으로. */
-    static final int FLOOR_N = 0x80c9e8;
-
     private void drawRoom(Painter p, RenderSnapshot s, long now) {
+        MapCamera cam = map.camera(s.room);
+        cam.scroll(s.px, s.py, scroll);
+        float sx = Math.round(scroll[0]), sy = Math.round(scroll[1]);   // 정수로: 깊이 그림을 화소 그대로 옮기려고
         p.setDim(0, 0);
         p.beginLit(!s.lightCovered);
         String bg = strip(map.roomBg.get(s.room));
-        sorted.clear();
-        for (MapData.Obj o : map.in(s.room)) if (o.fg != null) sorted.add(new Object[] { (float) (o.y + o.h), o });
-        sorted.add(new Object[] { s.py, "player" });
-        if (s.guardVisible) sorted.add(new Object[] { s.gy, "guard" });
-        Collections.sort(sorted, BY_Y);
+        boolean hasZ = cam.camB && p.has(bg + "_z");
+        p.beginRoom(cam, sx, sy, hasZ ? bg + "_z" : null);
 
-        layers(p, s, now, bg, false);
-        if (p.wantsNormals()) {   // 같은 순서로 노멀 버퍼에 (그림자리마다 _n, 없으면 바닥 노멀)
+        // 먼 것부터 (깊이가 큰 것부터). 카메라 B 방은 fg 없이 방 그림 + 깊이 그림
+        sorted.clear();
+        if (!cam.camB) for (MapData.Obj o : map.in(s.room)) if (o.fg != null) sorted.add(new Object[] { -footDepth(cam, o.x + o.w / 2f, o.y + o.h), o });
+        sorted.add(new Object[] { -footDepth(cam, s.px, s.py), "player" });
+        if (s.guardVisible) sorted.add(new Object[] { -footDepth(cam, s.gx, s.gy), "guard" });
+        Collections.sort(sorted, BY_KEY);
+
+        layers(p, s, now, cam, bg, sx, sy, 0);
+        if (p.wantsNormals()) {   // 같은 순서로 노멀 버퍼에 (그림마다 _n, 없으면 바닥 노멀)
             p.beginNormals();
-            layers(p, s, now, bg, true);
+            layers(p, s, now, cam, bg, sx, sy, 1);
+            p.setFlat(false, 0);
+        }
+        if (p.wantsDepth()) {     // 깊이 버퍼: 방 깊이 그림 + 사람 (빛을 사람 몸 위치에 맞게)
+            p.beginDepth();
+            layers(p, s, now, cam, bg, sx, sy, 2);
             p.setFlat(false, 0);
         }
 
-        float[] lens = THIEF_LENS[s.facing];
-        light.on = !s.lightCovered;
-        light.px = s.px + lens[0]; light.py = s.py + lens[1];
-        light.pdx = DIR[s.facing][0]; light.pdy = DIR[s.facing][1];
-        light.bodyX = s.px; light.bodyY = s.py - 50;
-        light.footX = s.px; light.footY = s.py;
-        light.gFootX = s.gx; light.gFootY = s.gy;
-        light.pLensVis = s.facing == 3 ? 0 : 1;   // 위(등)를 보면 렌즈가 몸에 가려짐
-        light.gLensVis = s.gFacing == 3 ? 0 : 1;
-        light.guard = s.guardVisible;
-        if (s.guardVisible) {
-            float[] gl = GUARD_LENS[s.gFacing];
-            double a = Math.toRadians(s.gDirDeg);
-            light.gx = s.gx + gl[0]; light.gy = s.gy + gl[1];
-            light.gdx = (float) Math.cos(a); light.gdy = (float) Math.sin(a);
-        }
-        light.red = red;
-        light.fade = 0;
+        lightFor(cam, s, sx, sy, hasZ);
         p.endLit(light);
 
-        // 빛 위에 그리는 것들
+        // 빛 위에 그리는 것들 (게임 좌표 → 화면)
         if (s.patrolSegs != null) {
-            for (int i = 0; i + 3 < s.patrolSegs.length; i += 4) dashes(p, s.patrolSegs[i], s.patrolSegs[i + 1], s.patrolSegs[i + 2], s.patrolSegs[i + 3]);
+            for (int i = 0; i + 3 < s.patrolSegs.length; i += 4) {
+                screen(cam, s.patrolSegs[i], s.patrolSegs[i + 1], 0, sx, sy, pt);
+                float x1 = pt[0], y1 = pt[1];
+                screen(cam, s.patrolSegs[i + 2], s.patrolSegs[i + 3], 0, sx, sy, pt);
+                dashes(p, x1, y1, pt[0], pt[1]);
+            }
         }
+        float k = cam.ppm / MapCamera.GAME_PX_PER_M;
         if (s.noises != null) {
             for (int i = 0; i + 3 < s.noises.length; i += 4) {
                 float age = s.noises[i + 3];
                 int a = (int) ((1 - age) * 170);
-                p.ring(s.noises[i], s.noises[i + 1] - 20, s.noises[i + 2] * (0.25f + 0.75f * age) * 0.5f, (a << 24) | 0xffe7c9);
+                screen(cam, s.noises[i], s.noises[i + 1], 0.25f, sx, sy, pt);
+                p.ring(pt[0], pt[1], s.noises[i + 2] * (0.25f + 0.75f * age) * 0.5f * k, (a << 24) | 0xffe7c9);
             }
         }
         float bob = (float) Math.sin(now / 220.0) * 6;
         if (s.iconKind != null) {
             String n = "ui_icon_" + s.iconKind;
-            if (p.has(n)) p.image(n, s.iconX - 32, s.iconY - 84 + bob, 64, 64, 0xf0ffffff);
+            screen(cam, s.iconX, s.iconY, ICON_UP, sx, sy, pt);
+            if (p.has(n)) p.image(n, pt[0] - 32, pt[1] - 32 + bob, 64, 64, 0xf0ffffff);
         }
         if (s.guardVisible && s.guardIcon > 0) {
             String n = s.guardIcon == 2 ? "ui_icon_alert" : "ui_icon_question";
             int col = s.guardIcon == 2 ? 0xffff5a3c : 0xffffe08a;
-            if (p.has(n)) p.image(n, s.gx - 32, s.gy - 200 + bob, 64, 64, col);
+            screen(cam, s.gx, s.gy, GUARD_ICON_UP, sx, sy, pt);
+            if (p.has(n)) p.image(n, pt[0] - 32, pt[1] - 32 + bob, 64, 64, col);
         }
         if (s.fade > 0) p.rect(0, 0, 800, 1280, ((int) (s.fade * 255) << 24));
     }
 
-    private static final Comparator<Object[]> BY_Y = new Comparator<Object[]>() {
+    private static float footDepth(MapCamera cam, float gx, float gy) {
+        return cam.depth(MapCamera.worldX(gx), MapCamera.worldY(gy), 0);
+    }
+
+    /** 게임 좌표 (gx, gy) 위 z m → 화면. */
+    private static void screen(MapCamera cam, float gx, float gy, float z, float sx, float sy, float[] out) {
+        cam.imageOf(gx, gy, z, out);
+        out[0] -= sx; out[1] -= sy;
+    }
+
+    private static final Comparator<Object[]> BY_KEY = new Comparator<Object[]>() {
         public int compare(Object[] a, Object[] b) { return Float.compare((Float) a[0], (Float) b[0]); }
     };
 
-    /** 배경 → y 순 전경·캐릭터. normals면 각 그림의 _n (없으면 그 그림의 알파로 바닥 노멀). */
-    private void layers(Painter p, RenderSnapshot s, long now, String bg, boolean normals) {
-        if (!normals) {
-            if (p.has(bg)) p.image(bg, 0, 0, 800, 1280, WHITE); else p.rect(0, 0, 800, 1280, 0xff2a2620);
-        } else if (p.has(bg + "_n")) {
-            p.setFlat(false, 0);
-            p.image(bg + "_n", 0, 0, 800, 1280, WHITE);
+    /**
+     * 배경 → 먼 것부터 전경·캐릭터. pass 0 색, 1 노멀 (각 그림의 _n, 없으면 그 그림의 알파로 바닥 노멀),
+     * 2 깊이 (방 _z + 사람. 예전 카메라의 fg는 "빈 곳"으로 덮어 바닥으로 보게).
+     */
+    private void layers(Painter p, RenderSnapshot s, long now, MapCamera cam, String bg, float sx, float sy, int pass) {
+        if (pass == 0) {
+            if (p.has(bg)) p.image(bg, -sx, -sy, p.width(bg), p.height(bg), WHITE); else p.rect(0, 0, 800, 1280, 0xff2a2620);
+        } else {
+            String img = bg + (pass == 1 ? "_n" : "_z");
+            if (p.has(img) && (pass == 1 || cam.camB)) {
+                p.setFlat(false, 0);
+                p.image(img, -sx, -sy, p.width(img), p.height(img), WHITE);
+            }
         }
         for (Object[] d : sorted) {
             if (d[1] instanceof MapData.Obj) {
                 MapData.Obj o = (MapData.Obj) d[1];
                 String n = strip(o.fg);
                 if (!p.has(n)) continue;
-                String img = pick(p, n, normals);
+                String img = n;
+                if (pass == 1) img = pick(p, n, cam, false);
+                else if (pass == 2) p.setFlat(true, 0xffffff);
                 p.image(img, o.fgX, o.fgY, p.width(n), p.height(n), WHITE);
             } else if ("player".equals(d[1])) {
-                sprite(p, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55, normals, 26);
+                sprite(p, cam, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55, pass, 26, sx, sy);
             } else {
-                sprite(p, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75, normals, 30);
+                sprite(p, cam, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75, pass, 30, sx, sy);
             }
         }
     }
 
-    /** 노멀 패스에서 그릴 그림: _n이 있으면 그것, 없으면 원래 그림을 바닥 노멀 한 색으로. */
-    private static String pick(Painter p, String name, boolean normals) {
-        if (!normals) { return name; }
+    /** 노멀 패스에서 그릴 그림: _n이 있으면 그것, 없으면 원래 그림을 한 색 노멀로 (물체 = 바닥, 사람 = 카메라를 봄). */
+    private static String pick(Painter p, String name, MapCamera cam, boolean upright) {
         if (p.has(name + "_n")) { p.setFlat(false, 0); return name + "_n"; }
-        p.setFlat(true, FLOOR_N);
+        p.setFlat(true, upright ? CAMERA_FACING_N : cam.floorNormalRgb());
         return name;
     }
 
+    /** 카메라를 정면으로 보는 면의 노멀 (contract §3.7: (128, 128, 255)). */
+    private static final int CAMERA_FACING_N = 0x8080ff;
+
     /**
-     * 스프라이트 640×512, 128칸, 열 = 서 있음 + 걷기 4, 줄 = 아래·왼쪽·오른쪽·위, 기준점 (64,120) (contract §3.3).
-     * 색 패스에서는 먼저 발밑 그림자(반폭 shadowRx)를 깔고, 사람 표시를 켠 채 그린다 (다른 사람 손전등 그림자가 몸 위에 안 생기게).
+     * 스프라이트: 5열(서 있음 + 걷기 4) × 4줄(아래·왼쪽·오른쪽·위), 칸 = 너비/5, 기준점은 anchorY
+     * (contract §3.3: 192칸 → (96,172), 예전 128칸 → (64,120)). 색 패스에서는 먼저 발밑 그림자(반폭 shadowRx)를 깐다.
      */
-    private static void sprite(Painter p, String name, float x, float y, int facing, boolean moving, long now, int fallback,
-            boolean normals, float shadowRx) {
-        if (!normals) {
-            p.blob(x, y - 2, shadowRx, shadowRx * 0.38f, 0x99000000);
-            p.setPerson(true);
-        }
+    private static void sprite(Painter p, MapCamera cam, String name, float gx, float gy, int facing, boolean moving, long now,
+            int fallback, int pass, float shadowRx, float sx, float sy) {
+        screenFoot(cam, gx, gy, sx, sy, FOOT);
+        float fx = FOOT[0], fy = FOOT[1], fd = footDepth(cam, gx, gy);
+        float k = cam.ppm / MapCamera.GAME_PX_PER_M;
+        if (pass == 0) p.blob(fx, fy - 2, shadowRx * k, shadowRx * k * 0.38f, 0x99000000, fd);
         if (!p.has(name)) {   // 그림이 없으면 발자국 표시만
-            if (!normals) p.rect(x - 18, y - 100, 36, 100, fallback);
-        } else {
-            int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
-            String img = pick(p, name, normals);
-            p.imageSrc(img, col * 128, facing * 128, 128, 128, x - 64, y - 120, 128, 128, WHITE);
+            if (pass == 0) p.rect(fx - 18, fy - 100, 36, 100, fallback);
+            return;
         }
-        if (!normals) p.setPerson(false);
+        int cw = p.width(name) / 5, ch = p.height(name) / 4;
+        float ax = cw * 0.5f, ay = anchorY(ch);
+        int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
+        String img = pass == 1 ? pick(p, name, cam, true) : name;
+        p.person(img, col * cw, facing * ch, cw, ch, fx - ax, fy - ay, cw, ch, fx, fy, fd, WHITE);
+    }
+
+    /** 기준점 y: 192칸 → 172 (옆으로 걸을 때 발이 아래로 14px 나옴), 예전 128칸 → 120. */
+    static float anchorY(int cell) { return cell >= 192 ? cell * 172f / 192f : cell * 0.9375f; }
+
+    private static final float[] FOOT = new float[2];   // 렌더 스레드에서만
+
+    private static void screenFoot(MapCamera cam, float gx, float gy, float sx, float sy, float[] out) { screen(cam, gx, gy, 0, sx, sy, out); }
+
+    /** 손전등: 월드(GL 빛 계산)와 화면(빛줄기·렌즈 반짝임, Canvas). */
+    private void lightFor(MapCamera cam, RenderSnapshot s, float sx, float sy, boolean hasZ) {
+        light.cam = cam; light.scrollX = sx; light.scrollY = sy; light.roomDepth = hasZ;
+        light.on = !s.lightCovered;
+        MapCamera.worldDir(DIR[s.facing][0], DIR[s.facing][1], wd);
+        aim(cam, "spr_player", s.px, s.py, s.facing, wd, THIEF_LENS, sx, sy, light.pLens, light.pDir);
+        light.px = pt[0]; light.py = pt[1]; light.pdx = sd[0]; light.pdy = sd[1];
+        light.pFootX = MapCamera.worldX(s.px); light.pFootY = MapCamera.worldY(s.py);
+        screen(cam, s.px, s.py, 0, sx, sy, FOOT);
+        light.bodyX = FOOT[0]; light.bodyY = FOOT[1] - 50 * cam.ppm / MapCamera.GAME_PX_PER_M;
+        light.pLensVis = s.facing == 3 ? 0 : 1;   // 위(등)를 보면 렌즈가 몸에 가려짐
+        light.gLensVis = s.gFacing == 3 ? 0 : 1;
+        light.guard = s.guardVisible;
+        if (s.guardVisible) {
+            double a = Math.toRadians(s.gDirDeg);
+            MapCamera.worldDir((float) Math.cos(a), (float) Math.sin(a), wd);
+            aim(cam, "spr_guard", s.gx, s.gy, s.gFacing, wd, GUARD_LENS, sx, sy, light.gLens, light.gDir);
+            light.gx = pt[0]; light.gy = pt[1]; light.gdx = sd[0]; light.gdy = sd[1];
+            light.gFootX = MapCamera.worldX(s.gx); light.gFootY = MapCamera.worldY(s.gy);
+        }
+        light.red = red;
+        light.fade = 0;
+    }
+
+    /**
+     * 손전등 하나: 월드 렌즈 위치·방향(12° 아래)을 lensW·dirW에, 화면 렌즈 위치를 pt에, 화면 방향을 sd에.
+     * 화면 렌즈 자리는 lens.csv → 예전 128칸이면 예전 표 → 월드 렌즈를 비춘 자리 순서.
+     */
+    private void aim(MapCamera cam, String sprite, float gx, float gy, int facing, float[] dir, float[][] oldLens, float sx, float sy,
+            float[] lensW, float[] dirW) {
+        float X = MapCamera.worldX(gx), Y = MapCamera.worldY(gy);
+        lensW[0] = X + dir[0] * LENS_FWD + dir[1] * LENS_SIDE;   // 오른손 쪽 = (dy, −dx)
+        lensW[1] = Y + dir[1] * LENS_FWD - dir[0] * LENS_SIDE;
+        lensW[2] = LENS_UP;
+        dirW[0] = dir[0] * TILT_COS; dirW[1] = dir[1] * TILT_COS; dirW[2] = -TILT_SIN;
+        cam.screenDir(dir[0], dir[1], 0, sd);
+        screen(cam, gx, gy, 0, sx, sy, FOOT);
+        float[][] t = map.lens.get(sprite);
+        if (t != null && t[facing] != null) {
+            int cell = 192;   // contract §3.3
+            pt[0] = FOOT[0] - cell * 0.5f + t[facing][0];
+            pt[1] = FOOT[1] - anchorY(cell) + t[facing][1];
+        } else if (!cam.camB) {
+            pt[0] = FOOT[0] + oldLens[facing][0];
+            pt[1] = FOOT[1] + oldLens[facing][1];
+        } else {
+            cam.image(lensW[0], lensW[1], lensW[2], pt);
+            pt[0] -= sx; pt[1] -= sy;
+        }
     }
 
     private static void dashes(Painter p, float x1, float y1, float x2, float y2) {
