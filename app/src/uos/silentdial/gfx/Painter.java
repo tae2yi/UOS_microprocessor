@@ -11,6 +11,9 @@ import uos.silentdial.core.MapCamera;
  */
 interface Painter {
     boolean has(String name);
+
+    /** 올려 둔 그림을 내림 (인트로 샷처럼 한 번만 보는 큰 그림). 다시 쓰면 다시 불러온다. */
+    void forget(String name);
     int width(String name);
     int height(String name);
 
@@ -19,6 +22,9 @@ interface Painter {
 
     /** 그림 일부(스프라이트 칸)를 사각형에. */
     void imageSrc(String name, int sx, int sy, int sw, int sh, float x, float y, float w, float h, int argb);
+
+    /** 그림 일부를 실수 좌표로 (천천히 줌·패닝할 때 1px씩 튀지 않게). */
+    void imageSrcF(String name, float sx, float sy, float sw, float sh, float x, float y, float w, float h, int argb);
 
     /** 중심 (cx, cy), 시계 방향 deg 회전. */
     void imageRotated(String name, float cx, float cy, float w, float h, float deg, int argb);

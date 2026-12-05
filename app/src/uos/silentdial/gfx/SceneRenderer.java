@@ -125,12 +125,13 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     private final AssetManager assets;
     private final Source source;
-    private final Overlay overlay = new Overlay();
+    private final Overlay overlay;
+    private final Stage stage = new Stage();
     private final MapScene mapScene;
     private final GLPainter painter = new GLPainter();
 
     private int texProg, fxProg, lightProg, personProg;
-    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tMenu;
+    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen;
     private int fbo, fboTex, nfbo, nTex, zfbo, zTex;
     private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
     private final Map<String, int[]> textures = new HashMap<String, int[]>();   // 이름 → {id, w, h}, id 0 = 없음
@@ -143,6 +144,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     public SceneRenderer(AssetManager assets, Source source, MapData map) {
         this.assets = assets; this.source = source;
+        this.overlay = new Overlay(assets);
         this.mapScene = map != null ? new MapScene(map) : null;
     }
 
@@ -157,13 +159,12 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         tKnob = texture(Art.or(assets, "safe_dial_knob", Art.dialKnob()));
         tFallbackBg = texture(Art.safeBg());
         tFallbackOpen = texture(Art.safeOpen());
-        tMenu = texture(Art.or(assets, "ui_title_bg", Art.menuBg()));
         tWhite = texture(Art.white());
         tRing = texture(Art.ring());
         tBlob = texture(Art.blob());
         overlay.setLogo(Art.load(assets, "ui_logo"));
         tOverlay = texture(overlay.bitmap);
-        overlay.update(source.snapshot());
+        overlay.update(source.snapshot(), SystemClock.uptimeMillis(), stage);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOverlay);
         GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlay.bitmap);
         // 방 장면을 그릴 800×1280 텍스처 (NPOT, CLAMP, 밉맵 없음 → GLES2에서 허용)
@@ -220,6 +221,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         long now = SystemClock.uptimeMillis();
         float dt = Math.min(0.1f, (now - lastFrame) / 1000f);
         lastFrame = now;
+        stage.track(s, now);
 
         GLES20.glViewport(0, 0, surfW, surfH);
         GLES20.glClearColor(0, 0, 0, 1);
@@ -244,7 +246,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         if (mapView) mapScene.draw(painter, s, now, dt);
         else if (safeScene) drawSafe(s, dt);
-        else drawQuad(tMenu, 0, 0, 800, 1280, 1, 0, 0);
+        else stage.drawBackground(painter, s, now);
+        stage.preload(painter, s);
 
         if (beam > 0.01f || red > 0.01f) {
             GLES20.glUseProgram(fxProg);
@@ -262,11 +265,12 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             drawSolid(300, 210, 200 * s.stethoFrac, 8, 0.85f, 0.75f, 0.54f, 1f);
         }
 
-        if (overlay.update(s)) {
+        if (overlay.update(s, now, stage)) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOverlay);
             GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlay.bitmap);
         }
-        drawQuad(tOverlay, 0, 0, 800, 1280, 1, 0, 0);
+        drawQuad(tOverlay, 0, stage.uiDy(now), 800, 1280, stage.uiAlpha(now), 0, 0);
+        stage.drawFront(painter, s, now);
     }
 
     private void drawSafe(RenderSnapshot s, float dt) {
@@ -325,6 +329,11 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         private int zRoom;                // 지금 방 깊이 그림 텍스처 (0 = 없음)
 
         public boolean has(String name) { return tex(name)[0] != 0; }
+
+        public void forget(String name) {
+            int[] t = textures.remove(name);
+            if (t != null && t[0] != 0) GLES20.glDeleteTextures(1, new int[] { t[0] }, 0);
+        }
         public int width(String name) { return tex(name)[1]; }
         public int height(String name) { return tex(name)[2]; }
 
@@ -336,6 +345,10 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         }
 
         public void imageSrc(String name, int sx, int sy, int sw, int sh, float x, float y, float w, float h, int argb) {
+            imageSrcF(name, sx, sy, sw, sh, x, y, w, h, argb);
+        }
+
+        public void imageSrcF(String name, float sx, float sy, float sw, float sh, float x, float y, float w, float h, int argb) {
             int[] t = tex(name);
             if (t[0] == 0) return;
             useTex(t[0], alpha(argb), g, d, r(argb), gr(argb), b(argb));

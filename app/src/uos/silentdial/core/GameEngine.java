@@ -128,6 +128,7 @@ public final class GameEngine {
 
     // ---- 시각 ----
     private long now, lastTickMs = -1, phaseStartMs, modeStartMs;
+    private int introShot; private long shotStartMs;   // INTRO 샷 (IntroScript)
     private long centerDownMs = -1;
     private boolean stepReturned;
 
@@ -190,6 +191,9 @@ public final class GameEngine {
         if (now - lastDialMs > DIAL_IDLE_MS) dialSpeed = 0;
         switch (phase) {
             case BOOT: enter(Phase.TITLE); break;
+            case INTRO:   // 마지막 샷 전까지는 저절로 넘김
+                if (introShot < IntroScript.of(mapMode).length - 1 && now - shotStartMs >= INTRO_SHOT_MS) nextShot();
+                break;
             case READY:
                 if (now - phaseStartMs >= READY_MS) {
                     if (host != null) host.calibrateLight(false);
@@ -234,7 +238,9 @@ public final class GameEngine {
                 break;
             }
             case INTRO:
-                if (id == BTN_CENTER) newGame();
+                if (id == BTN_CENTER) nextShot();
+                else if (id == BTN_DOWN) newGame();          // 건너뛰기
+                else if (id == BTN_LEFT) { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
                 break;
             case PLAYING:
             case ESCAPE:
@@ -825,11 +831,18 @@ public final class GameEngine {
     private void enter(Phase p) {
         phase = p;
         phaseStartMs = now;
+        if (p == Phase.INTRO) { introShot = 0; shotStartMs = now; }
         if (p != Phase.PLAYING && p != Phase.ESCAPE) centerDownMs = -1;
         updateVib();
     }
 
     private void enterTitle() { enter(Phase.TITLE); menuIndex = 0; }
+
+    /** 인트로 다음 샷. 마지막 샷이면 게임 시작. */
+    private void nextShot() {
+        if (introShot + 1 >= IntroScript.of(mapMode).length) { newGame(); return; }
+        introShot++; shotStartMs = now;
+    }
 
     private static int[] dialCode(Random r, int n) {
         int[] code = new int[n];
@@ -1058,7 +1071,8 @@ public final class GameEngine {
                 return new String[] { "RANKING TOP 5", "1 " + e.initials + "  " + e.score };
             }
             case DIFFICULTY: return new String[] { "SELECT LEVEL", "> " + Difficulty.values()[menuIndex].name() };
-            case INTRO: return new String[] { mapMode ? "THE WORKSHOP" : "THE VAULT", "CENTER: START" };
+            case INTRO: return new String[] { (mapMode ? "THE WORKSHOP " : "THE VAULT ") + (introShot + 1) + "/" + IntroScript.of(mapMode).length,
+                    "C:NEXT  D:SKIP" };
             case READY: return new String[] { "GET READY  " + Math.max(1, (READY_MS - (now - phaseStartMs) + 999) / 1000), "DON'T COVER CDS" };
             case PLAYING:
             case ESCAPE: {
@@ -1211,6 +1225,8 @@ public final class GameEngine {
         r.stethoFrac = r.stethoActive ? (stethoUntilMs - now) / (float) STETHO_DURATION_MS : 0;
         r.hintText = hintText;
         r.readyLeftMs = phase == Phase.READY ? Math.max(0, READY_MS - (now - phaseStartMs)) : 0;
+        r.phaseMs = now - phaseStartMs;
+        if (phase == Phase.INTRO) { r.introShot = introShot; r.introShotMs = now - shotStartMs; }
         r.openingFrac = mode == Mode.OPENING ? Math.min(1f, (now - modeStartMs) / (float) OPENING_MS) : 0;
         r.outcome = outcome; r.score = score;
         r.rankEntry = rankEntry; r.initials = initials.toString(); r.currentLetter = currentLetter();

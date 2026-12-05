@@ -3,7 +3,7 @@
 # 필요: JDK 11, Android SDK platforms/android-19 + build-tools(d8, aapt, zipalign, apksigner), NDK r25 (API 19 지원 마지막)
 # 사용: sh build.sh          → app/silentdial.apk
 #       sh build.sh install  → 빌드 후 adb install -r 과 실행
-# 그림: ../art/render/*.png 를 assets/art/ 로, 좌표표 ../art/map/*.csv, ../art/inspect/inspect.csv 를 assets/map/ 으로
+# 그림: ../art/render/*.png 를 assets/art/ 로, 글꼴 fonts/*.ttf 를 assets/font/ 로, 좌표표 ../art/map/*.csv, ../art/inspect/inspect.csv 를 assets/map/ 으로
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -42,6 +42,8 @@ if [ -f ../art/map/objects.csv ]; then
     [ -f ../art/inspect/inspect.csv ] && cp ../art/inspect/inspect.csv build/apk/assets/map/
     for f in camera lens; do [ -f ../art/map/$f.csv ] && cp ../art/map/$f.csv build/apk/assets/map/; done
 fi
+# 글꼴 (OFL, fonts/CREDITS.md)
+if ls fonts/*.ttf >/dev/null 2>&1; then mkdir -p build/apk/assets/font && cp fonts/*.ttf build/apk/assets/font/; fi
 
 echo "[4/5] apk"
 "$BT"/aapt package -f -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
