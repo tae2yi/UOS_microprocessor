@@ -66,7 +66,14 @@ final class MapTest {
         }
 
         /** 경비원을 멀리(창고 구석) 두고 순찰을 잠시 멈춘 것처럼: 매번 다시 놓는다. */
-        void parkGuard() { eng.mapGuardForTest().placeForTest("storage", 700, 1150, 0); }
+        /**
+         * 경비원을 치워 둠: 키패드 문이 닫혀 있으면 나올 수 없는 금고 방 구석에 (켜진 손전등은 같은 방이면 멀리서도 알아채므로, §5.3.2).
+         * 플레이어가 금고 방이면 창고 구석에.
+         */
+        void parkGuard() {
+            if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest().placeForTest("storage", 700, 1150, 0);
+            else eng.mapGuardForTest().placeForTest("vault", 700, 1150, 0);
+        }
         void place(String room, float x, float y) { eng.placeForTest(room, x, y); }
     }
 
@@ -119,6 +126,72 @@ final class MapTest {
         }
         check(rooms.contains("corridor") && rooms.contains("workroom") && rooms.contains("storage"), "visits 3 rooms: " + rooms);
         check(!rooms.contains("vault"), "never enters the locked vault");
+    }
+
+    /** 켜진 손전등은 몸보다 멀리서 알아챔 (§5.3.2, 12/05 결정 A): 렌즈, 빛이 닿은 바닥, 자기를 비추는 빛. 1초 보여야 알아챔. */
+    static void guardNoticesLight() throws Exception {
+        MapData m = load();
+        MapGuard g = new MapGuard(m);
+        g.reset();
+        MapGuard.View v = new MapGuard.View();
+        // 1) 렌즈: 정면 590px (원뿔 380px 밖) — 시작 자리와 같음
+        v.room = "corridor"; v.x = 400; v.y = 1150; v.lightOn = true; v.facing = 3;
+        g.placeForTest("corridor", 400, 560, 90);
+        g.tick(1000, 0, v);
+        check(!g.seeing() && !g.lightSeen(), "not yet (needs LIGHT_NOTICE_MS)");
+        g.placeForTest("corridor", 400, 560, 90);
+        g.tick(1000 + GameConfig.LIGHT_NOTICE_MS - 100, 0, v);
+        check(!g.lightSeen(), "still not at 0.9 s");
+        g.placeForTest("corridor", 400, 560, 90);
+        g.tick(1000 + GameConfig.LIGHT_NOTICE_MS, 0, v);
+        check(g.lightSeen() && !g.seeing(), "notices the lens from 590px");
+        eq(1, g.icon(), "'?' for a light");
+        eq(MapGuard.State.INVESTIGATE, g.state, "comes to look");
+        v.lightOn = false;
+        g.placeForTest("corridor", 400, 560, 90);
+        g.tick(3000, 0, v);
+        check(!g.lightSeen(), "light off → not noticed");
+        // 2) 빛이 닿은 바닥: 플레이어는 경비원 등 뒤쪽 옆, 아래를 비춤 → 빛이 경비원 정면 바닥에
+        MapGuard g2 = new MapGuard(m); g2.reset();
+        v.lightOn = true; v.x = 450; v.y = 300; v.facing = 0;
+        g2.placeForTest("corridor", 300, 400, 90);
+        g2.tick(5000, 0, v);
+        g2.placeForTest("corridor", 300, 400, 90);
+        g2.tick(5000 + GameConfig.LIGHT_NOTICE_MS, 0, v);
+        check(g2.lightSeen() && !g2.seeing(), "notices the lit floor in front");
+        // 3) 경비원 등을 비춤 (몸은 시야 밖)
+        MapGuard g3 = new MapGuard(m); g3.reset();
+        v.x = 300; v.y = 1000; v.facing = 3;
+        g3.placeForTest("corridor", 300, 700, 0);
+        g3.tick(9000, 0, v);
+        g3.placeForTest("corridor", 300, 700, 0);
+        g3.tick(9000 + GameConfig.LIGHT_NOTICE_MS, 0, v);
+        check(g3.lightSeen(), "notices a light shone on him from behind");
+        // 4) 등 뒤에서 반대쪽을 비춤 → 모름
+        MapGuard g4 = new MapGuard(m); g4.reset();
+        v.x = 400; v.y = 900; v.facing = 0;
+        g4.placeForTest("corridor", 400, 560, 270);
+        g4.tick(12000, 0, v);
+        g4.placeForTest("corridor", 400, 560, 270);
+        g4.tick(12000 + 3 * GameConfig.LIGHT_NOTICE_MS, 0, v);
+        check(!g4.lightSeen() && !g4.seeing(), "light pointing away behind the guard is not noticed");
+    }
+
+    /** 빛만 들키면 의심도가 LIGHT_GAIN/초로 오름 (몸이 보이면 SEEN_GAIN). */
+    static void lightNoticeSuspicion() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startMap(Difficulty.NORMAL);
+        r.place("corridor", 400, 1150);
+        r.eng.mapGuardForTest().placeForTest("corridor", 400, 560, 90);
+        r.eng.mapGuardForTest().onNoise("corridor", 400, 1150, 2000, r.t);   // 플레이어 쪽으로 걸어오게 (정면에 빛)
+        float s0 = r.eng.suspicionForTest();
+        r.ticks(GameConfig.LIGHT_NOTICE_MS + 500);
+        check(r.eng.mapGuardForTest().lightSeen() && !r.eng.mapGuardForTest().seeing(), "light noticed, body not seen");
+        float gain = r.eng.suspicionForTest() - s0;
+        check(gain > GameConfig.LIGHT_GAIN * 0.3f && gain < GameConfig.LIGHT_GAIN * 0.8f, "LIGHT_GAIN for ~0.5 s: " + gain);
+        r.cover(true);
+        r.ticks(200);
+        check(!r.eng.mapGuardForTest().lightSeen(), "covering the light ends it");
     }
 
     private static boolean nearDoor(MapData m, MapGuard g) {
