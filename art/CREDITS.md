@@ -24,9 +24,9 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Classic Console 01 | https://polyhaven.com/a/ClassicConsole_01 | Kirill Sannikov | 복도 사진 탁자 (`c_photo`, 확대 그림 `obj_c_photo`) |
 | Standing Picture Frame 01 | https://polyhaven.com/a/standing_picture_frame_01 | James Ray Cock | 사진 탁자 위 액자 2개, 확대 그림 `obj_c_photo` (사진은 직접 렌더한 가족사진으로 바꿈) |
 | Fancy Picture Frame 01 | https://polyhaven.com/a/fancy_picture_frame_01 | Rob Tuytel, Rico Cilliers | 복도 뒤쪽 벽 풍경화, 금고 방 왼쪽 벽 그림 |
-| Metal Tool Chest | https://polyhaven.com/a/metal_tool_chest | Yann Kervran, John Hutcheson | 작업실 공구함 (`w_toolchest`) |
-| Bench Vice 01 | https://polyhaven.com/a/bench_vice_01 | Yann Kervran, Antanas Kep | 작업대 위 바이스 |
-| Metal Toolbox | https://polyhaven.com/a/metal_toolbox | Mateusz Sadek | 작업대 위, 선반 위 |
+| Metal Tool Chest | https://polyhaven.com/a/metal_tool_chest | Yann Kervran, John Hutcheson | 작업실 공구함 (`w_toolchest`, 확대 그림 `obj_w_toolchest`) |
+| Bench Vice 01 | https://polyhaven.com/a/bench_vice_01 | Yann Kervran, Antanas Kep | 작업대 위 바이스, 확대 그림 `obj_workbench` |
+| Metal Toolbox | https://polyhaven.com/a/metal_toolbox | Mateusz Sadek | 작업대 위, 선반 위, 확대 그림 `obj_workbench` |
 | Old Drill Press | https://polyhaven.com/a/old_drill_press | Harsh Vardhan Singh | 작업대 위 탁상 드릴 |
 | Steel Frame Shelves 01 | https://polyhaven.com/a/steel_frame_shelves_01 | James Ray Cock | 작업실 키 큰 선반 (`w_shelf`, 두 개 나란히) |
 | Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위, 창고 상자 더미·통 더미 |
@@ -49,4 +49,4 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로) |
 | Marble 01 | https://polyhaven.com/a/marble_01 | Rob Tuytel | 금고 방 바닥 |
 
-방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림도 맵과 같은 모델로 다시 렌더하는 중입니다 (#45, 복도 3장 끝). 에셋을 더 쓰면 이 표에 더합니다.
+방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림도 맵과 같은 모델로 다시 렌더하는 중입니다 (#45, 복도 3장·작업실 2장 끝). 에셋을 더 쓰면 이 표에 더합니다.
