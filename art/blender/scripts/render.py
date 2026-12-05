@@ -82,8 +82,9 @@ def footprint_px(objects):
 
 # ---------------------------------------------------------------- 장면 설정
 
-def setup_gpu():
+def setup_gpu(scene=None):
     """Cycles 를 GPU 로 (OptiX → CUDA → HIP → oneAPI → Metal). 없으면 CPU."""
+    scene = scene or bpy.context.scene
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
     except KeyError:
@@ -101,10 +102,10 @@ def setup_gpu():
         if found:
             for d in prefs.devices:
                 d.use = d.type == dev
-            bpy.context.scene.cycles.device = "GPU"
+            scene.cycles.device = "GPU"
             return dev
     prefs.compute_device_type = "NONE"
-    bpy.context.scene.cycles.device = "CPU"
+    scene.cycles.device = "CPU"
     return "CPU"
 
 
@@ -165,7 +166,7 @@ def setup_map_camera(scene):
 def render_to(scene, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     scene.render.filepath = path
-    bpy.ops.render.render(write_still=True)
+    bpy.ops.render.render(write_still=True, scene=scene.name)
     print("[render] %s" % path)
 
 
@@ -297,7 +298,7 @@ def csv_ids(path):
 def cmd_room(args):
     scene = bpy.context.scene
     print("[room] %s  장치=%s  축척=%.1fpx/m  카메라=%g°  색=%s" %
-          (args.room, setup_gpu(), PX_PER_M, ELEVATION_DEG, VIEW_TRANSFORM))
+          (args.room, setup_gpu(scene), PX_PER_M, ELEVATION_DEG, VIEW_TRANSFORM))
     setup_map_camera(scene)
 
     footprints = {}
@@ -331,8 +332,12 @@ def cmd_room(args):
 
 
 def cmd_still(args):
-    scene = bpy.context.scene
     name = args.name[:-4] if args.name.endswith(".png") else args.name
+    # 장면 고르기: --scene, 아니면 그림 이름과 같은 장면, 아니면 현재 장면
+    scene_name = args.scene or (name if name in bpy.data.scenes else None)
+    if scene_name and scene_name not in bpy.data.scenes:
+        raise SystemExit("장면이 없습니다: %s (있는 장면: %s)" % (scene_name, ", ".join(bpy.data.scenes.keys())))
+    scene = bpy.data.scenes[scene_name] if scene_name else bpy.context.scene
     rule = next(((size, mx, alpha) for rx, size, mx, alpha in check_assets.IMAGE_RULES
                  if rx.match(name + ".png")), None)
     if rule is None:
@@ -348,7 +353,8 @@ def cmd_still(args):
         raise SystemExit("%s 는 크기가 정해져 있지 않아 --size 너비x높이 가 필요합니다" % name)
     if scene.camera is None:
         raise SystemExit("장면에 카메라가 없습니다")
-    print("[still] %s  %d×%d  %s  장치=%s" % (name, w, h, "RGBA" if alpha else "RGB", setup_gpu()))
+    print("[still] %s  장면=%s  %d×%d  %s  장치=%s" % (name, scene.name, w, h, "RGBA" if alpha else "RGB",
+                                                    setup_gpu(scene)))
     apply_common(scene, w, h, alpha=alpha, samples=args.samples)
     render_to(scene, os.path.join(args.out, name + ".png"))
 
@@ -367,6 +373,7 @@ def parse(argv):
     s = sub.add_parser("still", parents=[common])
     s.add_argument("name")
     s.add_argument("--size", help="크기가 정해지지 않은 그림(fg_, fx_, ui_logo)의 너비x높이")
+    s.add_argument("--scene", help="렌더할 장면 (기본: 그림 이름과 같은 장면, 없으면 현재 장면)")
     return ap.parse_args(argv)
 
 
