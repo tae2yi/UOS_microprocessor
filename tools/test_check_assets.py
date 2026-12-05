@@ -334,6 +334,11 @@ class CheckAssetsTest(unittest.TestCase):
         write_example(self.art, inspect=[r if r[0] != "w_note" else r[:6] + ["crayon"] for r in INSPECT_ROWS])
         self.assertFails("style 'crayon'")
 
+    def test_inspect_lcd_style(self):
+        """무전기 표시창 style lcd (이슈 #33) 는 통과."""
+        write_example(self.art, inspect=[r if r[0] != "w_note" else r[:6] + ["lcd"] for r in INSPECT_ROWS])
+        self.assertEqual(self.run_check().errors, [])
+
     def test_rooms_wrong_bg(self):
         rooms = [r if r[0] != "vault" else ["vault", "bg_vault.png", "안쪽 방"] for r in ROOMS_ROWS]
         write_example(self.art, rooms=rooms)

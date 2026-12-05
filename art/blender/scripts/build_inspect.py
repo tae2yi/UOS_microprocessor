@@ -25,10 +25,30 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_rooms as R  # noqa: E402  (box, cyl, 재질 도우미)
+import build_safe as BS  # noqa: E402  (prism, circle: 홈 있는 손잡이)
 import render  # noqa: E402
 
 REPO = render.REPO
 W, H = 800, 1280
+
+# 경비원 책상의 휴대용 무전기 (이슈 #33). 화면 픽셀 기준 몸통 가운데와 기울기(화면 시계 방향 +, 도).
+# 표시창은 비워 두고 앱이 주파수 숫자를 그립니다: 표시창 사각형이 곧 inspect.csv 의 힌트 자리 (style lcd).
+RADIO = (430, 700, -5)
+RADIO_LCD = (0, -175, 224, 96)         # 몸통 가운데 기준 표시창 가운데 (dx, dy) 와 크기 (px)
+
+
+def radio_xy(dx, dy):
+    """무전기 로컬 오프셋 (px, 화면 아래가 +) → 화면 픽셀."""
+    cx, cy, rot = RADIO
+    a = math.radians(rot)
+    return cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)
+
+
+def radio_lcd_hint():
+    dx, dy, w, h = RADIO_LCD
+    cx, cy = radio_xy(dx, dy)
+    return (int(round(cx - w / 2)), int(round(cy - h / 2)), w, h, RADIO[2], "lcd", False)
+
 
 # id: (hint_x, hint_y, hint_w, hint_h, rotate_deg, style, 먼지 있음)
 HINTS = {
@@ -38,7 +58,7 @@ HINTS = {
     "w_toolchest":  (170, 760, 460, 140, -2, "chalk", True),
     "s_calendar":   (220, 600, 360, 130, -3, "pencil", True),
     "v_portrait":   (275, 1045, 250, 50, 0, "scratch", True),
-    "c_guard_desk": (240, 400, 320, 300, 0, "print", False),
+    "c_guard_desk": radio_lcd_hint(),      # 무전기 표시창 (아래 RADIO)
     "s_crate_note": (220, 560, 360, 200, 5, "pencil", False),
 }
 HINT_PAD, HINT_SOFT = 80, 60     # 두꺼운 먼지 판: 힌트 자리보다 80px 크고, 바깥 60px 에서 옅어짐 (안쪽 20px 여유)
@@ -295,19 +315,71 @@ def sc_v_portrait():
 
 
 def sc_c_guard_desk():
+    """경비원 책상: 휴대용 무전기(안테나, 빈 표시창, 다이얼 손잡이)가 주인공. 옆에 순찰 일지 클립보드, 펜, 커피."""
     M = R._M
     pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood"], 0, "desk")
-    pbox(190, 230, 610, 1000, 0.0, 0.006, R.new_mat("board", (0.30, 0.20, 0.12), 0.8), 0.004, "clipboard")
-    pbox(210, 280, 590, 980, 0.006, 0.007, M["paper"], 0, "sheet")
-    pbox(330, 210, 470, 290, 0.006, 0.02, M["metal"], 0.006, "clip")
-    pbox(240, 320, 560, 345, 0.007, 0.0075, M["canvas"], 0, "title_bar")
-    for r in range(6):                                    # 아래쪽 표 (힌트 자리 밖)
-        pbox(240, 740 + r * 40, 560, 742 + r * 40, 0.007, 0.0075, M["canvas"], 0, "row")
-    for c in (240, 330, 560):
-        pbox(c, 740, c + 2, 942, 0.007, 0.0075, M["canvas"], 0, "col")
-    rbox(690, 700, 18, 300, 0.0, 0.018, R.new_mat("pen", (0.05, 0.07, 0.18), 0.4), 12, 0.006, "pen")
-    pcyl(680, 1090, 62, 0.0, 0.10, M["white"], 48, "mug")
-    pcyl(680, 1090, 50, 0.10, 0.101, R.new_mat("coffee", (0.08, 0.04, 0.02), 0.2), 48, "coffee")
+    # 순찰 일지: 왼쪽 위에 작게, 화면 밖으로 조금 잘림
+    board = R.new_mat("board", (0.30, 0.20, 0.12), 0.8)
+    rbox(95, 330, 300, 420, 0.0, 0.006, board, 8, 0.004, "clipboard")
+    rbox(95, 345, 270, 370, 0.006, 0.007, M["paper"], 8, 0.0, "sheet")
+    rbox(115, 128, 110, 50, 0.006, 0.02, M["metal"], 8, 0.006, "clip")
+    for i in range(6):
+        a = math.radians(8)
+        dy = -90 + i * 45
+        rbox(95 - dy * math.sin(a), 345 + dy * math.cos(a), 220, 2, 0.007, 0.0075, M["canvas"], 8, 0.0, "row")
+    rbox(140, 1010, 18, 300, 0.0, 0.018, R.new_mat("pen", (0.05, 0.07, 0.18), 0.4), 25, 0.006, "pen")
+    pcyl(690, 1135, 62, 0.0, 0.10, M["white"], 48, "mug")
+    pcyl(690, 1135, 50, 0.10, 0.101, R.new_mat("coffee", (0.08, 0.04, 0.02), 0.2), 48, "coffee")
+    # 무전기
+    body = R.textured("radio_body", (0.018, 0.019, 0.021), (0.034, 0.035, 0.038), 40, rough=0.55, bump=0.05)
+    face = R.new_mat("radio_face", (0.030, 0.031, 0.034), 0.62)
+    rubber = R.new_mat("rubber", (0.012, 0.012, 0.012), 0.75)
+    gloss = R.new_mat("bezel", (0.008, 0.008, 0.009), 0.22)
+    lcd = R.new_mat("lcd", (0.20, 0.235, 0.17), 0.38)
+    tick = R.new_mat("tick", (0.55, 0.55, 0.52), 0.5)
+    led = bpy.data.materials.new("led")
+    led.use_nodes = True
+    lb = led.node_tree.nodes["Principled BSDF"]
+    lb.inputs["Base Color"].default_value = (1.0, 0.05, 0.02, 1.0)
+    lb.inputs["Emission Color"].default_value = (1.0, 0.05, 0.02, 1.0)
+    lb.inputs["Emission Strength"].default_value = 4.0
+    rot = RADIO[2]
+
+    def part(dx, dy, w, h, z0, z1, m, bevel=0.002, name="radio", extra=0.0):
+        cx, cy = radio_xy(dx, dy)
+        return rbox(cx, cy, w, h, z0, z1, m, rot + extra, bevel, name)
+
+    part(0, 0, 300, 600, 0.0, 0.085, body, 0.022, "radio_body")
+    part(0, 10, 272, 560, 0.085, 0.088, face, 0.006, "radio_face")
+    part(-85, -312, 74, 44, 0.0, 0.072, rubber, 0.012, "antenna_base")
+    part(-85, -480, 46, 300, 0.008, 0.056, rubber, 0.021, "antenna")
+    part(75, -316, 62, 40, 0.012, 0.076, rubber, 0.01, "top_knob")
+    part(-160, -40, 22, 150, 0.018, 0.068, face, 0.008, "ptt")
+    dx, dy, lw, lh = RADIO_LCD
+    part(dx, dy, lw + 30, lh + 28, 0.088, 0.092, gloss, 0.004, "lcd_bezel")
+    part(dx, dy, lw, lh, 0.092, 0.0925, lcd, 0.0, "lcd_glass")        # 비어 있는 표시창
+    cx, cy = radio_xy(95, -262)
+    R.cyl(X(cx), Y(cy), S(8), 0.088, 0.094, led, 16, name="led")
+    for i in range(6):                                                 # 스피커 구멍 (가로 홈)
+        part(0, -88 + i * 19, 200, 8, 0.088, 0.0884, M["dark"], 0.0, "grille")
+    # 다이얼 손잡이: 홈이 있는 고무 손잡이 + 금속 뚜껑 + 표시 선, 둘레 눈금 (숫자 없음)
+    kx, ky = radio_xy(0, 140)
+    for k in range(19):
+        ang = -135 + 15 * k
+        ln = 18 if k % 3 == 0 else 11
+        rr = 96 + ln / 2
+        a = math.radians(ang)
+        part(rr * math.sin(a), 140 - rr * math.cos(a), 4, ln, 0.088, 0.0884, tick, 0.0, "tick", extra=ang)
+    BS.prism("dial_knob", BS.circle(S(80), 120, X(kx), Y(ky),
+                                    wobble=lambda t: S(3.5) * max(0.0, math.cos(30 * t)) ** 0.5),
+             0.088, 0.135, R.COLL[0], rubber, bevel=0.006, segs=3)
+    BS.prism("dial_cap", BS.circle(S(56), 64, X(kx), Y(ky)), 0.135, 0.139, R.COLL[0], M["metal_dark"],
+             bevel=0.003, segs=3)
+    a = math.radians(-40)
+    part(32 * math.sin(a), 140 - 32 * math.cos(a), 6, 36, 0.139, 0.1394, tick, 0.0, "dial_index", extra=-40)
+    for bx in (-108, 108):                                             # 작은 버튼 둘
+        cx, cy = radio_xy(bx, 262)
+        R.cyl(X(cx), Y(cy), S(17), 0.088, 0.099, face, 24, name="button")
 
 
 def sc_s_crate_note():
