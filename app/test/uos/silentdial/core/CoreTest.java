@@ -62,6 +62,7 @@ public final class CoreTest {
         run("pauseKeepsTimers", MapTest::pauseKeepsTimers);
         run("leaveSafeDoesNotWalk", MapTest::leaveSafeDoesNotWalk);
         run("breathWait", MapTest::breathWait);
+        run("introShots", MapTest::introShots);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -117,7 +118,7 @@ public final class CoreTest {
             while (Types.Difficulty.values()[s().menuIndex] != d) press(BTN_DOWN);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
-            press(BTN_CENTER);
+            press(BTN_DOWN);                          // 인트로 건너뛰기
             eq(Phase.READY, s().phase, "ready");
             ticks(GameConfig.READY_MS + 100);
             eq(Phase.PLAYING, s().phase, "playing");
@@ -456,8 +457,8 @@ public final class CoreTest {
         Rig p = new Rig(1, null), q = new Rig(2, null);
         for (Rig x : new Rig[] { p, q }) { x.tick(); x.eng.handle(GameEvent.touch(x.t, GameEvent.TOUCH_PRESENTATION)); }
         check(p.s().presentation, "presentation on");
-        p.press(BTN_CENTER); p.press(BTN_CENTER); p.press(BTN_CENTER);
-        q.press(BTN_CENTER); q.press(BTN_CENTER); q.press(BTN_CENTER);
+        p.press(BTN_CENTER); p.press(BTN_CENTER); p.press(BTN_DOWN);   // 인트로 건너뛰기
+        q.press(BTN_CENTER); q.press(BTN_CENTER); q.press(BTN_DOWN);
         eq(GameEngine.PRESENTATION_SEED, p.eng.seedForTest(), "fixed seed");
         eq(p.code(0, 0), q.code(0, 0), "presentation codes match");
     }

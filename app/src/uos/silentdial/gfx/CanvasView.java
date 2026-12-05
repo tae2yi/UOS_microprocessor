@@ -37,10 +37,12 @@ import uos.silentdial.core.Types.Phase;
 public final class CanvasView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
     private final SceneRenderer.Source source;
     private final AssetManager assets;
-    private final Overlay overlay = new Overlay();
+    private final Overlay overlay;
+    private final Stage stage = new Stage();
+    private final Paint uiPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final MapScene mapScene;
     private final CanvasPainter painter = new CanvasPainter();
-    private final Bitmap knob, fallbackBg, fallbackOpen, menu;
+    private final Bitmap knob, fallbackBg, fallbackOpen;
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix m = new Matrix();
@@ -64,11 +66,11 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         super(ctx);
         this.source = source;
         this.assets = ctx.getAssets();
+        this.overlay = new Overlay(assets);
         this.mapScene = map != null ? new MapScene(map) : null;
         knob = Art.or(assets, "safe_dial_knob", Art.dialKnob());
         fallbackBg = Art.safeBg();
         fallbackOpen = Art.safeOpen();
-        menu = Art.or(assets, "ui_title_bg", Art.menuBg());
         overlay.setLogo(Art.load(assets, "ui_logo"));
         getHolder().addCallback(this);
     }
@@ -116,6 +118,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         long now = SystemClock.uptimeMillis();
         float dt = Math.min(0.1f, (now - lastFrame) / 1000f);
         lastFrame = now;
+        stage.track(s, now);
 
         c.drawColor(0xff000000);
         c.save();
@@ -137,7 +140,8 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
 
         if (mapView) mapScene.draw(painter, s, now, dt);
         else if (safeScene) drawSafe(c, s, dt);
-        else c.drawBitmap(menu, 0, 0, paint);
+        else stage.drawBackground(painter, s, now);
+        stage.preload(painter, s);
 
         if (beam > 0.01f) {
             int a = (int) (beam * 200);
@@ -158,8 +162,10 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             fx.setColor(0xffd8c08a); c.drawRect(300, 210, 300 + 200 * s.stethoFrac, 218, fx);
         }
 
-        overlay.update(s);
-        c.drawBitmap(overlay.bitmap, 0, 0, null);
+        overlay.update(s, now, stage);
+        uiPaint.setAlpha((int) (stage.uiAlpha(now) * 255));
+        c.drawBitmap(overlay.bitmap, 0, stage.uiDy(now), uiPaint);
+        stage.drawFront(painter, s, now);
         c.restore();
     }
 
@@ -220,6 +226,8 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         CanvasPainter() { cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT)); }
 
         public boolean has(String name) { return img(name) != null; }
+
+        public void forget(String name) { cache.remove(name); }
         public int width(String name) { Bitmap b = img(name); return b == null ? 0 : b.getWidth(); }
         public int height(String name) { Bitmap b = img(name); return b == null ? 0 : b.getHeight(); }
 
@@ -244,6 +252,19 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             src.set(sx, sy, sx + sw, sy + sh);
             dst.set(x, y, x + w, y + h);
             c.drawBitmap(b, src, dst, paintFor(argb));
+        }
+
+        public void imageSrcF(String name, float sx, float sy, float sw, float sh, float x, float y, float w, float h, int argb) {
+            Bitmap b = img(name);
+            if (b == null || sw <= 0 || sh <= 0) return;
+            mm.reset();
+            mm.setTranslate(-sx, -sy);
+            mm.postScale(w / sw, h / sh);
+            mm.postTranslate(x, y);
+            c.save();
+            c.clipRect(x, y, x + w, y + h);
+            c.drawBitmap(b, mm, paintFor(argb));
+            c.restore();
         }
 
         public void imageRotated(String name, float cx, float cy, float w, float h, float deg, int argb) {

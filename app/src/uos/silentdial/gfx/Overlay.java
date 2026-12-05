@@ -1,13 +1,18 @@
 package uos.silentdial.gfx;
 
+import android.content.res.AssetManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 
+import uos.silentdial.core.IntroScript;
 import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Difficulty;
@@ -18,35 +23,52 @@ import uos.silentdial.core.Types.Phase;
 /**
  * 글자 층 800×1280 (화면 글은 영어, game-schema §1 규칙 7). 그림에 글자를 굽지 않는 계약(contract §2)에 따라
  * 글은 모두 여기서 Canvas로 그린다. 내용 키가 바뀔 때만 다시 그려 텍스처로 올린다.
+ * 움직이는 동안(메뉴 강조 이동, 자막 타이핑, 카운트다운, 점수 올라가기, 알림)만 약 30fps로 다시 그린다.
  * 금고·맵 화면은 HUD 없이 보드가 HUD 역할 (reference/README.md 화면 원칙). 탈출 시간만 예외 (§5.11).
+ * <p>
+ * 글꼴 (app/fonts, OFL): 제목·자막·편지는 Cormorant Garamond, 메뉴·안내는 Barlow Condensed, 숫자는 IBM Plex Mono.
  */
 final class Overlay {
+    static final int INK = 0xffeae4d6, DIM = 0xff8e8a82, FAINT = 0x66eae4d6, BRASS = 0xffd4a85a, RED = 0xffe0533c;
+
     final Bitmap bitmap = Bitmap.createBitmap(800, 1280, Bitmap.Config.ARGB_8888);
     private final Canvas c = new Canvas(bitmap);
-    private final Paint title = text(64, Typeface.BOLD), big = text(44, Typeface.BOLD), mid = text(34, Typeface.NORMAL),
-            small = text(26, Typeface.NORMAL), mono = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface serif, serifMed, serifIt, cond, condMed, condSemi, mono;
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Path path = new Path();
     private String key = "";
     private Bitmap logo;   // ui_logo.png 640×118 (없으면 글자로)
+
+    // 움직임 상태 (렌더 스레드만)
+    private float hiY = -1, hiTarget;
+    private Phase hiPhase;
+    private String toast; private long toastAt;
+    private long now;
+    private Stage stage;
+
+    Overlay(AssetManager am) {
+        serif = font(am, "CormorantGaramond-SemiBold", Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        serifMed = font(am, "CormorantGaramond-Medium", Typeface.SERIF);
+        serifIt = font(am, "CormorantGaramond-MediumItalic", Typeface.create(Typeface.SERIF, Typeface.ITALIC));
+        cond = font(am, "BarlowCondensed-Regular", Typeface.SANS_SERIF);
+        condMed = font(am, "BarlowCondensed-Medium", Typeface.SANS_SERIF);
+        condSemi = font(am, "BarlowCondensed-SemiBold", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        mono = font(am, "IBMPlexMono-Medium", Typeface.MONOSPACE);
+        stroke.setStyle(Paint.Style.STROKE);
+    }
+
+    private static Typeface font(AssetManager am, String name, Typeface fallback) {
+        if (am == null) return fallback;
+        try { return Typeface.createFromAsset(am, "font/" + name + ".ttf"); }
+        catch (RuntimeException e) { return fallback; }
+    }
 
     /** 렌더러가 그림을 불러온 뒤 넣는다. */
     void setLogo(Bitmap b) { logo = b; key = ""; }
 
     private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "EXTREME" };
-    private static final String[] INTRO_SAFE = {
-            "2 a.m. Grandfather's sealed workshop.",
-            "Three safes. The last one holds his ledger:",
-            "how to open every safe he ever built.",
-            "At dawn the collector takes it all.",
-            "Feel the dial. Kill the light. Don't get seen.",
-    };
-    private static final String[] INTRO_MAP = {
-            "2 a.m. Grandfather's sealed workshop.",
-            "His master ledger waits in the inner room:",
-            "how to open every safe he ever built.",
-            "At dawn the wreckers tear the safes out.",
-            "Find his marks. Feel the dial. Stay unseen.",
-    };
+    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard", "Extreme" };
     private static final String[] LETTER = {
             "My dear,",
             "",
@@ -57,25 +79,26 @@ final class Overlay {
             "Every lock in it was built to protect",
             "someone who trusted me.",
     };
+    /** 방법 화면: {제목, 줄...} 묶음. */
+    private static final String[][] HOW_MAP = {
+            { "MOVE", "Arrows walk. CENTER near something: look or open." },
+            { "FLASHLIGHT", "Cover the light sensor to switch it off.", "A lit flashlight is seen from far away." },
+            { "CLUES", "Breathe on dusty things to read his marks.", "Clues stay on the LCD. LEDs = the guard is near." },
+            { "SAFES", "Turn the dial, feel the vibration, CENTER to confirm.", "DOWN steps away from the safe." },
+            { "KEYPAD & RADIO", "Fingerprints show the keys.", "Tune the guard's radio and hold on the signal." },
+            { "ESCAPE", "The main safe sets off an alarm. Run to the exit." },
+    };
+    private static final String[][] HOW_SAFE = {
+            { "THE DIAL", "Turn the dial. The vibration changes near the code.", "Press CENTER when you think it is right." },
+            { "THE GUARD", "Turning fast makes noise. The guard comes sooner.", "All LEDs lit = he is watching:", "cover the light sensor and stop the dial." },
+            { "TOOLS", "Breathe on the safe to see the tens digit.", "UP: stethoscope. LEFT: undo the last number." },
+    };
 
-    Overlay() {
-        mono.setTypeface(Typeface.MONOSPACE);
-        mono.setTextSize(26);
-        mono.setColor(0xffff5a3c);
-    }
-
-    private static Paint text(float size, int style) {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setTextSize(size);
-        p.setColor(0xffe8e6e1);
-        p.setTypeface(Typeface.create(Typeface.SANS_SERIF, style));
-        p.setTextAlign(Paint.Align.CENTER);
-        return p;
-    }
-
-    /** 다시 그렸으면 true. */
-    boolean update(RenderSnapshot s) {
-        String k = key(s);
+    /** 다시 그렸으면 true. now는 렌더 쪽 시계, st는 화면 전환 시각. */
+    boolean update(RenderSnapshot s, long now, Stage st) {
+        this.now = now; this.stage = st;
+        boolean moving = animate(s);
+        String k = key(s) + (moving ? "|a" + now / 33 : "");
         if (k.equals(key)) return false;
         key = k;
         c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
@@ -83,12 +106,31 @@ final class Overlay {
         return true;
     }
 
+    /** 움직이는 값 갱신. 아직 움직이는 중이면 true. */
+    private boolean animate(RenderSnapshot s) {
+        boolean moving = false;
+        if (s.phase == Phase.TITLE || s.phase == Phase.DIFFICULTY) {
+            hiTarget = s.phase == Phase.TITLE ? titleItemY(s, s.menuIndex) : difficultyY(s.menuIndex);
+            if (hiPhase != s.phase || hiY < 0) { hiY = hiTarget; hiPhase = s.phase; }
+            hiY += (hiTarget - hiY) * 0.35f;
+            if (Math.abs(hiTarget - hiY) < 0.6f) hiY = hiTarget; else moving = true;
+        } else hiPhase = null;
+        if (s.phase == Phase.INTRO) moving |= stage.shotMs(now) < typeEndMs(s) + 120;
+        if (s.phase == Phase.READY) moving = true;
+        if (s.phase == Phase.RESULT) moving |= stage.phaseMs(now) < 1500;
+        String t = (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.mode == Mode.MAP ? s.toast : null;
+        if (t != null && !t.equals(toast)) toastAt = now;
+        toast = t;
+        if (toast != null && now - toastAt < 320) moving = true;
+        return moving;
+    }
+
     private String key(RenderSnapshot s) {
         StringBuilder b = new StringBuilder();
         b.append(s.phase).append('|').append(s.menuIndex).append('|').append(s.presentation).append('|').append(s.kernelButtons)
-                .append('|').append(s.map);
+                .append('|').append(s.map).append('|').append(hiY);
         switch (s.phase) {
-            case READY: b.append((s.readyLeftMs + 999) / 1000); break;
+            case INTRO: b.append(s.introShot); break;
             case PLAYING:
             case ESCAPE:
                 b.append(s.mode).append(s.hintText).append(s.stethoActive).append(s.stethoLeft).append(s.lockIndex);
@@ -111,140 +153,194 @@ final class Overlay {
         switch (s.phase) {
             case BOOT:
             case TITLE: drawTitle(s); break;
-            case HOW_TO: panel(); drawHowTo(s); break;
-            case RANKING: panel(); drawRanking(s, 360); hint("CENTER: BACK"); break;
-            case DIFFICULTY: panel(); drawDifficulty(s); break;
-            case INTRO: panel(); drawIntro(s); break;
-            case READY:
-                if (s.map) dim(0x80000000);
-                c.drawText("GET READY", 400, 560, title);
-                c.drawText(String.valueOf(Math.max(1, (s.readyLeftMs + 999) / 1000)), 400, 680, title);
-                c.drawText("Keep the light sensor (CDS) uncovered", 400, 800, mid);
-                break;
+            case HOW_TO: drawHowTo(s); break;
+            case RANKING: header("Top Five", "RECORDS", 250); drawRanking(s, 420); footer(1200, "center", "BACK"); break;
+            case DIFFICULTY: drawDifficulty(s); break;
+            case INTRO: drawIntro(s); break;
+            case READY: drawReady(s); break;
             case PLAYING:
             case ESCAPE:
                 if (s.map) drawMap(s); else drawPlaying(s);
                 break;
-            case PAUSED:
-                dim(0xb0000000);
-                c.drawText("PAUSED", 400, 520, title);
-                c.drawText("CENTER   Resume", 400, 640, mid);
-                c.drawText("DOWN   Restart", 400, 700, mid);
-                c.drawText("LEFT   Title", 400, 760, mid);
-                break;
+            case PAUSED: drawPaused(); break;
             case RESULT: drawResult(s); break;
             default: break;
         }
         if (s.presentation) drawMirror(s);
     }
 
+    // ------------------------------------------------------------------
+    // 타이틀·메뉴
+    // ------------------------------------------------------------------
+
+    private float titleItemY(RenderSnapshot s, int i) {
+        int n = s.titleMenu == null ? 3 : s.titleMenu.length;
+        float step = n > 3 ? 54 : 64;
+        return 1196 - (n - 1 - i) * step;
+    }
+
     private void drawTitle(RenderSnapshot s) {
-        // ui_title_bg는 위쪽(0~280)을 로고, 아래쪽(1050~)을 글자 자리로 비워 둠 (PR #29)
+        // ui_title_bg는 위쪽을 로고, 아래쪽을 메뉴 자리로 비워 둠 (이슈 #62)
         if (logo != null) c.drawBitmap(logo, (800 - logo.getWidth()) / 2f, 120, null);
-        else c.drawText("SILENT DIAL", 400, 200, title);
+        else text("Silent Dial", 400, 220, serif, 96, INK, Paint.Align.CENTER, 2, true);
+        text("Open it by feel.", 400, 300, serifIt, 36, 0xeed4a85a, Paint.Align.CENTER, 1, true);
+        if (s.presentation) text("PRESENTATION MODE", 400, 340, condSemi, 22, BRASS, Paint.Align.CENTER, 6, false);
+        scrim(860, 1280);
         String[] menu = s.titleMenu;
-        float step = menu.length > 3 ? 46 : 62;
-        fill.setColor(0x99000000);
-        c.drawRect(0, 1030, 800, 1280, fill);
-        for (int i = 0; i < menu.length; i++) menuItem(menu[i], (menu.length > 3 ? 1082 : 1095) + i * step, i == s.menuIndex, menu.length > 3 ? 0.8f : 1f);
-        small.setColor(0xff8a929c);
-        c.drawText("UP/DOWN: SELECT   CENTER: OK", 400, 1266, small);
-        small.setColor(0xffe8e6e1);
-        if (s.presentation) { small.setColor(0xffd8c08a); c.drawText("PRESENTATION MODE", 400, 290, small); small.setColor(0xffe8e6e1); }
-    }
-
-    /** 메뉴 화면은 밝은 타이틀 그림 위라서 글자 뒤에 어두운 판을 깐다. */
-    private void panel() {
-        fill.setColor(0xcc0c0d10);
-        c.drawRoundRect(new RectF(40, 170, 760, 1190), 24, 24, fill);
-    }
-
-    private void drawHowTo(RenderSnapshot s) {
-        c.drawText("HOW TO PLAY", 400, 250, big);
-        String[] lines = s.titleMenu != null && s.titleMenu.length > 3 ? new String[] {
-                "Arrows: walk. CENTER near a thing: look / open.",
-                "Cover the light sensor = flashlight off.",
-                "  Dark is safer, but you see less.",
-                "Breathe on dusty things to read his marks.",
-                "Clues stay on the LCD. LEDs = guard nearby.",
-                "Safe: turn the dial, feel the vibration,",
-                "  CENTER to confirm. DOWN to step away.",
-                "Keypad: press 3 keys. Fingerprints show the keys.",
-                "Guard's radio: tune the dial and hold.",
-                "Main safe opens = alarm. Run to the exit.",
-                "Hold CENTER: pause",
-        } : new String[] {
-                "Turn the dial. The vibration changes near the code.",
-                "Press CENTER when you think it is right.",
-                "Turning fast makes noise. The guard comes sooner.",
-                "All LEDs lit = the guard is watching:",
-                "  cover the light sensor and stop the dial.",
-                "Breathe on the safe to see the tens digit.",
-                "UP: stethoscope (easier vibration + click)",
-                "LEFT: undo the last number",
-                "Hold CENTER: pause",
-        };
-        Paint p = new Paint(small); p.setTextAlign(Paint.Align.LEFT); p.setTextSize(lines.length > 9 ? 25 : 26);
-        float gap = lines.length > 9 ? 70 : 62;
-        for (int i = 0; i < lines.length; i++) c.drawText(lines[i], 64, 340 + i * gap, p);
-        hint("CENTER: BACK");
-    }
-
-    private void drawRanking(RenderSnapshot s, float top) {
-        c.drawText("TOP 5", 400, top - 90, big);
-        if (s.ranking == null || s.ranking.isEmpty()) { c.drawText("No records yet", 400, top + 40, mid); return; }
-        Paint p = new Paint(mid); p.setTypeface(Typeface.MONOSPACE);
-        for (int i = 0; i < s.ranking.size(); i++) {
-            Ranking.Entry e = s.ranking.get(i);
-            String lv = LEVEL_NAME[(e.flags >> 3) & 3];
-            String mode = (e.flags & (1 << 5)) != 0 ? "" : "*";
-            c.drawText((i + 1) + ". " + e.initials + "  " + pad(e.score, 5) + "  " + lv + mode, 400, top + i * 64, p);
+        if (menu == null) return;
+        glow(hiY - 12, 46);
+        for (int i = 0; i < menu.length; i++) {
+            float y = titleItemY(s, i);
+            boolean sel = i == s.menuIndex;
+            float w = text(menu[i], 400, y, condMed, menu.length > 3 ? 34 : 38, sel ? INK : DIM, Paint.Align.CENTER, 5, sel);
+            if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 28, y - 12, 6, BRASS); diamond(400 + w / 2 + 28, y - 12, 6, BRASS); }
         }
+        footer(1258, "updown", "SELECT", "center", "OK");
     }
+
+    private float difficultyY(int i) { return 440 + i * 150; }
 
     private void drawDifficulty(RenderSnapshot s) {
-        c.drawText(s.map ? "DIFFICULTY" : "DIFFICULTY  (SAFES ONLY)", 400, 300, big);
+        header("Choose the Night", s.map ? "DIFFICULTY" : "DIFFICULTY  ·  SAFES ONLY", 250);
         Difficulty[] ds = Difficulty.values();
+        glow(hiY + 4, 120);
         for (int i = 0; i < ds.length; i++) {
+            float y = difficultyY(i);
+            boolean sel = i == s.menuIndex;
             int n = 0;
             for (int d : (s.map ? ds[i].mapDigits : ds[i].digits)) n += d;
             int sec = s.map ? ds[i].mapTimeSec : ds[i].timeLimitSec;
-            menuItem(LEVEL_NAME[i], 480 + i * 130, i == s.menuIndex, 1f);
-            small.setColor(0xff9aa3ad);
-            c.drawText(n + (n == 1 ? " number" : " numbers") + (s.map ? " + keypad" : "") + " · " + sec / 60 + " min"
-                    + (sec % 60 > 0 ? " " + sec % 60 + " s" : ""), 400, 528 + i * 130, small);
-            small.setColor(0xffe8e6e1);
+            float w = text(LEVEL_TITLE[i], 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
+            if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 30, y - 18, 7, BRASS); diamond(400 + w / 2 + 30, y - 18, 7, BRASS); }
+            String detail = n + (n == 1 ? " number" : " numbers") + (s.map ? " + keypad" : "") + "   ·   " + sec / 60 + " min"
+                    + (sec % 60 > 0 ? " " + sec % 60 + " s" : "");
+            text(detail.toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
         }
-        hint("UP/DOWN: SELECT   CENTER: OK   LEFT: BACK");
+        footer(1200, "updown", "SELECT", "center", "OK", "left", "BACK");
+    }
+
+    private void drawHowTo(RenderSnapshot s) {
+        header("How to Play", "THE BASICS", 230);
+        boolean map = s.titleMenu != null && s.titleMenu.length > 3;
+        String[][] sec = map ? HOW_MAP : HOW_SAFE;
+        float y = map ? 360 : 400;
+        for (String[] g : sec) {
+            text(g[0], 80, y, condSemi, 22, BRASS, Paint.Align.LEFT, 5, false);
+            y += 40;
+            for (int i = 1; i < g.length; i++) { text(g[i], 80, y, cond, 29, INK, Paint.Align.LEFT, 0.5f, false); y += 37; }
+            y += map ? 22 : 34;
+        }
+        text("Hold CENTER to pause.", 400, Math.max(y + 10, 1110), serifIt, 28, DIM, Paint.Align.CENTER, 0, false);
+        footer(1200, "center", "BACK");
+    }
+
+    private void drawRanking(RenderSnapshot s, float top) {
+        if (s.ranking == null || s.ranking.isEmpty()) { text("No records yet.", 400, top + 30, serifIt, 36, DIM, Paint.Align.CENTER, 0, false); return; }
+        for (int i = 0; i < s.ranking.size(); i++) {
+            Ranking.Entry e = s.ranking.get(i);
+            float y = top + i * 76;
+            String lv = LEVEL_NAME[(e.flags >> 3) & 3] + ((e.flags & (1 << 5)) != 0 ? "" : " · SAFES");
+            text(String.valueOf(i + 1), 150, y, serif, 46, BRASS, Paint.Align.CENTER, 0, true);
+            text(e.initials, 200, y, mono, 38, INK, Paint.Align.LEFT, 6, false);
+            text(String.valueOf(e.score), 520, y, mono, 38, INK, Paint.Align.RIGHT, 0, false);
+            text(lv, 545, y - 2, cond, 22, DIM, Paint.Align.LEFT, 3, false);
+            fill.setColor(0x22eae4d6);
+            c.drawRect(120, y + 24, 680, y + 25, fill);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 인트로·준비·멈춤
+    // ------------------------------------------------------------------
+
+    private static final float TYPE_CPS = 38, TYPE_DELAY = 450;
+
+    private long typeEndMs(RenderSnapshot s) {
+        IntroScript.Shot[] shots = IntroScript.of(s.map);
+        if (s.introShot < 0 || s.introShot >= shots.length) return 0;
+        int n = 0;
+        for (String l : shots[s.introShot].lines) n += l.length();
+        return (long) (TYPE_DELAY + n * 1000 / TYPE_CPS);
     }
 
     private void drawIntro(RenderSnapshot s) {
-        String[] lines = s.map ? INTRO_MAP : INTRO_SAFE;
-        Paint p = new Paint(mid); p.setTextSize(30);   // 영어 문장이 길어서 한 단계 작게
-        for (int i = 0; i < lines.length; i++) c.drawText(lines[i], 400, 470 + i * 64, p);
-        hint("CENTER: START");
+        IntroScript.Shot[] shots = IntroScript.of(s.map);
+        if (s.introShot < 0 || s.introShot >= shots.length) return;
+        boolean last = s.introShot == shots.length - 1;
+        long ms = stage.shotMs(now);
+        int shown = (int) Math.max(0, (ms - TYPE_DELAY) * TYPE_CPS / 1000);
+        String[] lines = shots[s.introShot].lines;
+        float y = 1280 - Stage.BAR_PX - 120;
+        for (String l : lines) {
+            String part = l.substring(0, Math.min(l.length(), Math.max(0, shown)));
+            shown -= l.length();
+            if (!part.isEmpty()) {
+                tp.setTypeface(serifMed); tp.setTextSize(42);
+                float x0 = 400 - tp.measureText(l) / 2;   // 다 쓴 줄 기준으로 가운데 → 타이핑 중에 흔들리지 않음
+                text(part, x0, y, serifMed, 42, INK, Paint.Align.LEFT, 0, true);
+            }
+            y += 54;
+        }
+        if (last && logo != null && ms > 600) {
+            int a = (int) Math.min(255, (ms - 600) / 4);
+            Paint lp = new Paint(Paint.FILTER_BITMAP_FLAG); lp.setAlpha(a);
+            c.drawBitmap(logo, (800 - logo.getWidth()) / 2f, 150, lp);
+        }
+        if (last) footer(1280 - Stage.BAR_PX / 2f + 9, "center", "BEGIN", "left", "BACK");
+        else footer(1280 - Stage.BAR_PX / 2f + 9, "center", "NEXT", "down", "SKIP STORY");
     }
+
+    private void drawReady(RenderSnapshot s) {
+        if (s.map) c.drawColor(0x80000000);
+        long left = s.readyLeftMs;
+        int n = (int) Math.max(1, (left + 999) / 1000);
+        float f = 1 - ((left % 1000 + 1000) % 1000) / 1000f;   // 이번 1초 안에서 0→1
+        if (left <= 0) f = 1;
+        text("GET READY", 400, 470, condSemi, 30, BRASS, Paint.Align.CENTER, 12, true);
+        float sc = 1 + 0.35f * (float) Math.pow(1 - f, 3);
+        int a = (int) (255 * Math.min(1f, f / 0.12f) * (f > 0.85f ? 1 - (f - 0.85f) / 0.15f * 0.7f : 1));
+        c.save();
+        c.scale(sc, sc, 400, 650);
+        text(String.valueOf(n), 400, 735, condSemi, 260, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 0, true);
+        c.restore();
+        ornament(400, 800, 120);
+        text("Keep the light sensor uncovered.", 400, 870, serifIt, 34, 0xddeae4d6, Paint.Align.CENTER, 0, true);
+    }
+
+    private void drawPaused() {
+        c.drawColor(0xc0000000);
+        text("Paused", 400, 520, serif, 92, INK, Paint.Align.CENTER, 1, true);
+        ornament(400, 562, 140);
+        String[][] rows = { { "center", "RESUME" }, { "down", "RESTART" }, { "left", "TITLE" } };
+        for (int i = 0; i < rows.length; i++) {
+            float y = 660 + i * 66;
+            keycap(300, y - 12, rows[i][0]);
+            text(rows[i][1], 340, y, condMed, 34, INK, Paint.Align.LEFT, 5, false);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 금고만 버전·맵 화면
+    // ------------------------------------------------------------------
 
     private void drawPlaying(RenderSnapshot s) {
         if (s.mode == Mode.OPENING) {
-            c.drawText(s.lockIndex + 1 < s.lockCount ? "SAFE " + (s.lockIndex + 1) + " OPEN" : "THE LEDGER", 400, 240, big);
+            text(s.lockIndex + 1 < s.lockCount ? "Safe " + (s.lockIndex + 1) + " is open" : "The Ledger", 400, 250, serif, 60, INK, Paint.Align.CENTER, 1, true);
             return;
         }
-        // 지금 몇 번째 금고인지만 작은 점으로 (나머지 정보는 보드 LCD·FND)
+        // 지금 몇 번째 금고인지만 작은 마름모로 (나머지 정보는 보드 LCD·FND)
         for (int i = 0; i < s.lockCount; i++) {
-            fill.setColor(i < s.lockIndex ? 0xffd8c08a : i == s.lockIndex ? 0xffe8e6e1 : 0xff3a3f46);
-            c.drawCircle(400 + (i - 1) * 40, 120, 9, fill);
+            float x = 400 + (i - (s.lockCount - 1) / 2f) * 44;
+            if (i < s.lockIndex) diamond(x, 120, 9, BRASS);
+            else if (i == s.lockIndex) diamond(x, 120, 9, INK);
+            else diamondOutline(x, 120, 9, 0x88eae4d6);
         }
         if (s.hintText != null) {
-            fill.setColor(0x55dfe6ea);
-            c.drawOval(new RectF(240, 300, 560, 420), fill);
-            Paint p = new Paint(big); p.setColor(0xff1d2024);
-            c.drawText(s.hintText, 400, 378, p);
+            fill.setColor(0x60dfe6ea);
+            c.drawOval(new RectF(230, 296, 570, 424), fill);
+            text(s.hintText, 400, 384, serif, 62, 0xff1d2024, Paint.Align.CENTER, 1, false);
         }
-        if (s.stethoActive) {
-            Paint p = new Paint(small); p.setColor(0xffd8c08a);
-            c.drawText("STETHOSCOPE", 400, 190, p);
-        }
+        if (s.stethoActive) text("STETHOSCOPE", 400, 190, condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
         pauseMark(s);
     }
 
@@ -256,106 +352,118 @@ final class Overlay {
                         : s.focusDust ? (s.breathWaitMs > 0 ? "Catching your breath... " + (s.breathWaitMs + 999) / 1000 + " s"
                                 : "Covered in dust. Breathe on it.")
                         : s.lightCovered ? "Too dark to read. Turn on your light." : "";
-                bottomPanel(s, s.focusName, status, "CENTER: BACK");
+                bottomPanel(s, s.focusName, status, "center", "BACK");
                 break;
             }
             case KEYPAD: {
                 StringBuilder b = new StringBuilder();
                 int n = s.keypadEntered == null ? 0 : s.keypadEntered.length;
-                for (int i = 0; i < 3; i++) { if (i > 0) b.append("  "); b.append(i < n ? "*" : "_"); }
-                Paint p = new Paint(title); p.setTypeface(Typeface.MONOSPACE);
-                c.drawText(b.toString(), 400, 230, p);
+                for (int i = 0; i < 3; i++) { if (i > 0) b.append(' '); b.append(i < n ? '*' : '_'); }
+                text(b.toString(), 400, 236, mono, 80, BRASS, Paint.Align.CENTER, 18, true);
                 bottomPanel(s, "KEYPAD", s.lightCovered ? "Light up the keys to see fingerprints." : "Press three keys in order.",
-                        "Wait 5 s to step back");
+                        null, "Wait 5 s to step back");
                 break;
             }
             case RADIO:
-                bottomPanel(s, "GUARD RADIO", "Tune the dial. Hold on the signal.", "CENTER: BACK");
+                bottomPanel(s, "GUARD RADIO", "Tune the dial. Hold on the signal.", "center", "BACK");
                 break;
             case SAFE: {
-                Paint p = new Paint(small); p.setColor(0xffb9c0c8);
-                if (!s.presentation) c.drawText(s.lockIndex == 2 ? "MAIN SAFE" : "SMALL SAFE", 400, 50, p);
-                String help = "DOWN: STEP AWAY" + (s.stethoOwned ? "    UP: STETHOSCOPE x" + s.stethoLeft : "");
-                c.drawText(help, 400, s.presentation ? 1150 : 1240, p);
-                if (s.stethoActive) { p.setColor(0xffd8c08a); c.drawText("STETHOSCOPE", 400, 190, p); }
+                if (!s.presentation) text(s.lockIndex == 2 ? "MAIN SAFE" : "SMALL SAFE", 400, 56, condSemi, 24, 0xccb9c0c8, Paint.Align.CENTER, 8, true);
+                float y = s.presentation ? 1150 : 1240;
+                if (s.stethoOwned) footer(y, "down", "STEP AWAY", "up", "STETHOSCOPE ×" + s.stethoLeft);
+                else footer(y, "down", "STEP AWAY");
+                if (s.stethoActive) text("STETHOSCOPE", 400, 190, condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
                 break;
             }
             case OPENING:
-                c.drawText(s.lockIndex == 0 ? "A STETHOSCOPE INSIDE" : s.lockIndex == 1 ? "DOOR UNLOCKED" : "THE LEDGER", 400, 240, big);
+                text(s.lockIndex == 0 ? "A stethoscope inside" : s.lockIndex == 1 ? "The door unlocks" : "The Ledger",
+                        400, 250, serif, 60, INK, Paint.Align.CENTER, 1, true);
                 break;
             default:
                 break;
         }
         if (s.escape) {
             long sec = (s.escapeLeftMs + 999) / 1000;
-            Paint p = new Paint(title); p.setColor(0xffff5a3c); p.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-            float y = s.presentation ? 230 : 110;   // 발표 모드는 위쪽 150px이 보드 미러 띠
-            c.drawText("0:" + (sec < 10 ? "0" : "") + sec, 400, y, p);
-            small.setColor(0xffffb0a0);
-            c.drawText("RUN TO THE EXIT", 400, y + 40, small);
-            small.setColor(0xffe8e6e1);
+            float y = s.presentation ? 240 : 120;   // 발표 모드는 위쪽 150px이 보드 미러 띠
+            text("0:" + (sec < 10 ? "0" : "") + sec, 400, y, mono, 84, RED, Paint.Align.CENTER, 2, true);
+            text("RUN TO THE EXIT", 400, y + 42, condSemi, 24, 0xffffb0a0, Paint.Align.CENTER, 8, true);
         }
-        if (s.toast != null && s.mode == Mode.MAP) {
-            Paint p = new Paint(small); p.setColor(0xfff0e6d0);
-            float w = p.measureText(s.toast) + 48;
-            fill.setColor(0xb0101215);
-            float y = (s.escape ? 200 : 140) + (s.presentation ? 120 : 0);
-            c.drawRoundRect(new RectF(400 - w / 2, y - 34, 400 + w / 2, y + 14), 22, 22, fill);
-            c.drawText(s.toast, 400, y, p);
+        if (toast != null && s.mode == Mode.MAP) {
+            float in = Math.min(1f, (now - toastAt) / 320f);
+            in = 1 - (1 - in) * (1 - in);
+            tp.setTypeface(condMed); tp.setTextSize(30);
+            float w = tp.measureText(toast) + 64;
+            float y = (s.escape ? 210 : 150) + (s.presentation ? 120 : 0) - (1 - in) * 24;
+            int a = (int) (255 * in);
+            fill.setColor(((int) (0xd8 * in) << 24) | 0x0f1013);
+            RectF r = new RectF(400 - w / 2, y - 36, 400 + w / 2, y + 16);
+            c.drawRoundRect(r, 26, 26, fill);
+            stroke.setStrokeWidth(1.5f); stroke.setColor(((int) (0x90 * in) << 24) | (BRASS & 0xffffff));
+            c.drawRoundRect(r, 26, 26, stroke);
+            text(toast, 400, y, condMed, 30, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 1, false);
         }
         pauseMark(s);
     }
 
-    /** 확대 화면 아래 안내. 발표 모드면 터치 버튼(1170~) 위로 올린다. */
-    private void bottomPanel(RenderSnapshot s, String head, String line, String help) {
+    /** 확대 화면 아래 안내. 발표 모드면 터치 버튼(1170~) 위로 올린다. cap이 null이면 help는 그냥 글. */
+    private void bottomPanel(RenderSnapshot s, String head, String line, String cap, String help) {
         float o = s.presentation ? -190 : 0;
-        fill.setColor(0xc00c0d10);
-        c.drawRect(0, 1090 + o, 800, 1280 + o, fill);
-        if (head != null) c.drawText(head, 400, 1146 + o, big);
-        if (line != null && !line.isEmpty()) c.drawText(line, 400, 1200 + o, small);
-        small.setColor(0xff8a929c);
-        c.drawText(help, 400, 1250 + o, small);
-        small.setColor(0xffe8e6e1);
+        scrim(1000 + o, 1280 + o);
+        if (head != null) text(head.toUpperCase(), 400, 1138 + o, condSemi, 30, BRASS, Paint.Align.CENTER, 7, true);
+        if (line != null && !line.isEmpty()) text(line, 400, 1190 + o, serifMed, 34, INK, Paint.Align.CENTER, 0, true);
+        if (cap != null) footer(1250 + o, cap, help);
+        else text(help.toUpperCase(), 400, 1250 + o, cond, 22, DIM, Paint.Align.CENTER, 3, false);
     }
 
     /** 버튼 드라이버 수정 전: 오른쪽 위 구석 터치로 일시정지. */
     private void pauseMark(RenderSnapshot s) {
         if (s.kernelButtons) return;
-        fill.setColor(0x66e8e6e1);
-        c.drawRect(730, 40, 742, 80, fill); c.drawRect(754, 40, 766, 80, fill);
+        fill.setColor(0x66eae4d6);
+        c.drawRoundRect(new RectF(730, 40, 742, 80), 3, 3, fill); c.drawRoundRect(new RectF(754, 40, 766, 80), 3, 3, fill);
     }
+
+    // ------------------------------------------------------------------
+    // 결과
+    // ------------------------------------------------------------------
 
     private void drawResult(RenderSnapshot s) {
         boolean letter = s.map && s.outcome == Outcome.CLEAR;
+        long pm = stage.phaseMs(now);
         if (letter) {
-            Paint p = new Paint(mid); p.setColor(0xff2b2219); p.setTextSize(32);
-            p.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC)); p.setTextAlign(Paint.Align.LEFT);
-            for (int i = 0; i < LETTER.length; i++) c.drawText(LETTER[i], 110, 170 + i * 44, p);
-            int y = 170 + LETTER.length * 44;
-            if (s.hintsUsed == 0) { c.drawText("And you found the way without my marks.", 110, y, p); y += 44; }
-            c.drawText("- Grandpa", 470, y + 30, p);
-            fill.setColor(0xd0101215);
-            c.drawRect(0, 660, 800, 1280, fill);
+            for (int i = 0; i < LETTER.length; i++) text(LETTER[i], 110, 170 + i * 46, serifIt, 36, 0xff2b2219, Paint.Align.LEFT, 0, false);
+            float y = 170 + LETTER.length * 46;
+            if (s.hintsUsed == 0) { text("And you found the way without my marks.", 110, y, serifIt, 36, 0xff2b2219, Paint.Align.LEFT, 0, false); y += 46; }
+            text("— Grandpa", 690, y + 34, serifIt, 38, 0xff2b2219, Paint.Align.RIGHT, 0, false);
+            fill.setShader(new LinearGradient(0, 620, 0, 720, 0x00101215, 0xe8101215, Shader.TileMode.CLAMP));
+            c.drawRect(0, 620, 800, 1280, fill);
+            fill.setShader(null);
         } else {
-            dim(0xc0000000);
+            c.drawColor(0xc8000000);
         }
         String head = s.outcome == Outcome.CLEAR ? (s.map ? "You got out with the ledger" : "You kept the ledger safe")
                 : s.outcome == Outcome.CAUGHT ? "Caught. The ledger is lost" : "Dawn. The wreckers are here";
-        float top = letter ? 740 : 300;
-        c.drawText(head, 400, top, big);
-        c.drawText(s.score + " pts", 400, top + (letter ? 90 : 120), title);
+        String tag = s.outcome == Outcome.CLEAR ? "CLEAR" : s.outcome == Outcome.CAUGHT ? "CAUGHT" : "OUT OF TIME";
+        float top = letter ? 760 : 290;
+        text(tag, 400, top - 62, condSemi, 24, s.outcome == Outcome.CLEAR ? BRASS : RED, Paint.Align.CENTER, 10, true);
+        text(head, 400, top, serif, 52, INK, Paint.Align.CENTER, 0, true);
+        float k = Math.min(1f, pm / 1200f);
+        int shownScore = Math.round(s.score * (1 - (1 - k) * (1 - k) * (1 - k)));
+        float sy = top + (letter ? 120 : 150);
+        text(String.valueOf(shownScore), 400, sy, mono, letter ? 86 : 110, INK, Paint.Align.CENTER, 2, true);
+        text("POINTS", 400, sy + 42, condSemi, 22, BRASS, Paint.Align.CENTER, 10, false);
         if (s.rankEntry) {
-            float y = letter ? 920 : 580;
-            c.drawText("New record! Enter your initials", 400, y, mid);
+            float y = letter ? 1010 : 650;
+            text("New record. Sign your initials.", 400, y, serifIt, 36, INK, Paint.Align.CENTER, 0, true);
             StringBuilder b = new StringBuilder(s.initials);
+            int cur = b.length();
             b.append(s.currentLetter);
             while (b.length() < 3) b.append('_');
-            Paint p = new Paint(title); p.setTypeface(Typeface.MONOSPACE);   // setLetterSpacing은 API 21
-            c.drawText(b.charAt(0) + " " + b.charAt(1) + " " + b.charAt(2), 400, y + 120, p);
-            hint("DIAL: LETTER  CENTER: OK  LEFT: DEL  DOWN: SKIP");
+            for (int i = 0; i < 3; i++)
+                text(String.valueOf(b.charAt(i)), 320 + i * 80, y + 120, mono, 84, i == cur ? BRASS : INK, Paint.Align.CENTER, 0, true);
+            footer(letter ? 1250 : 1200, "dial", "LETTER", "center", "OK", "left", "DEL", "down", "SKIP");
         } else {
-            if (!letter) drawRanking(s, 640);
-            hint("CENTER: TITLE");
+            if (!letter) { ornament(400, 610, 160); drawRanking(s, 700); }
+            footer(letter ? 1250 : 1200, "center", "TITLE");
         }
     }
 
@@ -368,42 +476,139 @@ final class Overlay {
             fill.setColor(on ? 0xffff4a3a : 0xff3a2422);
             c.drawCircle(60 + i * 40, 40, 12, fill);
         }
-        Paint f = new Paint(mono); f.setTextSize(44); f.setColor(0xffff5a3c);
         String fnd = s.fnd == null ? "------" : s.fnd;
-        c.drawText(fnd.substring(0, 2) + " " + fnd.substring(2, 4) + ":" + fnd.substring(4, 6), 420, 56, f);
-        Paint l = new Paint(mono); l.setColor(0xff9fe870); l.setTextSize(28);
-        c.drawText(s.lcd1 == null ? "" : s.lcd1, 60, 100, l);
-        c.drawText(s.lcd2 == null ? "" : s.lcd2, 60, 136, l);
+        text(fnd.substring(0, 2) + " " + fnd.substring(2, 4) + ":" + fnd.substring(4, 6), 420, 58, mono, 44, 0xffff5a3c, Paint.Align.LEFT, 0, false);
+        text(s.lcd1 == null ? "" : s.lcd1, 60, 100, mono, 28, 0xff9fe870, Paint.Align.LEFT, 0, false);
+        text(s.lcd2 == null ? "" : s.lcd2, 60, 136, mono, 28, 0xff9fe870, Paint.Align.LEFT, 0, false);
         // 아래 터치 버튼
-        fill.setColor(s.lightCovered ? 0xc0d8c08a : 0x80303540);
+        fill.setColor(s.lightCovered ? 0xc0d4a85a : 0x80303540);
         c.drawRoundRect(new RectF(30, 1170, 390, 1260), 18, 18, fill);
         fill.setColor(0x80303540);
         c.drawRoundRect(new RectF(410, 1170, 770, 1260), 18, 18, fill);
-        c.drawText(s.lightCovered ? "LIGHT ON" : "COVER LIGHT", 210, 1228, mid);
-        c.drawText("BREATHE", 590, 1228, mid);
+        text(s.lightCovered ? "LIGHT ON" : "COVER LIGHT", 210, 1228, condMed, 34, INK, Paint.Align.CENTER, 4, false);
+        text("BREATHE", 590, 1228, condMed, 34, INK, Paint.Align.CENTER, 4, false);
     }
 
-    private void menuItem(String label, float y, boolean selected, float scale) {
-        if (selected) {
-            fill.setColor(0x33e8e6e1);
-            c.drawRoundRect(new RectF(220, y - 46 * scale, 580, y + 16 * scale), 14, 14, fill);
+    // ------------------------------------------------------------------
+    // 그리기 도우미
+    // ------------------------------------------------------------------
+
+    /**
+     * 글자 한 줄. tracking은 글자 사이 추가 간격(px, API 19에는 setLetterSpacing이 없어 직접 띄움).
+     * shadow면 아래에 부드러운 그림자. 그린 폭을 돌려준다.
+     */
+    private float text(String t, float x, float y, Typeface tf, float size, int argb, Paint.Align align, float tracking, boolean shadow) {
+        if (t == null || t.isEmpty()) return 0;
+        tp.setTypeface(tf); tp.setTextSize(size); tp.setColor(argb); tp.setTextAlign(Paint.Align.LEFT);
+        if (shadow) tp.setShadowLayer(size * 0.16f + 2, 0, size * 0.04f + 1, ((argb >>> 24) * 0xd0 / 255) << 24);
+        else tp.clearShadowLayer();
+        float w;
+        if (tracking == 0) w = tp.measureText(t);
+        else { w = 0; for (int i = 0; i < t.length(); i++) w += tp.measureText(t, i, i + 1); w += tracking * (t.length() - 1); }
+        float x0 = align == Paint.Align.CENTER ? x - w / 2 : align == Paint.Align.RIGHT ? x - w : x;
+        if (tracking == 0) c.drawText(t, x0, y, tp);
+        else for (int i = 0; i < t.length(); i++) { c.drawText(t, i, i + 1, x0, y, tp); x0 += tp.measureText(t, i, i + 1) + tracking; }
+        tp.clearShadowLayer();
+        return w;
+    }
+
+    /** 화면 제목: 위에 작은 금색 라벨, 아래 세리프 제목, 장식 줄. */
+    private void header(String title, String label, float y) {
+        text(label, 400, y - 74, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+        text(title, 400, y, serif, 68, INK, Paint.Align.CENTER, 1, true);
+        ornament(400, y + 36, 150);
+    }
+
+    /** 가는 금색 줄 + 가운데 마름모. */
+    private void ornament(float cx, float y, float half) {
+        fill.setShader(new LinearGradient(cx - half, y, cx + half, y, new int[] { 0x00d4a85a, 0xb0d4a85a, 0x00d4a85a }, null, Shader.TileMode.CLAMP));
+        c.drawRect(cx - half, y - 0.75f, cx + half, y + 0.75f, fill);
+        fill.setShader(null);
+        diamond(cx, y, 5, BRASS);
+    }
+
+    /** 선택한 줄 뒤의 은은한 빛 (가로로 가운데가 밝음). */
+    private void glow(float cy, float h) {
+        fill.setShader(new LinearGradient(120, 0, 680, 0, new int[] { 0x00d4a85a, 0x30d4a85a, 0x00d4a85a }, null, Shader.TileMode.CLAMP));
+        c.drawRect(120, cy - h / 2, 680, cy + h / 2, fill);
+        fill.setShader(new LinearGradient(220, 0, 580, 0, new int[] { 0x00d4a85a, 0xa0d4a85a, 0x00d4a85a }, null, Shader.TileMode.CLAMP));
+        c.drawRect(220, cy + h / 2 - 1, 580, cy + h / 2, fill);
+        fill.setShader(null);
+    }
+
+    /** 아래쪽 그늘 (y0 투명 → y1 검정). */
+    private void scrim(float y0, float y1) {
+        fill.setShader(new LinearGradient(0, y0, 0, y1, new int[] { 0x00000000, 0xb0000000, 0xf0000000 }, new float[] { 0f, 0.45f, 1f },
+                Shader.TileMode.CLAMP));
+        c.drawRect(0, y0, 800, y1, fill);
+        fill.setShader(null);
+    }
+
+    private void diamond(float cx, float cy, float r, int argb) {
+        path.reset();
+        path.moveTo(cx, cy - r); path.lineTo(cx + r, cy); path.lineTo(cx, cy + r); path.lineTo(cx - r, cy); path.close();
+        fill.setColor(argb);
+        c.drawPath(path, fill);
+    }
+
+    private void diamondOutline(float cx, float cy, float r, int argb) {
+        path.reset();
+        path.moveTo(cx, cy - r); path.lineTo(cx + r, cy); path.lineTo(cx, cy + r); path.lineTo(cx - r, cy); path.close();
+        stroke.setStrokeWidth(1.5f); stroke.setColor(argb);
+        c.drawPath(path, stroke);
+    }
+
+    /** 아래 안내: (버튼, 글) 쌍을 가운데 정렬해 한 줄로. 버튼: center, up, down, left, right, updown, dial. */
+    private void footer(float y, String... pairs) {
+        tp.setTypeface(condMed); tp.setTextSize(24);
+        float total = 0;
+        for (int i = 0; i < pairs.length; i += 2) total += capW(pairs[i]) + 10 + label(pairs[i + 1]) + (i + 2 < pairs.length ? 34 : 0);
+        float x = 400 - total / 2;
+        for (int i = 0; i < pairs.length; i += 2) {
+            float w = capW(pairs[i]);
+            keycap(x + w / 2, y - 8, pairs[i]);
+            x += w + 10;
+            text(pairs[i + 1], x, y, condMed, 24, 0xffb7b1a5, Paint.Align.LEFT, 3, false);
+            x += label(pairs[i + 1]) + 34;
         }
-        Paint p = new Paint(selected ? big : mid);
-        p.setTextSize(p.getTextSize() * scale);
-        c.drawText(label, 400, y, p);
     }
 
-    private void hint(String s) {
-        small.setColor(0xff8a929c);
-        c.drawText(s, 400, 1140, small);
-        small.setColor(0xffe8e6e1);
+    private float label(String t) {
+        tp.setTypeface(condMed); tp.setTextSize(24);
+        float w = 0;
+        for (int i = 0; i < t.length(); i++) w += tp.measureText(t, i, i + 1);
+        return w + 3 * (t.length() - 1);
     }
 
-    private void dim(int argb) { c.drawColor(argb); }
+    private static float capW(String k) { return k.equals("updown") ? 50 : 30; }
 
-    private static String pad(int v, int w) {
-        String s = String.valueOf(v);
-        while (s.length() < w) s = " " + s;
-        return s;
+    /** 버튼 모양: 둥근 테두리 안에 화살표·점 (글꼴에 기호가 없어도 되게 직접 그림). 가운데 (cx, cy). */
+    private void keycap(float cx, float cy, String k) {
+        float w = capW(k), h = 30;
+        stroke.setStrokeWidth(1.5f); stroke.setColor(0x99b7b1a5);
+        c.drawRoundRect(new RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2), 7, 7, stroke);
+        fill.setColor(0xffd9d3c6);
+        switch (k) {
+            case "center": c.drawCircle(cx, cy, 5, fill); break;
+            case "up": tri(cx, cy, 0); break;
+            case "down": tri(cx, cy, 180); break;
+            case "left": tri(cx, cy, 270); break;
+            case "right": tri(cx, cy, 90); break;
+            case "updown": tri(cx - 10, cy, 0); tri(cx + 10, cy, 180); break;
+            case "dial":
+                stroke.setColor(0xffd9d3c6); c.drawCircle(cx, cy, 8, stroke);
+                c.drawLine(cx, cy, cx, cy - 8, stroke);
+                break;
+            default: break;
+        }
+    }
+
+    /** 작은 삼각형 (deg 0 = 위). */
+    private void tri(float cx, float cy, float deg) {
+        path.reset();
+        path.moveTo(0, -6); path.lineTo(6, 4); path.lineTo(-6, 4); path.close();
+        c.save(); c.translate(cx, cy); c.rotate(deg);
+        c.drawPath(path, fill);
+        c.restore();
     }
 }
