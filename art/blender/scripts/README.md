@@ -155,17 +155,26 @@ blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/previ
 - 바닥은 방 바깥 테두리(벽 바깥 면)까지만 깝니다. 뒤쪽 벽 오른쪽 끝처럼 잘린 단면은 어둡게 칠합니다.
 - `preview_room.py`는 방 그림에 실제 스프라이트를 세우고 앱처럼 깊이 그림으로 화소마다 가린 그림, 노멀맵, 깊이(노랑 가까움 → 파랑 멂), 깊이에서 되살린 높이(회색 = 바닥)를 2×2로 붙입니다. 가림 규칙: 캐릭터는 발 위치에 선 세로 판(`d = F·f − cos40°·h`), 높이 3cm 아래 화소(바닥)는 가리지 않고, 그 밖은 방 화소가 2cm 넘게 가까우면 가림.
 
-## 스프라이트 (`build_sprites.py`, `preview_sprites.py`)
+## 스프라이트 (`build_characters.py`, `build_sprites.py`, `preview_sprites.py`)
 
 ```
+py tools/fetch_mpfb.py                                                           # MPFB2 + MakeHuman 기본 에셋 (한 번만, 저장소 밖)
+$env:BLENDER_USER_RESOURCES = "C:/github/UOS_assets/mpfb/blender_user"           # PowerShell (fetch_mpfb.py 가 알려 주는 폴더)
+blender -b -P art/blender/scripts/build_characters.py                            # → art/blender/characters.blend (리깅 캐릭터 2명)
 blender -b --factory-startup -P art/blender/scripts/build_sprites.py            # → art/render/spr_player.png, spr_guard.png + _n, art/map/lens.csv
 blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/preview/sprites.jpg art/preview/sprites_turnaround.jpg
 ```
 
+- **리깅 캐릭터 (이슈 #40, 12/05)**: `build_characters.py`가 MPFB2(MakeHuman 블렌더 확장)로 사람 몸 + 기본 리그(뼈 163개) + 옷·머리카락·신발을 짓고, 후드·배낭·정모·벨트·손전등은 직접 지어 뼈에 붙입니다. MPFB2는 애드온이라 `--factory-startup` 없이, 따로 둔 블렌더 사용자 폴더(`BLENDER_USER_RESOURCES`)에서 돕니다 (사용자의 원래 블렌더 설정은 그대로).
+  - 옷은 MakeHuman 옷 한 벌(윗옷+바지가 메시 하나)을 허리 높이로 재질을 둘로 나눠 시안 색으로 칠합니다. 원래 무늬(로고, 청바지 색)는 버리고 노멀맵(주름)만 씁니다.
+  - `build_sprites.py`는 `characters.blend`가 있으면 그것을 읽어 뼈 방향을 프레임마다 정하고 렌더합니다 (`pose_rigged`: 예전 각도표와 같은 걸음, 오른손 손가락을 굽혀 손전등을 쥠, 손전등은 손 자리에 앞을 보고 살짝 아래로). 예전 직접 지은 모델은 `--simple`.
+  - MakeHuman 쉼 자세(A 자세)는 다리가 벌어져 있고 신발이 길어, 그대로면 카메라 B에서 발이 칸 아래로 나갑니다. 다리를 모으고(`LEG_IN`), 발 뼈를 짧게(`FOOT_SCALE`), 몸을 3cm 뒤로(`FOOT_BACK`, 기준점이 발바닥 가운데), 옆 걸음 앞발은 조금만 내밉니다. 몸 여백 최소 2px, 칸 가장자리 알파 0.
+  - 키는 `RIG_SCALE`로 예전 시트와 같게 (도둑 127px, 경비원 132px).
+
 - 모델 기준은 턴어라운드 시안 `docs/reference/characters/thief_turnaround.jpg`, `guard_turnaround.jpg`입니다 (꼭 살릴 특징은 `docs/reference/README.md`의 "캐릭터 턴어라운드" 절).
   - 도둑: 약 7등신, 흑갈색 단발, 남색 후드(모자 내림), 검은 작은 배낭, 검은 바지·운동화(회색 밑창), 오른손 작은 손전등.
   - 경비원: 다부진 체격, 회색 반팔 제복(견장·가슴 주머니·이름표), 짙은 회색 바지, 납작한 정모, 검은 벨트·주머니·무전기, 오른손 큰 손전등. 머리·손이 조금 큼.
-- 실제 사람 치수(m, 표 `DIMS`)로 도형을 조립하고 root 배율(`SCALE`)로 키를 맞춥니다 (카메라 B에서 도둑 127px, 경비원 132px. 발바닥 가운데에서 머리 끝까지). 관절은 엉덩이·무릎·발목, 어깨·팔꿈치이고, 손전등은 손 관절이 팔 각도를 되돌려 늘 앞쪽 살짝 아래를 향합니다.
+- (예전 모델, `--simple`) 실제 사람 치수(m, 표 `DIMS`)로 도형을 조립하고 root 배율(`SCALE`)로 키를 맞춥니다 (카메라 B에서 도둑 127px, 경비원 132px. 발바닥 가운데에서 머리 끝까지). 관절은 엉덩이·무릎·발목, 어깨·팔꿈치이고, 손전등은 손 관절이 팔 각도를 되돌려 늘 앞쪽 살짝 아래를 향합니다.
 - 방향마다 돌려 방과 같은 카메라 B(정사영, `rotation_euler (40°, 0, 20°)`, 1m = 95px)로 192×192 칸을 렌더합니다 (시트 960×768). 기준점(발바닥 가운데)은 칸 안 (96, 172). 행은 게임 좌표 방향(0 아래 = 월드 −Y, 1 왼쪽, 2 오른쪽, 3 위)이라 화면에서는 비스듬히 보입니다. 빛도 카메라와 같이 20° 돌려 두었습니다.
 - 같은 렌더의 Normal 패스로 `spr_*_n.png`(카메라 공간, 시트와 같은 알파)를 만듭니다.
 - 서 있기 프레임마다 손전등 렌즈 원판 가운데가 찍히는 칸 픽셀을 `art/map/lens.csv`(`sprite,facing,x,y`)에 씁니다 (contract §3.3).

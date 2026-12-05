@@ -1,9 +1,9 @@
 sprite,facing,x,y
-player,0,67,131
-player,1,72,90
-player,2,120,135
-player,3,125,94
-guard,0,61,130
-guard,1,75,87
-guard,2,117,141
-guard,3,131,98
+player,0,61,129
+player,1,73,85
+player,2,119,139
+player,3,131,94
+guard,0,57,134
+guard,1,71,85
+guard,2,121,145
+guard,3,135,95

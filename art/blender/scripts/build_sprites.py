@@ -5,6 +5,8 @@
         → art/map/lens.csv  (서 있기 프레임에서 손전등 렌즈가 찍히는 칸 픽셀, 두 스프라이트 × 방향 4개)
         → art/blender/sprites.blend  (장면 spr_player, spr_guard. 참고용)
 
+- 모델: art/blender/characters.blend(build_characters.py, MakeHuman 리깅 캐릭터, 이슈 #40)가 있으면 그것을 포즈해 렌더하고,
+  없거나 --simple 이면 아래의 직접 지은 모델을 씁니다.
 - 칸: 열 0 서 있기, 1~4 걷기 / 행 0 아래(월드 −Y), 1 왼쪽(−X), 2 오른쪽(+X), 3 위(+Y). 게임 좌표 기준 방향이라
   카메라 B 가 20° 돌아가 있어 화면에서는 비스듬히 보입니다 (contract §3.3).
 - 기준점: 발바닥 가운데가 칸 안 (96, 172). 카메라는 방 그림과 같은 카메라 B (정사영, rotation_euler (40°, 0, 20°),
@@ -30,7 +32,7 @@ import bmesh
 import bpy
 import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Euler, Vector
+from mathutils import Euler, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render  # noqa: E402
@@ -359,6 +361,137 @@ def pose(c, frame, side_view):
     c["lamp"].rotation_euler = (math.radians(-(sh_r + hold_el) + LAMP_TILT), 0, 0)   # 앞으로, 살짝 아래로
 
 
+# ---------------------------------------------------------------- 리깅된 캐릭터 (이슈 #40, build_characters.py)
+
+CHAR_BLEND = os.path.join(REPO, "art", "blender", "characters.blend")
+RIGGED = [True]
+VL = [None]             # 지금 렌더하는 장면의 뷰 레이어 (장면마다 따로: 다른 장면 것을 갱신하면 포즈가 안 만들어짐)
+RIG_SCALE = {"player": 1.321, "guard": 1.136}     # 리깅 모델 → 스프라이트 (예전 시트와 비슷한 키: 도둑 약 127px, 경비원 약 132px)
+LEG_IN = -0.035         # 다리 방향 벡터 x (음수 = 안으로 모음). MakeHuman 쉼 자세(A 자세)는 벌어져 있어, 발을 붙여야
+                        # 카메라 B 에서 +X 쪽 발과 신발 앞코가 칸 아래(기준점 아래 19px)로 나가지 않음
+FOOT_SCALE = 0.72       # 발(신발) 길이 줄임: 같은 이유
+FOOT_BACK = 0.03        # 몸을 뒤로 (m, 모델 치수): 기준점이 발목이 아니라 발바닥 가운데에 오게
+ARM_OUT = {"player": 0.16, "guard": 0.22}      # 팔이 몸통에서 떨어진 정도 (방향 벡터 x): 엉덩이·배와 겹치지 않게
+RIG_SWING, RIG_KNEE_BACK = 12.0, 24.0   # 옆 걸음: 다리가 길어 예전 모델(SWING)보다 좁게
+FINGER_CURL = {"r": (35.0, 70.0), "l": (10.0, 22.0)}   # 손가락 굽힘 (엄지, 나머지): 오른손은 손전등을 쥠
+
+
+def load_rigged(kind):
+    """characters.blend 의 모음(player/guard)을 붙여 넣고, pose_rigged 가 쓰는 dict 를 돌려줍니다."""
+    with bpy.data.libraries.load(CHAR_BLEND, link=False) as (src, dst):
+        dst.collections = [kind]
+    coll = dst.collections[0]
+    COLL[0].children.link(coll)
+    rig = next(o for o in coll.all_objects if o.type == "ARMATURE")
+    lamp = next(o for o in coll.all_objects if o.name.startswith(kind + "_lamp") and o.type == "EMPTY")
+    lens = next(o for o in coll.all_objects if o.name.startswith(kind + "_lens"))
+    for pb in rig.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    c = dict(rig=rig, root=rig, lamp=lamp, lens=lens, guard=kind == "guard", kind=kind, rigged=True)
+    reset_pose(c)
+    c["rest_floor"] = foot_floor(c)
+    return c
+
+
+def reset_pose(c):
+    for pb in c["rig"].pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+        pb.scale = (1, 1, 1)
+    VL[0].update()
+
+
+def aim(rig, name, d):
+    """뼈가 아마추어 공간 방향 d 를 가리키게 (지금 방향에서 가장 짧게 돌림)."""
+    VL[0].update()
+    pb = rig.pose.bones[name]
+    m = pb.matrix.copy()
+    y = Vector(m.col[1][:3]).normalized()
+    rot = y.rotation_difference(d.normalized()).to_matrix() @ m.to_3x3()
+    new = rot.to_4x4()
+    new.translation = m.translation
+    pb.matrix = new
+
+
+def sag(x, deg):
+    """시상면(앞뒤) 각도 deg 의 아래쪽 방향. 음수 = 앞(-y)."""
+    a = math.radians(deg)
+    return Vector((x, math.sin(a), -math.cos(a)))
+
+
+def foot_floor(c):
+    """두 발 뼈(발목·발끝) 가운데 가장 낮은 점의 아마추어 공간 z (디딘 발)."""
+    VL[0].update()
+    rig = c["rig"]
+    zs = []
+    for side in ("L", "R"):
+        pb = rig.pose.bones["foot." + side]
+        zs += [pb.head.z, pb.tail.z]
+    return min(zs)
+
+
+def pose_rigged(c, frame, side_view):
+    """pose() 와 같은 각도표로 MakeHuman 리그를 움직입니다. 왼쪽 = .L = +x (모델은 -y 를 봄)."""
+    reset_pose(c)
+    rig = c["rig"]
+    a = {0: 0.0, 1: 1.0, 2: 0.0, 3: -1.0, 4: 0.0}[frame]
+    walk = frame != 0
+    legs = {"r": (0.0, 0.0), "l": (0.0, 0.0)}
+    if side_view and walk:
+        if a:
+            fwd, back = ("r", "l") if a > 0 else ("l", "r")
+            legs[fwd] = (-RIG_SWING * 0.6, 4.0)        # 앞발은 조금만: 카메라 B 에서 칸 아래로 나가지 않게
+            legs[back] = (RIG_SWING, RIG_KNEE_BACK)
+        else:
+            legs["l" if frame == 2 else "r"] = (-8.0, 30.0)
+    elif walk and a:
+        legs["r" if a > 0 else "l"] = (-LIFT_HIP, LIFT_KNEE)
+    for side, (h, k) in legs.items():
+        S = side.upper()
+        sx = 1.0 if side == "l" else -1.0
+        aim(rig, "upperleg02." + S, sag(sx * LEG_IN, h))
+        for b in ("lowerleg01.", "lowerleg02."):
+            aim(rig, b + S, sag(sx * LEG_IN * 0.5, h + k))
+        aim(rig, "foot." + S, Vector((0.0, -0.91, -0.41)))
+        rig.pose.bones["foot." + S].scale = (1.0, FOOT_SCALE, 1.0)
+    # 팔: 왼팔은 다리와 반대로 흔들고, 오른팔은 손전등을 앞으로 들고 걸음에 맞춰 조금만 흔듦
+    out = ARM_OUT[c["kind"]]
+    arm = ARM_SWING if side_view else ARM_SWING * 0.45
+    sl = -arm * a
+    el = -12.0 - (14.0 if sl < 0 else 0.0)
+    hold_sh, hold_el = LAMP_HOLD[c["guard"]]
+    sr = hold_sh + (4.0 * a if side_view else 0.0)
+    for S, sx, sh_, el_ in (("L", 1.0, sl, el), ("R", -1.0, sr, hold_el)):
+        for b in ("upperarm01.", "upperarm02."):
+            aim(rig, b + S, sag(sx * out, sh_))
+        fore = sag(sx * out * 0.35, sh_ + el_)
+        for b in ("lowerarm01.", "lowerarm02.", "wrist."):
+            aim(rig, b + S, fore)
+    VL[0].update()
+    for side, (thumb, rest) in FINGER_CURL.items():
+        S = side.upper()
+        for f in range(1, 6):
+            ang = thumb if f == 1 else rest
+            for k in (1, 2, 3):
+                pb = rig.pose.bones.get("finger%d-%d.%s" % (f, k, S))
+                if pb is not None:
+                    pb.rotation_quaternion = Quaternion((1, 0, 0), math.radians(ang))
+    # 디딘 발이 바닥에 닿게 몸을 내림 (아마추어 공간 → 월드는 배율만)
+    drop = foot_floor(c) - c["rest_floor"]
+    k = rig.scale.z
+    rig.location = Euler((0, 0, rig.rotation_euler.z)).to_matrix() @ Vector((0, FOOT_BACK * k, -drop * k))
+    VL[0].update()
+    # 손전등: 오른손 쥔 자리 (손목 끝과 가운뎃손가락 뿌리 사이), 몸 앞을 보고 살짝 아래로
+    mw = rig.matrix_world
+    w = rig.pose.bones["wrist.R"]
+    f3 = rig.pose.bones["finger3-1.R"]
+    grip = mw @ ((w.tail + f3.head) / 2)
+    lamp = c["lamp"]
+    lamp.location = grip
+    lamp.rotation_euler = (math.radians(LAMP_TILT), 0, rig.rotation_euler.z)
+    lamp.scale = rig.scale
+
+
 # ---------------------------------------------------------------- 장면·카메라·빛
 
 def setup_scene(scene):
@@ -427,8 +560,13 @@ def render_sheet(scene, kind, out_dir, samples):
     scene.name = "spr_" + kind
     COLL[0] = bpy.data.collections.new(kind)
     scene.collection.children.link(COLL[0])
-    c = build_character(kind)
-    c["root"].scale = (SCALE[kind],) * 3
+    VL[0] = scene.view_layers[0]
+    if RIGGED[0]:
+        c = load_rigged(kind)
+        c["root"].scale = (RIG_SCALE[kind],) * 3
+    else:
+        c = build_character(kind)
+        c["root"].scale = (SCALE[kind],) * 3
     setup_scene(scene)
     render.setup_gpu(scene)
     render.apply_common(scene, CELL, CELL, alpha=True, samples=samples)
@@ -440,7 +578,7 @@ def render_sheet(scene, kind, out_dir, samples):
     for row, (name, rz) in enumerate(DIRECTIONS):
         c["root"].rotation_euler = (0, 0, math.radians(rz))
         for col in range(COLS):
-            pose(c, col, name in ("left", "right"))
+            (pose_rigged if RIGGED[0] else pose)(c, col, name in ("left", "right"))
             path = os.path.join(tmp, "%s_%d.png" % (name, col))
             scene.render.filepath = path
             render.normal_output(scene, tmp, "n_%s_%d" % (name, col))
@@ -511,7 +649,10 @@ def main():
     ap.add_argument("--out", default=os.path.join(REPO, "art", "render"))
     ap.add_argument("--lens-csv", default=os.path.join(REPO, "art", "map", "lens.csv"))
     ap.add_argument("--no-save", action="store_true")
+    ap.add_argument("--simple", action="store_true", help="예전 직접 지은 모델 (characters.blend 없이)")
     a = ap.parse_args(argv)
+    RIGGED[0] = not a.simple and os.path.isfile(CHAR_BLEND)
+    print("[sprites] 모델: %s" % ("리깅 (characters.blend)" if RIGGED[0] else "직접 지은 모델"))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     lens = []
     for i, kind in enumerate(a.kinds):
