@@ -34,6 +34,7 @@ src/uos/silentdial/
     GameEngine           규칙 전부 (금고만·맵). 입력 GameEvent, 출력 OutputCmd + RenderSnapshot
     CycleGuard           금고만 버전 경비원 (28.4초 주기)
     MapData              맵 좌표표 (rooms/objects/inspect.csv) 읽기, 문 경로(BFS), 방 거리
+    MapCamera            맵 카메라 (게임 좌표 ↔ 월드 m ↔ 방 그림 픽셀, camera.csv, 따라가는 화면)
     NavGrid              방 하나의 발 상자 충돌, 20px 격자 A* 길찾기 (경비원)
     MapGuard             맵 경비원: 순찰·소리 조사·둘러보기·복귀·추격, 시야 원뿔
     MapHints             판마다 힌트 만들기 (RANGE·DIGIT·RELATION·EXCLUDE·ORDER·SMUDGE·DECOY)
@@ -44,7 +45,7 @@ src/uos/silentdial/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
     Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
   gfx/
-    SceneRenderer        GLES 2.0 (흑백·어둡게, 문틈 빛줄기, 붉은 비네트, 맵은 FBO + 손전등 셰이더(빛줄기, 렌즈 반짝임, 사람 그림자), `_n` 노멀맵이 있으면 노멀 버퍼)
+    SceneRenderer        GLES 2.0 (흑백·어둡게, 문틈 빛줄기, 붉은 비네트, 맵은 색·노멀·깊이 FBO + 손전등 셰이더(월드 위치로 빛 계산, 빛줄기, 렌즈 반짝임, 사람 그림자), 카메라 B 방은 따라가는 화면과 깊이 그림 가림)
     CanvasView           GLES 2.0이 없을 때 같은 화면을 Canvas로 (손전등은 saveLayer로 근사)
     MapScene, Painter    맵·조사·키패드·무전기 화면. GL과 Canvas가 Painter로 같은 순서를 그림
     Overlay              영어 글자 층 (그림에 글자를 굽지 않음)

@@ -519,4 +519,40 @@ final class MapTest {
         for (int i = 0; i < 200; i++) { a.tick(); b.tick(); }
         check(a.eng.mapGuardForTest().x == b.eng.mapGuardForTest().x && a.eng.mapGuardForTest().y == b.eng.mapGuardForTest().y, "guard same path");
     }
+
+    /** 카메라 (contract §3.2·§3.7·§3.8·§4.4): 예전 카메라는 게임 좌표 그대로, 카메라 B는 확인값대로, 깊이로 위치를 되살릴 수 있음. */
+    static void mapCamera() {
+        float[] o = new float[2];
+        MapCamera old = MapCamera.legacy();
+        old.imageOf(123, 456, 0, o);
+        check(Math.abs(o[0] - 123) < 0.01f && Math.abs(o[1] - 456) < 0.01f, "예전 카메라 바닥 = 게임 좌표 " + o[0] + "," + o[1]);
+        old.imageOf(123, 456, 1, o);
+        check(Math.abs(o[1] - (456 - 90 * Math.sin(Math.toRadians(35)))) < 0.01f, "예전 카메라 높이 1m = 위로 51.6px");
+        eq(0x80c9e8, old.floorNormalRgb(), "예전 바닥 노멀 (128,201,232)");
+        MapCamera b = MapCamera.cameraB(1300, 1420, 100, 1500, -12, 14);
+        eq(0x80d1e1, b.floorNormalRgb(), "카메라 B 바닥 노멀 (128,209,225)");
+        check(Math.abs(b.depth(2, 3, 0) - (-0.2198f * 2 + 0.6040f * 3)) < 0.001f, "바닥 깊이 = -0.220X + 0.604Y");
+        check(Math.abs(b.depthPerPxUp() - 0.766f / (95 * 0.6428f)) < 0.0002f, "세로 판 깊이/px");
+        // 셰이더처럼 되살리기: a = (u-u0)/ppm, b = (v0-v)/ppm, d → P = a·r + b·u + d·f
+        float X = 4.2f, Y = 7.5f, Z = 1.3f;
+        b.image(X, Y, Z, o);
+        float a = (o[0] - b.u0) / b.ppm, bb = (b.v0 - o[1]) / b.ppm, d = b.depth(X, Y, Z);
+        float[] P = new float[3];
+        for (int k = 0; k < 3; k++) P[k] = a * b.r[k] + bb * b.u[k] + d * b.f[k];
+        check(Math.abs(P[0] - X) < 0.001f && Math.abs(P[1] - Y) < 0.001f && Math.abs(P[2] - Z) < 0.001f, "깊이로 위치 되살리기");
+        // 깊이가 없을 때 바닥으로: d = -b·u.z/f.z 이면 Z = 0
+        b.image(X, Y, 0, o);
+        a = (o[0] - b.u0) / b.ppm; bb = (b.v0 - o[1]) / b.ppm; d = -bb * b.u[2] / b.f[2];
+        check(Math.abs(a * b.r[2] + bb * b.u[2] + d * b.f[2]) < 0.001f && Math.abs(a * b.r[1] + bb * b.u[1] + d * b.f[1] - Y) < 0.001f, "바닥으로 되살리기");
+        // 따라가는 화면은 방 끝에서 멈춤
+        float[] sc = new float[2];
+        for (float gx = 0; gx <= 800; gx += 100) for (float gy = 0; gy <= 1280; gy += 160) {
+            b.scroll(gx, gy, sc);
+            check(sc[0] >= 0 && sc[0] <= 500 && sc[1] >= 0 && sc[1] <= 140, "화면이 방 그림 안 " + sc[0] + "," + sc[1]);
+        }
+        old.scroll(400, 600, sc);
+        check(sc[0] == 0 && sc[1] == 0, "예전 카메라는 안 밀림");
+        java.util.Map<String, MapCamera> m = MapCamera.parse("room,width,height,u0,v0,zmin,zmax\ncorridor,1300,1420,512.5,1388,-3,21\nbad,x,1,2,3,4,5\n");
+        check(m.size() == 1 && m.get("corridor").width == 1300 && m.get("corridor").u0 == 512.5f && m.get("corridor").camB, "camera.csv 읽기");
+    }
 }

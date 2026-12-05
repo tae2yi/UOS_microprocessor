@@ -65,6 +65,32 @@ public final class MapData {
     public final List<Obj> objects = new ArrayList<Obj>();
     public final Map<String, Obj> byId = new LinkedHashMap<String, Obj>();
     public final Map<String, Spot> spots = new HashMap<String, Spot>();
+    /** 방 id → 카메라 B (art/map/camera.csv, contract §4.4). 없는 방은 예전 55° 카메라. */
+    public final Map<String, MapCamera> cameras = new HashMap<String, MapCamera>();
+    /** 스프라이트 이름 → 방향(0~3) → 렌즈 자리 칸 픽셀 [x, y] (art/map/lens.csv, contract §3.3). */
+    public final Map<String, float[][]> lens = new HashMap<String, float[][]>();
+    private final MapCamera legacyCamera = MapCamera.legacy();
+
+    public MapCamera camera(String room) {
+        MapCamera c = room == null ? null : cameras.get(room);
+        return c != null ? c : legacyCamera;
+    }
+
+    /** 그리기용 표 (없으면 null): 카메라 B와 렌즈 자리. 규칙은 이 표를 쓰지 않는다. */
+    public void loadView(String cameraCsv, String lensCsv) {
+        if (cameraCsv != null) cameras.putAll(MapCamera.parse(cameraCsv));
+        for (Map<String, String> r : csv(lensCsv)) {
+            try {
+                String sp = r.get("sprite").trim();
+                int fc = Integer.parseInt(r.get("facing").trim());
+                float[][] t = lens.get(sp);
+                if (t == null) { t = new float[4][]; lens.put(sp, t); }
+                if (fc >= 0 && fc < 4) t[fc] = new float[] { Float.parseFloat(r.get("x").trim()), Float.parseFloat(r.get("y").trim()) };
+            } catch (RuntimeException ignored) {
+                // 잘못된 줄은 건너뜀
+            }
+        }
+    }
 
     public static MapData parse(String roomsCsv, String objectsCsv, String inspectCsv) {
         MapData m = new MapData();
