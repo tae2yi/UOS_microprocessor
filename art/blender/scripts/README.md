@@ -52,3 +52,20 @@ python3 tools/render.py selftest             # 카메라·fg 자르기 자체 �
 | 기둥 발자국 x, y, w, h | 180, 940.9, 54, 44.2 | 180, 941, 54, 44 |
 | fg 그림 위치·크기 | 180, 817.0, 54×168.1 | 179, 816, 56×170 (안티에일리어싱 1px) |
 | fg 픽셀과 배경 픽셀 차이 | — | 불투명 부분 평균 0.0006, 최대 0.02 (8bit 5단계, 노이즈 제거 차이) |
+
+## 금고 화면 (`build_safe.py`, `preview_safe.py`)
+
+금고 화면은 모델링부터 스크립트로 만듭니다. 고칠 때는 `build_safe.py`를 고치고 다시 만듭니다 (`.blend`를 손으로 고치면 다음에 다시 만들 때 사라짐).
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_safe.py -- small      # → art/blender/safe_small.blend
+py tools/render.py still art/blender/safe_small.blend safe_small_bg            # 장면 이름 = 그림 이름
+py tools/render.py still art/blender/safe_small.blend safe_dial_knob
+blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
+    art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
+```
+
+- 배경 장면은 1px = 1mm, 다이얼 중심이 월드 원점이고 화면 픽셀 (400, 620)입니다.
+- **손잡이 그림의 약속:** 512×512 캔버스를 손잡이 원이 꽉 채우고(지름 504px, 가장자리 4px 여유), 앱은 이 캔버스 전체를 지름 400px로 줄여 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
+- 손잡이는 정면에서 고르게 비춰서 돌려도 빛 방향이 어색하지 않습니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다 (둥글어서 돌려도 그림자가 같음).
+- 링 안쪽 반지름은 207px라 손잡이(200px)와 링 사이에 7px 어두운 홈이 보입니다.

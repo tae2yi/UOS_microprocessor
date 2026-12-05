@@ -252,7 +252,9 @@ class CheckAssetsTest(unittest.TestCase):
         write_example(self.art)
         os.makedirs(os.path.join(self.art, "blender"))
         open(os.path.join(self.art, "blender", "safe.blend1"), "wb").close()
-        self.assertFails("자동 백업")
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("자동 백업" in m for _, m in rep.warnings))
 
     def test_font_without_license(self):
         os.makedirs(os.path.join(self.art, "fonts"))
