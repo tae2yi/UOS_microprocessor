@@ -1,0 +1,9 @@
+# 블렌더 자동 백업·임시 저장 (work-split §6.2)
+*.blend[0-9]
+*.blend[0-9][0-9]
+*.blend@
+quit.blend
+
+# 파이썬
+__pycache__/
+*.pyc
