@@ -240,6 +240,23 @@ class CheckAssetsTest(unittest.TestCase):
         write_png(os.path.join(self.art, "render", "safe_small_bg.png"), 801, 1280, False)
         self.assertFails("크기 801×1280 (기대 800×1280)")
 
+    def test_intro_shots_pass(self):
+        write_example(self.art)
+        for n in ["ui_intro_%d.png" % i for i in range(1, 7)] + ["ui_title_bg.png"]:
+            write_png(os.path.join(self.art, "render", n), 1080, 1728, False)
+        rep = self.run_check(True)
+        self.assertEqual(rep.errors, [])
+
+    def test_intro_wrong_size(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "ui_intro_3.png"), 800, 1280, False)
+        self.assertFails("크기 800×1280 (기대 1080×1728)")
+
+    def test_title_bg_is_intro_size(self):
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "ui_title_bg.png"), 800, 1280, False)
+        self.assertFails("크기 800×1280 (기대 1080×1728)")
+
     def test_rgba_where_rgb_expected(self):
         write_example(self.art)
         write_png(os.path.join(self.art, "render", "bg_room_vault.png"), ROOM_B[0], ROOM_B[1], True)

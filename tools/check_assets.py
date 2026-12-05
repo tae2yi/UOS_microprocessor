@@ -61,6 +61,7 @@ NORMAL_LEN_TOL = 0.1                    # §6 노멀맵: 디코드한 벡터 평
 CREDITS = "CREDITS.md"                  # §2 에셋 출처 (art/CREDITS.md)
 
 FULL = (SCREEN_W, SCREEN_H)
+INTRO = (1080, 1728)                    # 이슈 #62 인트로 컷·타이틀 배경 (자막 자리 y>1300)
 # (이름 정규식, 정확한 크기 또는 None, 최대 크기 또는 None, 투명 필요 여부)  — 위에서부터 처음 맞는 것
 IMAGE_RULES = [
     # §3.7 노멀맵·§3.8 깊이: 짝이 되는 그림과 같은 크기·같은 투명 (fg_ 규칙보다 먼저).
@@ -79,7 +80,9 @@ IMAGE_RULES = [
     (r"obj_(?P<obj>[a-z0-9_]+)", FULL, None, False),
     (r"fx_smudge", (128, 128), None, True),
     (r"fx_[a-z0-9_]+", None, (MAX_TEX, MAX_TEX), True),
-    (r"ui_(title_bg|letter_bg)", FULL, None, False),
+    (r"ui_intro_[1-6]", INTRO, None, False),
+    (r"ui_title_bg", INTRO, None, False),
+    (r"ui_letter_bg", FULL, None, False),
     (r"ui_logo", None, (640, MAX_TEX), True),
     (r"ui_icon_(?P<icon>[a-z0-9_]+)", (64, 64), None, True),
 ]
@@ -314,7 +317,7 @@ def check_render(art, rep, camera=None):
             continue
         images[name] = (w, h, color)
         mem += w * h * 4
-        if (w, h) == FULL and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이는 25장에 안 셈
+        if (w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이는 25장에 안 셈
             full_count += 1
         if depth != 8:
             rep.error("비트 깊이 %d (8bit 로 저장)" % depth, path)
@@ -327,7 +330,7 @@ def check_render(art, rep, camera=None):
                      for m in [rx.match(name)] if m), None)
         if rule is None:
             rep.warn("계약서 그림 목록(§3)에 없는 이름. 필요하면 맥 세션에 먼저 [질문]", path)
-            if (w, h) != FULL and (w > MAX_TEX or h > MAX_TEX):
+            if (w, h) not in (FULL, INTRO) and (w > MAX_TEX or h > MAX_TEX):
                 rep.error("%d×%d: 전체화면이 아닌 그림은 한 변 %d 이하" % (w, h, MAX_TEX), path)
             continue
         size, max_size, alpha, m = rule
