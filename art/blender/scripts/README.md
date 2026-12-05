@@ -92,6 +92,8 @@ blender -b --factory-startup -P art/blender/scripts/preview_inspect.py -- art/pr
 - `rotate_deg`는 **양수 = 화면에서 시계 방향** (Android `Canvas.rotate`와 같은 방향)이고, 사각형 가운데를 중심으로 돕니다.
 - 먼지 레이어(`obj_<id>_dust.png`)는 먼지 판만 보이게 하고 나머지는 holdout으로 뚫어 렌더합니다. 표면 전체는 알파 0.3~0.6이라 물건 모양이 비칩니다. 힌트 자리에는 가장자리가 부드러운 두꺼운 먼지가 한 겹 더 있어 **힌트 사각형 안 알파가 0.97 이상**입니다 (글씨가 비치지 않음). 앱은 깨끗한 그림 → 힌트 글씨 → 먼지 레이어 순서로 그립니다.
 - 먼지 없는 물건(`c_guard_desk`, `s_crate_note`)은 `_dust` 그림이 없습니다.
+- `c_guard_desk`는 경비원 책상의 휴대용 무전기입니다 (무전 도청). 표시창은 비워 두고, 표시창 사각형이 곧 힌트 자리이며 style은 `lcd`입니다 (앱이 7세그먼트 느낌 숫자로 그림). 무전기 위치·기울기는 `RADIO`, 표시창은 `RADIO_LCD` 상수이고 `HINTS` 값은 여기서 계산합니다. 맵의 복도 책상(`build_rooms.py`)에도 작은 무전기가 있습니다.
+- 물건 하나만 미리 보려면 `preview_inspect.py -- art/preview/guard_radio.jpg c_guard_desk`처럼 id를 붙입니다.
 - 미리보기는 물건마다 [먼지 얹은 모습 | 깨끗한 모습 + 힌트 자리 빨간 테두리]를 나란히 둡니다.
 
 ## 맵 블록아웃 (`build_map.py`)

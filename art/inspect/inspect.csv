@@ -5,5 +5,5 @@ c_clock,265,805,270,60,0,scratch
 w_toolchest,170,760,460,140,-2,chalk
 s_calendar,220,600,360,130,-3,pencil
 v_portrait,275,1045,250,50,0,scratch
-c_guard_desk,240,400,320,300,0,print
+c_guard_desk,303,478,224,96,-5,lcd
 s_crate_note,220,560,360,200,5,pencil
