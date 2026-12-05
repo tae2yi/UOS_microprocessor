@@ -57,24 +57,36 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
      * 노멀맵(contract §3.7)이 있으면 빛 세기에 rel을 곱한다: 픽셀을 바닥 위 점으로 보고, 발 위 0.65(약 1m) 높이의
      * 손전등에서 오는 빛을 카메라 공간으로 바꿔 N·L ÷ (평평한 바닥의 N·L). 평평한 바닥은 정확히 1이라 노멀맵이 없을 때와 같다.
      * 카메라 공간 L = (dx, -dy + cos55·h, cos55·dy/0.82 + sin55·h), d = 발 - 픽셀 (화면 아래가 +y).
+     * 사람 그림자: 다른 사람 손전등 빛만 빛 반대쪽 쐐기에서 85% 줄인다. 장면 FBO의 알파가 사람 표시(setPerson)라 사람 위에는 안 생긴다.
+     * 빛줄기(공기 중에 보이는 원뿔)와 렌즈 반짝임은 표면 색과 상관없이 더한다.
      */
     private static final String FS_LIGHT =
             "precision mediump float; varying vec2 vUV; uniform sampler2D uTex, uNrm;\n" +
-            "uniform vec2 uLens, uDir, uBody, uGLens, uGDir, uFoot, uGFoot; uniform float uOn, uGuard, uRed, uHasN;\n" +
+            "uniform vec2 uLens, uDir, uBody, uGLens, uGDir, uFoot, uGFoot; uniform float uOn, uGuard, uRed, uHasN, uPVis, uGVis;\n" +
             "float rel(vec3 N, vec2 p, vec2 f){ vec2 d=f-p; vec3 L=vec3(d.x,-d.y+0.373,0.7*d.y+0.532);\n" +
             " return clamp(dot(N,L)/max(dot(vec3(0.0,0.574,0.819),L),0.15),0.0,1.6); }\n" +
+            // 바닥 l에 선 빛이 f에 선 사람(반폭 r)에 가려 생기는 그림자. 바닥 좌표(세로 ÷0.82)에서 빛 반대쪽으로 벌어지는 쐐기
+            "float wedge(vec2 p, vec2 l, vec2 f, float r){ vec2 k=vec2(1.0,1.22); vec2 w=(f-l)*k; float wl=max(length(w),0.05); vec2 wn=w/wl;\n" +
+            " vec2 v=(p-l)*k; float al=dot(v,wn); float sd=abs(v.x*wn.y-v.y*wn.x); float hw=r*max(al,0.0)/wl;\n" +
+            " return (1.0-smoothstep(hw*0.55,hw*1.2+0.02,sd))*smoothstep(wl-0.05,wl+0.2,al)*(1.0-smoothstep(wl+1.5,wl+4.5,al))*smoothstep(0.25,0.6,wl); }\n" +
             "void main(){ vec2 uvf=vec2(vUV.x,1.0-vUV.y); vec4 c=texture2D(uTex,uvf); vec2 p=vUV*vec2(8.0,12.8);\n" +
-            " vec3 N=normalize(texture2D(uNrm,uvf).rgb*2.0-1.0);\n" +
+            " vec3 N=normalize(texture2D(uNrm,uvf).rgb*2.0-1.0); float free=1.0-c.a;\n" +
             " float circle=1.0-smoothstep(1.1,2.6,length(p-uBody));\n" +
             " vec2 d=p-uLens; float dl=length(d); float ca=dot(d/max(dl,0.001),uDir);\n" +
             " float cone=smoothstep(0.80,0.93,ca)*(1.0-smoothstep(3.0,5.6,dl));\n" +
-            " float pl=uOn*max(circle,cone)*mix(1.0,rel(N,p,uFoot),uHasN);\n" +
+            " float pl=uOn*max(circle,cone)*mix(1.0,rel(N,p,uFoot),uHasN)*(1.0-0.85*uGuard*free*wedge(p,uFoot,uGFoot,0.24));\n" +
             " vec2 g=p-uGLens; float dg=length(g); float cg=dot(g/max(dg,0.001),uGDir);\n" +
             " float gc=uGuard*smoothstep(0.80,0.86,cg)*(1.0-smoothstep(2.9,3.9,dg));\n" +
-            " float gcl=gc*mix(1.0,rel(N,p,uGFoot),uHasN);\n" +
+            " float gcl=gc*mix(1.0,rel(N,p,uGFoot),uHasN)*(1.0-0.85*free*wedge(p,uGFoot,uFoot,0.2));\n" +
             " float lum=dot(c.rgb,vec3(0.299,0.587,0.114));\n" +
             " vec3 base=mix(c.rgb,vec3(lum),(1.0-uOn)*(1.0-gc));\n" +
             " vec3 col=base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85;\n" +
+            // 공기 중 빛줄기와 렌즈 반짝임: 표면 색과 상관없이 더함
+            " float bp=uOn*smoothstep(0.86,0.97,ca)*(1.0-smoothstep(0.3,4.2,dl))*smoothstep(0.0,0.25,dl);\n" +
+            " float bg=uGuard*smoothstep(0.85,0.97,cg)*(1.0-smoothstep(0.3,3.6,dg))*smoothstep(0.0,0.25,dg);\n" +
+            " col+=vec3(1.0,0.78,0.50)*bp*0.10+vec3(0.60,0.72,0.95)*bg*0.18;\n" +
+            " col+=vec3(1.0,0.86,0.62)*uOn*uPVis*(exp(-dl*dl*160.0)*0.9+exp(-dl*dl*14.0)*0.12);\n" +
+            " col+=vec3(0.82,0.90,1.0)*uGuard*uGVis*(exp(-dg*dg*160.0)*0.9+exp(-dg*dg*14.0)*0.12);\n" +
             " col=mix(col,col*vec3(1.15,0.45,0.40)+vec3(0.10,0.0,0.0),uRed*0.85);\n" +
             " gl_FragColor=vec4(min(col,vec3(1.0)),1.0); }\n";
 
@@ -85,7 +97,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final GLPainter painter = new GLPainter();
 
     private int texProg, fxProg, lightProg;
-    private int tKnob, tWhite, tRing, tOverlay, tFallbackBg, tFallbackOpen, tMenu;
+    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tMenu;
     private int fbo, fboTex, nfbo, nTex;
     private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
     private final Map<String, int[]> textures = new HashMap<String, int[]>();   // 이름 → {id, w, h}, id 0 = 없음
@@ -114,6 +126,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         tMenu = texture(Art.or(assets, "ui_title_bg", Art.menuBg()));
         tWhite = texture(Art.white());
         tRing = texture(Art.ring());
+        tBlob = texture(Art.blob());
         overlay.setLogo(Art.load(assets, "ui_logo"));
         tOverlay = texture(overlay.bitmap);
         overlay.update(source.snapshot());
@@ -332,6 +345,18 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             drawRect(texProg, cx - rad, cy - rad, rad * 2, rad * 2);
         }
 
+        public void blob(float cx, float cy, float rx, float ry, int argb) {
+            useTex(tBlob, alpha(argb), 0, 0, r(argb), gr(argb), b(argb));
+            drawRect(texProg, cx - rx, cy - ry, rx * 2, ry * 2);
+        }
+
+        /** 장면 FBO의 알파 = 사람 표시. 사람은 알파를 더하고, 그 밖의 그림은 덮은 만큼 지운다. */
+        public void setPerson(boolean on) {
+            if (!lit) return;
+            GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA,
+                    on ? GLES20.GL_ONE : GLES20.GL_ZERO, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        }
+
         public boolean wantsNormals() { return lit && nfbo != 0; }
 
         public void beginNormals() {
@@ -352,8 +377,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             normalsDrawn = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
             GLES20.glViewport(0, 0, 800, 1280);
-            GLES20.glClearColor(0, 0, 0, 1);
+            GLES20.glClearColor(0, 0, 0, 0);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            setPerson(false);
         }
 
         public void endLit(Light l) {
@@ -378,6 +404,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uFoot"), l.footX / 100f, l.footY / 100f);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uGFoot"), l.gFootX / 100f, l.gFootY / 100f);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uHasN"), normalsDrawn ? 1 : 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uPVis"), l.pLensVis);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uGVis"), l.gLensVis);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, normalsDrawn ? nTex : fboTex);
             GLES20.glUniform1i(GLES20.glGetUniformLocation(lightProg, "uNrm"), 1);
@@ -385,6 +413,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glDisable(GLES20.GL_BLEND);
             drawRect(lightProg, 0, 0, 800, 1280);
             GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         }
 
         public void setDim(float gray, float dark) { g = gray; d = dark; }

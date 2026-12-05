@@ -46,12 +46,19 @@ interface Painter {
     /** on이면 이후 그림은 색 대신 rgb 한 색으로, 알파만 그림에서 가져온다 (노멀맵이 없는 물체 = 바닥 노멀). */
     void setFlat(boolean on, int rgb);
 
+    /** 부드러운 타원 (발밑 그림자): 가운데가 argb, 가장자리로 갈수록 투명. */
+    void blob(float cx, float cy, float rx, float ry, int argb);
+
+    /** beginLit 이후: on이면 이후 그림을 사람으로 표시한다. 빛 합성에서 사람 그림자는 사람 위에 생기지 않는다. */
+    void setPerson(boolean on);
+
     /** 확대 화면(조사·키패드·무전기)용 단순 효과: 흑백 g, 어둡게 d (0..1). 다음 그리기부터 적용. */
     void setDim(float gray, float dark);
 
     final class Light {
         float px, py, pdx, pdy;      // 손전등 위치(렌즈)와 방향 (단위 벡터)
-        float footX, footY, gFootX, gFootY;   // 노멀맵 조명용: 빛이 선 바닥 위치 (발)
+        float footX, footY, gFootX, gFootY;   // 노멀맵 조명·사람 그림자용: 빛이 선 바닥 위치 (발)
+        float pLensVis, gLensVis;    // 렌즈 반짝임이 보이는지 (등을 보이면 몸에 가려 0)
         float bodyX, bodyY;          // 둘레 빛의 가운데 (몸)
         boolean on;                  // 플레이어 손전등 켜짐
         boolean guard;               // 경비원이 같은 방
