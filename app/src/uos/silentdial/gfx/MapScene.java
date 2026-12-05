@@ -204,8 +204,8 @@ final class MapScene {
     private static final int CAMERA_FACING_N = 0x8080ff;
 
     /**
-     * 스프라이트: 5열(서 있음 + 걷기 4) × 4줄(아래·왼쪽·오른쪽·위), 칸 = 너비/5, 기준점 = (칸/2, 칸×0.9375)
-     * (contract §3.3: 192칸 → (96,180), 예전 128칸 → (64,120)). 색 패스에서는 먼저 발밑 그림자(반폭 shadowRx)를 깐다.
+     * 스프라이트: 5열(서 있음 + 걷기 4) × 4줄(아래·왼쪽·오른쪽·위), 칸 = 너비/5, 기준점은 anchorY
+     * (contract §3.3: 192칸 → (96,172), 예전 128칸 → (64,120)). 색 패스에서는 먼저 발밑 그림자(반폭 shadowRx)를 깐다.
      */
     private static void sprite(Painter p, MapCamera cam, String name, float gx, float gy, int facing, boolean moving, long now,
             int fallback, int pass, float shadowRx, float sx, float sy) {
@@ -218,11 +218,14 @@ final class MapScene {
             return;
         }
         int cw = p.width(name) / 5, ch = p.height(name) / 4;
-        float ax = cw * 0.5f, ay = ch * 0.9375f;
+        float ax = cw * 0.5f, ay = anchorY(ch);
         int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
         String img = pass == 1 ? pick(p, name, cam, true) : name;
         p.person(img, col * cw, facing * ch, cw, ch, fx - ax, fy - ay, cw, ch, fx, fy, fd, WHITE);
     }
+
+    /** 기준점 y: 192칸 → 172 (옆으로 걸을 때 발이 아래로 14px 나옴), 예전 128칸 → 120. */
+    static float anchorY(int cell) { return cell >= 192 ? cell * 172f / 192f : cell * 0.9375f; }
 
     private static final float[] FOOT = new float[2];   // 렌더 스레드에서만
 
@@ -269,7 +272,7 @@ final class MapScene {
         if (t != null && t[facing] != null) {
             int cell = 192;   // contract §3.3
             pt[0] = FOOT[0] - cell * 0.5f + t[facing][0];
-            pt[1] = FOOT[1] - cell * 0.9375f + t[facing][1];
+            pt[1] = FOOT[1] - anchorY(cell) + t[facing][1];
         } else if (!cam.camB) {
             pt[0] = FOOT[0] + oldLens[facing][0];
             pt[1] = FOOT[1] + oldLens[facing][1];
