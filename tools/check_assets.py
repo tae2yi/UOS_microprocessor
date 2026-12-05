@@ -293,6 +293,7 @@ def check_render(art, rep, camera=None):
     if not os.path.isdir(render):
         return images
     full_count = 0
+    intro_count = 0
     mem = 0
     for name in sorted(os.listdir(render)):
         path = os.path.join(render, name)
@@ -317,7 +318,9 @@ def check_render(art, rep, camera=None):
             continue
         images[name] = (w, h, color)
         mem += w * h * 4
-        if (w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이는 25장에 안 셈
+        if name.startswith("ui_intro_"):
+            intro_count += 1                     # §5 인트로 샷은 25장에 안 셈 (인트로가 끝나면 앱이 내림)
+        elif (w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이도 안 셈
             full_count += 1
         if depth != 8:
             rep.error("비트 깊이 %d (8bit 로 저장)" % depth, path)
@@ -353,7 +356,7 @@ def check_render(art, rep, camera=None):
             rep.warn("아이콘 이름 '%s' 은 계약 목록(%s)에 없음" % (gd["icon"], ", ".join(sorted(ICONS))), path)
 
     if images:
-        rep.info("render PNG %d개 (전체화면 %d장, 텍스처 메모리 약 %.1fMB)" % (len(images), full_count, mem / 1048576.0))
+        rep.info("render PNG %d개 (전체화면 %d장, 인트로 샷 %d장 따로, 텍스처 메모리 약 %.1fMB)" % (len(images), full_count, intro_count, mem / 1048576.0))
     if full_count > FULLSCREEN_TARGET:
         rep.warn("전체화면 그림이 %d장. 계약 상한 %d장을 넘으면 맥과 먼저 상의 (§5)" % (full_count, FULLSCREEN_TARGET))
     return images

@@ -12,6 +12,7 @@ legacy=True 는 예전(55° 카메라, 800×1280 방 그림 + 잘라 낸 fg) 상
 
 import copy
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -246,6 +247,16 @@ class CheckAssetsTest(unittest.TestCase):
             write_png(os.path.join(self.art, "render", n), 1080, 1728, False)
         rep = self.run_check(True)
         self.assertEqual(rep.errors, [])
+
+    def test_intro_not_counted_in_fullscreen(self):
+        write_example(self.art)
+        before = " ".join(map(str, self.run_check().infos))
+        for i in range(1, 7):
+            write_png(os.path.join(self.art, "render", "ui_intro_%d.png" % i), 1080, 1728, False)
+        after = " ".join(map(str, self.run_check().infos))
+        full = lambda t: re.search(r"전체화면 (\d+)장", t).group(1)
+        self.assertEqual(full(before), full(after))
+        self.assertIn("인트로 샷 6장", after)
 
     def test_intro_wrong_size(self):
         write_example(self.art)
