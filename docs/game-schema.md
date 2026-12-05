@@ -215,6 +215,7 @@ class Stats {
 | `CLIMATE_SAMPLE` | ClimateThread | `rh`, `tempC` | 매 주기 (UI 디버그 표시용) |
 | `BUTTON` | ButtonThread | `id`(1..5), `pressed`, `tKernelUs` | 커널 드라이버 read (§7.2) |
 | `TICK` | GameEngine 자체 | `nowMs` | 50ms 마다 (큐 poll 타임아웃) |
+| `TOUCH` | UI 스레드 | `kind` (`TOUCH_PAUSE`, `TOUCH_PRESENTATION`) | 버튼 드라이버 수정 전 오른쪽 위 구석 터치 = 일시정지·재개 (§8.1), 타이틀 왼쪽 위 세 번 = 발표 모드 (§8.4) |
 | `NET_*` | NetThread (확장) | §8 참고 | 2인 대전 |
 
 - **터치 대체 입력**(발표 모드, §8.4)은 UI 스레드가 같은 이벤트(`LIGHT_COVERED`, `LIGHT_EXPOSED`, `BREATH_DETECTED`)를 보냅니다. GameEngine은 출처를 구분하지 않습니다.
@@ -537,6 +538,7 @@ struct vib_pattern {
 - 구현: hrtimer 콜백에서 GPB0[4] 를 duty 비율로 토글 (`gpio_set_value()`만 사용). duty 0/100이면 타이머 정지. 10kHz면 인터럽트 초당 2만 번, 코어 1개의 약 4~10% (진동 중에만).
 - **기존 드라이버의 `printk` 제거 필수**: 보드 드라이버는 write마다 `printk`를 해 시리얼 콘솔(115200bps) 때문에 write 1회가 2.6~4ms 걸림(실측). write는 `return length`, 길이 검사(`cbuf[8]` 오버플로) 추가. 패턴은 두 번째 hrtimer(또는 같은 타이머의 상태)로 on/off 구간 전환.
 - 기존 `write()` on/off 동작은 호환을 위해 유지합니다.
+- 구현됨 (12/05, `driver/perivib`): `SET_DUTY`·`STOP`·`write`는 진행 중인 패턴을 취소하고 바로 적용, 패턴이 끝나면 마지막 `SET_DUTY` 세기로 돌아감. 그래서 앱은 **세기를 먼저, 틱(패턴 1회)을 나중에** 보냅니다. `SET_FREQ`는 50~100000us. ioctl 인자는 모두 포인터.
 
 ### 7.2 버튼 `/dev/sm9s5422_interrupt` (수정)
 
@@ -551,6 +553,7 @@ struct btn_event {
 ```
 - `read()` 는 이벤트가 생길 때까지 블록, 한 번에 `struct btn_event` 1개 이상 반환 (커널 링버퍼 16개).
 - 디바운싱: 마지막 변화 후 `20ms`(잠정) 안의 같은 버튼 변화는 무시. 기존 드라이버로 측정한 채터링은 없었음(연타 최소 간격 81ms, 12/04).
+- 구현됨 (12/05, `driver/interrupt`): 양쪽 엣지, 시각은 `ktime_get()` = CLOCK_MONOTONIC (안드로이드 `SystemClock.uptimeMillis()`와 같은 시계), 큐가 차면 가장 오래된 것을 버림, 디바운싱 끝에 핀을 다시 읽어 짧은 탭의 뗌을 놓치지 않음, `poll` 지원.
 - 기존 드라이버는 FALLING 엣지만 받아 **뗌 이벤트가 없음** → 맵에서 누르고 있는 동안 걷기와 가운데 길게(일시정지)는 이 수정이 있어야 가능 (12/05, 맵 버전의 전제). 이벤트 큐도 없어 read 중이 아닐 때 누른 버튼은 사라짐(실측).
 
 ### 7.3 스텝모터 `/dev/sm9s5422_step` (여유 시)
@@ -567,17 +570,40 @@ struct step_move {
 금고 열림 = `+OPEN_STEPS` 후 1초 대기 후 `-OPEN_STEPS`. 실측: 1상 여자 **50스텝/바퀴(7.2°/스텝)**, 1-2상 여자(반 스텝)면 100반스텝/바퀴 → 다이얼 0~99칸과 1:1로 맞출 수 있음. `OPEN_STEPS` = 25(반 바퀴, 잠정).
 기존 드라이버 쓰기: `write(fd, {A,B,/A,/B}, 4)`, **0이 켜짐**(실습서 예제와 동일), write 0.05ms.
 
+- 구현됨 (12/05, `driver/step`): ioctl은 바로 반환, `interval_us` 5000~1000000, `steps` 0은 STOP과 같음, 마지막 스텝 뒤 코일을 모두 끔.
+
+### 7.3.1 FND `/dev/sm9s5422_segment` (수정)
+
+- `write()`: **6바이트 이진 코드 0..15** (ASCII 아님), 왼쪽 자리부터. 값만 바꾸고 바로 반환. 커널 hrtimer가 2ms마다 자리를 돌며 표시 (한 바퀴 12ms).
+- 앱은 열 때 한 번 써 보고 10ms 안에 돌아오면 수정 드라이버로 보고 계속 쓰는 스레드를 만들지 않습니다 (기존 드라이버는 write 1회 약 29ms).
+
+### 7.3.2 피에조 `/dev/sm9s5422_piezo` (수정)
+
+```c
+#define PIEZO_IOC_MAGIC 'p'
+struct piezo_tone {
+    __u32 note;   /* 0..23: 0 = C4 261.63Hz 부터 반음씩, 23 = B5 987.77Hz (평균율) */
+    __u32 ms;     /* 1..60000. 0 = 소리 없이 0 반환 (앱이 수정 드라이버인지 확인하는 용도) */
+};
+#define PIEZO_IOC_TONE _IOW(PIEZO_IOC_MAGIC, 1, struct piezo_tone)
+```
+- 하드웨어 PWM2(GPB2[2] = TOUT2), DTS `sm9s5422-piezo` 노드에 붙는 platform driver (GPL). ioctl은 바로 반환하고 hrtimer가 끝 시각에 끔. 새 소리는 진행 중인 소리를 바꿈.
+- 기존 `write(int note)`(500ms 블록)는 유지.
+
+드라이버 소스·빌드 기록·설치 스크립트는 `driver/` ([driver/notes/driver-formats.md](../driver/notes/driver-formats.md)). UTM에서 빌드, 보드 확인 항목은 PR에 정리.
+
 ### 7.4 JNI 함수 (`JNIDriver.c`)
 
 | Java native | 설명 |
 |---|---|
 | `int adcRead(int ch)` | sysfs `in_voltage<ch>_raw` 읽기 |
 | `int[] sht20Read()` | `{rh×10, temp×10}` |
-| `int buttonWait(int[] out)` | blocking, `out = {id, pressed, tSec, tUsec}` |
-| `void vibDuty(int duty)` / `vibPattern(on, off, rep, duty)` / `vibStop()` | §7.1 |
+| `int open(int vrCh, int cdsCh, boolean fndLoop)` / `void close()` | 장치를 열고 있는 것을 비트로 반환 (`Native.D_*`). 진동·FND·피에조는 수정 드라이버 여부를 여기서 판단 |
+| `int buttonWait(int[] out)` | blocking, `out = {id, pressed, tSec, tUsec, kernelDriver}`. 수정 드라이버가 한 번에 여러 개를 주면 다음 호출에 나눠 줌 |
+| `void vibDuty(int duty)` / `vibTick(ms, duty)` / `vibStop()` | §7.1. `vibTick` = 패턴 1회. 수정 드라이버가 없으면 사용자 공간 소프트 PWM |
 | `void ledSet(int mask)` / `fndShow(String)` / `lcdShow(String, String)` | |
-| `void piezoTone(int note, int ms)` | |
-| `void stepMove(int steps, int intervalUs)` | |
+| `int piezoKernel()` / `void piezoTone(int note, int ms)` | §7.3.2 |
+| `void stepMove(int steps, int intervalMs)` | 기존 드라이버 write 방식 (스텝마다 블록, StepWorker 스레드에서) |
 | `byte[] eepromRead(int addr, int len)` / `void eepromWrite(int addr, byte[])` | |
 
 ---
@@ -606,7 +632,7 @@ struct step_move {
 |---|---|---|
 | FND 6자리 | `[금고 1자리][숫자 순서 1자리][분 2자리][초 2자리]` | `210437` = 금고2·숫자1·4분37초. 기존 드라이버는 빈칸 코드가 없어(숫자 외 코드는 `8.`) 공백 없이 씀 |
 | Text LCD 1줄 | `SAFE n  ab-cd-ef` (입력 완료 숫자, 미입력 `--`) | `SAFE 2  37-__-__` |
-| Text LCD 2줄 | `SUS` + 의심도 막대 10칸 + 퍼센트 | `SUS ######   62%` |
+| Text LCD 2줄 | `SUS ` + 의심도 막대 8칸 + 퍼센트(4자) = 16자 | `SUS #####    62%` |
 | Text LCD 힌트 | 2줄을 3초간 `HINT: 3x` 로 교체 | `HINT: 3x` |
 | LED 8개 | 경비원 `ledLevel()` 단계당 2개씩 오른쪽(bit0)부터. 감시·발견 시 깜빡임, 탈출 중·CAUGHT 시 전체 점멸 | `00001111` = 2단계 |
 | FND (맵 버전) | `[연 잠금 수][0][분 2자리][초 2자리]`, 탈출 중 `[E][0][00][초 2자리]` | `100215`, `E00032` |

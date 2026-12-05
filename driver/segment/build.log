@@ -1,0 +1,20 @@
+# module: segment
+# date:   2026-12-05 04:52:55 +0000
+# cc:     arm-eabi-gcc (GCC) 4.6.x-google 20120106 (prerelease)
+# kernel: 3.10.9
+
+make: Entering directory '/home/utm/.cache/sm9s5422/build/silentdial/driver/segment'
+make -C "/home/utm/.cache/sm9s5422/linux" M="/home/utm/.cache/sm9s5422/build/silentdial/driver/segment" modules
+make[1]: Entering directory '/home/utm/.cache/sm9s5422/linux'
+
+  WARNING: Symbol version dump /home/utm/.cache/sm9s5422/linux/Module.symvers
+           is missing; modules will have no dependencies and modversions.
+
+  Building modules, stage 2.
+  MODPOST 1 modules
+make[1]: Leaving directory '/home/utm/.cache/sm9s5422/linux'
+make: Leaving directory '/home/utm/.cache/sm9s5422/build/silentdial/driver/segment'
+
+# result: ok
+# compiler warnings: 0
+# environment warnings (Module.symvers missing, modpost): 1

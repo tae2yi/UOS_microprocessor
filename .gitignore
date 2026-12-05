@@ -7,3 +7,15 @@ quit.blend
 # 파이썬
 __pycache__/
 *.pyc
+
+# 앱 빌드 결과 (app/build.sh)
+app/build/
+app/silentdial.apk
+app/silentdial.apk.idsig
+
+# 드라이버 시험 프로그램 실행 파일 (driver/scripts/build-tests-mac.sh). .ko는 UTM에서만 만들 수 있어 올림
+driver/*/test_perivib
+driver/*/test_interrupt
+driver/*/test_segment
+driver/*/test_piezo
+driver/*/test_step
