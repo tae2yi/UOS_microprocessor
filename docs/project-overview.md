@@ -175,7 +175,7 @@ ioctl 번호와 구조체는 [game-schema.md §7](game-schema.md#7-커널-인터
 | 10 | 일시정지 = **가운데 길게**, 재시작은 일시정지 메뉴 안 | 맵에서 네 방향 버튼이 모두 걷기 | [game-schema §8.1](game-schema.md#81-버튼) |
 | 11 | **버튼 드라이버 수정(뗌 이벤트)이 맵 버전의 전제** | 누르고 있는 동안 걷기, 길게 누르기 | §6 |
 | 12 | **발표 모드**(숨김): 보드 미러, 터치 대체 입력, 고정 시드 | 청중이 보드를 못 봄, 센서 말썽 대비, 리허설 재현 | [game-schema §8.4](game-schema.md#84-발표-모드-숨김) |
-| 13 | 화면 글자는 **한국어**, LCD·FND는 영문·숫자 | 발표 청중, LCD는 한글 불가 | [interface-contract §3.6](interface-contract.md#36-ui-우선순위-12) |
+| 13 | 화면 글자는 **영어** (12/05 변경, 처음엔 한국어), LCD·FND도 영문·숫자 | 한글 글꼴을 따로 넣지 않으려고. 기기 기본 글꼴(Roboto 등)로 충분 | [interface-contract §3.6](interface-contract.md#36-ui-우선순위-12) |
 | 14 | 탈출 시간이 0이면 TIMEOUT | 결과 3종(story §7.4)을 그대로 씀 | [game-schema §5.11](game-schema.md#511-탈출-escape) |
 
 아직 열린 것:
@@ -185,5 +185,5 @@ ioctl 번호와 구조체는 [game-schema.md §7](game-schema.md#7-커널-인터
 | (잠정) 표시된 밸런스 수치 전부 (속도, 시야, 벌점, 난이도 배분) | 보드에서 플레이해 보며 |
 | 실제 맵 배치 좌표 | 데스크탑의 `objects.csv` 첫 버전 (interface-contract §7의 2번) |
 | 우선순위 3: 주파수 잠금, 김 서린 유리, 지름길 다이얼, 경비원 변형, 2인 대전 | 우선순위 2까지 끝난 뒤. 설계는 story.md에 그대로 둠 |
-| 블렌더 색 변환(Filmic/AgX), 글꼴 최종 선택 | 첫 렌더 때 |
+| 블렌더 색 변환(Filmic/AgX) | 첫 렌더 때 |
 | A15 켜기·CheckJNI 끄기 | 팀 확인 후 |

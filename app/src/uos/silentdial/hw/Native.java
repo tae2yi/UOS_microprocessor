@@ -47,6 +47,6 @@ public final class Native {
         String[] n = { "VR", "CDS", "SHT20", "BTN", "VIB", "LED", "FND", "LCD", "PIEZO", "STEP", "EEPROM" };
         StringBuilder ok = new StringBuilder(), miss = new StringBuilder();
         for (int i = 0; i < n.length; i++) ((mask & (1 << i)) != 0 ? ok : miss).append(n[i]).append(' ');
-        return "있음: " + ok.toString().trim() + (miss.length() > 0 ? " / 없음: " + miss.toString().trim() : "");
+        return "ok: " + ok.toString().trim() + (miss.length() > 0 ? " / missing: " + miss.toString().trim() : "");
     }
 }
