@@ -1,8 +1,9 @@
 """조사 물건 미리보기: 물건마다 [먼지 얹은 모습 | 깨끗한 모습 + 힌트 자리(빨간 테두리)] 를 나란히.
 
-    blender -b --factory-startup -P art/blender/scripts/preview_inspect.py -- art/preview/inspect.jpg [폴더]
+    blender -b --factory-startup -P art/blender/scripts/preview_inspect.py -- art/preview/inspect.jpg [폴더] [id ...]
 
 폴더를 주면 그 폴더의 obj_*.png 와 그 안의 inspect.csv 를, 아니면 art/render 와 art/inspect/inspect.csv 를 씁니다.
+id 를 주면 그 물건만 (예: c_guard_desk).
 """
 
 import csv
@@ -38,10 +39,12 @@ def rect_outline(img, x, y, w, h, rot, color=(1.0, 0.1, 0.1), t=3):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     out = argv[0]
-    src = argv[1] if len(argv) > 1 else os.path.join(REPO, "art", "render")
-    csv_path = os.path.join(src, "inspect.csv") if len(argv) > 1 else os.path.join(REPO, "art", "inspect", "inspect.csv")
+    folders = [a for a in argv[1:] if os.path.isdir(a)]
+    only = [a for a in argv[1:] if not os.path.isdir(a)]
+    src = folders[0] if folders else os.path.join(REPO, "art", "render")
+    csv_path = os.path.join(src, "inspect.csv") if folders else os.path.join(REPO, "art", "inspect", "inspect.csv")
     with open(csv_path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
+        rows = [r for r in csv.DictReader(f) if not only or r["id"] in only]
     tmp = tempfile.mkdtemp(prefix="sd_insp_")
     paths = []
     for r in rows:
@@ -62,7 +65,7 @@ def main():
             im.file_format = "PNG"
             im.save()
             paths.append(p)
-    sys.argv = [sys.argv[0], "--", out, "4"] + paths
+    sys.argv = [sys.argv[0], "--", out, str(min(4, len(paths)))] + paths
     contact_sheet.main()
 
 
