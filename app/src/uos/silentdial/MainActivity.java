@@ -133,6 +133,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         // 화면을 떠나면 판을 멈춘다
         Types.Phase ph = hub.snapshot().phase;
         if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
+        if (renderer != null) renderer.onPause();
         if (view != null) view.onPause();
         super.onPause();
     }
