@@ -59,7 +59,8 @@ final class MapTest {
             check(s().map, "map flag");
             while (Difficulty.values()[s().menuIndex] != d) press(BTN_DOWN);
             press(BTN_CENTER);
-            press(BTN_CENTER);
+            eq(Phase.INTRO, s().phase, "intro");
+            press(BTN_DOWN);     // 인트로 건너뛰기
             ticks(GameConfig.READY_MS + 100);
             eq(Phase.PLAYING, s().phase, "playing");
             eq(Mode.MAP, s().mode, "map mode");
@@ -192,6 +193,37 @@ final class MapTest {
         r.cover(true);
         r.ticks(200);
         check(!r.eng.mapGuardForTest().lightSeen(), "covering the light ends it");
+    }
+
+    /** 인트로: 샷이 저절로 넘어가고 마지막 샷은 CENTER를 기다림. CENTER = 다음, DOWN = 건너뛰기, LEFT = 난이도로. */
+    static void introShots() throws Exception {
+        MapRig r = new MapRig(5);
+        r.tick();
+        r.press(BTN_CENTER);
+        r.press(BTN_CENTER);
+        eq(Phase.INTRO, r.s().phase, "intro");
+        eq(0, r.s().introShot, "first shot");
+        r.press(BTN_CENTER);
+        eq(1, r.s().introShot, "CENTER = next shot");
+        r.ticks(GameConfig.INTRO_SHOT_MS + 100);
+        eq(2, r.s().introShot, "advances by itself");
+        int last = IntroScript.MAP.length - 1;
+        r.ticks((long) GameConfig.INTRO_SHOT_MS * (last + 2));
+        eq(last, r.s().introShot, "stops on the last shot");
+        eq(Phase.INTRO, r.s().phase, "last shot waits for CENTER");
+        r.press(BTN_CENTER);
+        eq(Phase.READY, r.s().phase, "CENTER on the last shot starts");
+        // 건너뛰기, 뒤로
+        MapRig q = new MapRig(6);
+        q.tick(); q.press(BTN_CENTER); q.press(BTN_CENTER);
+        q.press(BTN_LEFT);
+        eq(Phase.DIFFICULTY, q.s().phase, "LEFT = back to difficulty");
+        q.press(BTN_CENTER);
+        eq(0, q.s().introShot, "intro starts over");
+        q.press(BTN_DOWN);
+        eq(Phase.READY, q.s().phase, "DOWN skips the story");
+        for (IntroScript.Shot sh : IntroScript.MAP) check(sh.lines.length == 2 && sh.from.length == 3 && sh.to.length == 3, "shot data");
+        check(IntroScript.SAFE.length >= 3, "safes-only intro");
     }
 
     private static boolean nearDoor(MapData m, MapGuard g) {

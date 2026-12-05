@@ -31,7 +31,8 @@ final class Art {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inScaled = false;
                 if (small && (name.startsWith("bg_") || name.startsWith("safe_") && !name.contains("knob")
-                        || name.startsWith("obj_") && !name.endsWith("_dust") || name.startsWith("ui_letter")))
+                        || name.startsWith("obj_") && !name.endsWith("_dust") || name.startsWith("ui_letter")
+                        || name.startsWith("ui_intro") || name.equals("ui_title_bg")))
                     o.inPreferredConfig = Bitmap.Config.RGB_565;
                 return BitmapFactory.decodeStream(in, null, o);
             } finally { in.close(); }
@@ -172,6 +173,33 @@ final class Art {
         p.setShader(new RadialGradient(32, 32, 32, new int[] { 0xffffffff, 0xa0ffffff, 0x00ffffff }, new float[] { 0f, 0.55f, 1f },
                 Shader.TileMode.CLAMP));
         c.drawCircle(32, 32, 32, p);
+        return b;
+    }
+
+    /** 비네트: 가운데 투명 → 가장자리 검정 (256×410, 화면 전체로 늘려 씀). */
+    static Bitmap vignette() {
+        Bitmap b = Bitmap.createBitmap(256, 410, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        RadialGradient g = new RadialGradient(0, 0, 1, new int[] { 0x00000000, 0x00000000, 0x8c000000, 0xe6000000 },
+                new float[] { 0f, 0.45f, 0.8f, 1f }, Shader.TileMode.CLAMP);
+        m.setScale(128 * 1.25f, 205 * 1.25f);
+        m.postTranslate(128, 205);
+        g.setLocalMatrix(m);
+        p.setShader(g);
+        c.drawRect(0, 0, 256, 410, p);
+        return b;
+    }
+
+    /** 아래로 갈수록 검게 (4×256): 위 투명 → 아래 불투명 검정. 자막·메뉴 뒤에 깐다. */
+    static Bitmap scrim() {
+        Bitmap b = Bitmap.createBitmap(4, 256, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint();
+        p.setShader(new LinearGradient(0, 0, 0, 256, new int[] { 0x00000000, 0x99000000, 0xf0000000 }, new float[] { 0f, 0.5f, 1f },
+                Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, 4, 256, p);
         return b;
     }
 
