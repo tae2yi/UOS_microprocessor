@@ -3,6 +3,10 @@
     blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
         art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
 
+금고 그림 네 장을 2×2 로 (작은 금고 닫힘·열림 / 메인 금고 닫힘·열림):
+
+    blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- --all art/preview/safes.jpg
+
 값 n 을 위쪽 고정 눈금에 맞추려고 손잡이를 반시계 방향 n×3.6° 돌립니다 (build_safe.py 의 약속).
 결과는 JPG, 가로 1200px 이하 (interface-contract §1 preview 규칙).
 """
@@ -82,22 +86,43 @@ def save_jpg(arr, path):
     print("[preview] %s (%d×%d)" % (path, im.size[0], im.size[1]))
 
 
+def grid(rows):
+    """같은 크기 그림들의 2차원 목록 → 사이에 흰 틈을 둔 한 장."""
+    h, w = rows[0][0].shape[:2]
+    lines = []
+    for i, row in enumerate(rows):
+        if i:
+            lines.append(np.ones((GAP, w * len(row) + GAP * (len(row) - 1), 4), np.float32))
+        cells = []
+        for j, p in enumerate(row):
+            if j:
+                cells.append(np.ones((h, GAP, 4), np.float32))
+            cells.append(p)
+        lines.append(np.concatenate(cells, 1))
+    sheet = np.concatenate(lines, 0)
+    sheet[..., 3] = 1.0
+    return sheet
+
+
+def main_all(out):
+    render = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "render")
+    knob = load(os.path.join(render, "safe_dial_knob.png"))
+    rows = []
+    for variant, value in (("small", 0.0), ("main", 37.0)):
+        bg = composite(load(os.path.join(render, "safe_%s_bg.png" % variant)), knob, value)
+        rows.append([bg, load(os.path.join(render, "safe_%s_open.png" % variant))])
+    save_jpg(grid(rows), out)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
+    if argv[0] == "--all":
+        return main_all(argv[1])
     bg_path, knob_path, out = argv[:3]
     values = [float(v) for v in argv[3:]] or [0.0, 37.0]
     bg, knob = load(bg_path), load(knob_path)
     panels = [composite(bg, knob, v) for v in values]
-    h = bg.shape[0]
-    gap = np.ones((h, GAP, 4), np.float32)
-    row = []
-    for i, p in enumerate(panels):
-        if i:
-            row.append(gap)
-        row.append(p)
-    sheet = np.concatenate(row, 1)
-    sheet[..., 3] = 1.0
-    save_jpg(sheet, out)
+    save_jpg(grid([panels]), out)
 
 
 main()

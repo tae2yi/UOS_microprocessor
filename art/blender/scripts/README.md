@@ -59,16 +59,40 @@ python3 tools/render.py selftest             # 카메라·fg 자르기 자체 �
 
 ```
 blender -b --factory-startup -P art/blender/scripts/build_safe.py -- small      # → art/blender/safe_small.blend
+blender -b --factory-startup -P art/blender/scripts/build_safe.py -- main       # → art/blender/safe_main.blend
 py tools/render.py still art/blender/safe_small.blend safe_small_bg            # 장면 이름 = 그림 이름
+py tools/render.py still art/blender/safe_small.blend safe_small_open
 py tools/render.py still art/blender/safe_small.blend safe_dial_knob
+py tools/render.py still art/blender/safe_main.blend safe_main_bg
+py tools/render.py still art/blender/safe_main.blend safe_main_open
 blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
     art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
+blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- --all art/preview/safes.jpg
 ```
 
 - 배경 장면은 1px = 1mm, 다이얼 중심이 월드 원점이고 화면 픽셀 (400, 620)입니다.
 - **손잡이 그림의 약속:** 512×512 캔버스를 손잡이 원이 꽉 채우고(지름 504px, 가장자리 4px 여유), 앱은 이 캔버스 전체를 지름 400px로 줄여 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
 - 손잡이는 정면에서 고르게 비춰서 돌려도 빛 방향이 어색하지 않습니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다 (둥글어서 돌려도 그림자가 같음).
 - 링 안쪽 반지름은 207px라 손잡이(200px)와 링 사이에 7px 어두운 홈이 보입니다.
+- 메인 금고(`main`)는 같은 다이얼 자리와 링 안쪽 반지름에 두꺼운 문, 문 둘레 테두리, 왼쪽 큰 경첩 2개, 리벳, 글씨 없는 이름판, 다이얼 아래 바퀴 손잡이를 더했습니다. 손잡이 그림(`safe_dial_knob.png`)은 두 금고가 같이 씁니다.
+- 열린 그림(`safe_*_open`)은 닫힌 문을 그대로 만든 뒤 왼쪽 경첩 축으로 70° 돌립니다. 원근 카메라로 살짝 위에서 내려다보므로 닫힌 그림과 구도가 다릅니다 (스토리보드 sb_12 구도). 문 옆면에는 잠금 막대가 보입니다.
+- 열린 그림의 빛은 오른쪽 위 손전등(스포트; 열린 문이 왼쪽 빛을 가림), 문 바깥면을 비추는 왼쪽 앞 빛, 금고 천장의 은은한 빛입니다.
+- 작은 금고 선반에는 청진기, 메인 금고 선반에는 노트(가죽 표지, 고무줄)와 밀랍 봉인 편지 봉투가 있고 글씨는 없습니다. 메인 금고 선반 아래에는 서랍 두 칸이 있습니다.
+
+## 조사 물건 확대 그림 (`build_inspect.py`, `preview_inspect.py`)
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_inspect.py            # 8개 전부 → obj_*.png, inspect.csv, inspect.blend
+blender -b --factory-startup -P art/blender/scripts/build_inspect.py -- workbench --samples 24 --out 임시폴더 --no-save
+blender -b --factory-startup -P art/blender/scripts/preview_inspect.py -- art/preview/inspect.jpg
+```
+
+- **힌트 자리 표(`build_inspect.py`의 `HINTS`)가 원본**이고, 실행하면 `art/inspect/inspect.csv`를 그 표대로 씁니다. 자리를 바꿀 때는 표를 고치고 다시 렌더합니다 (물건의 빈 종이·판도 같은 값으로 놓임).
+- 카메라는 정면으로 내려다보는 정사영, 1px = 1mm, 화면 가운데 (400, 640)이 월드 원점입니다.
+- `rotate_deg`는 **양수 = 화면에서 시계 방향** (Android `Canvas.rotate`와 같은 방향)이고, 사각형 가운데를 중심으로 돕니다.
+- 먼지 레이어(`obj_<id>_dust.png`)는 먼지 판만 보이게 하고 나머지는 holdout으로 뚫어 렌더합니다. 표면 전체는 알파 0.3~0.6이라 물건 모양이 비칩니다. 힌트 자리에는 가장자리가 부드러운 두꺼운 먼지가 한 겹 더 있어 **힌트 사각형 안 알파가 0.97 이상**입니다 (글씨가 비치지 않음). 앱은 깨끗한 그림 → 힌트 글씨 → 먼지 레이어 순서로 그립니다.
+- 먼지 없는 물건(`c_guard_desk`, `s_crate_note`)은 `_dust` 그림이 없습니다.
+- 미리보기는 물건마다 [먼지 얹은 모습 | 깨끗한 모습 + 힌트 자리 빨간 테두리]를 나란히 둡니다.
 
 ## 맵 블록아웃 (`build_map.py`)
 
