@@ -305,7 +305,11 @@ public final class GameEngine {
             noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, DIAL_NOISE_PX);
         }
         if (!dialing()) return;
-        if (!mapMode && speed > NOISE_SPEED) guard.pull();
+        // 금고만 버전: 빠른 회전 1번 = 순찰 당김 1번. 맵 버전 소음과 같이 DIAL_NOISE_COOLDOWN_MS마다 최대 1번 (#31)
+        if (!mapMode && speed > NOISE_SPEED && now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
+            lastDialNoiseMs = now;
+            guard.pull();
+        }
         if (watchingNow()) {
             if (canViolate()) violate(CAUGHT_MOVE_PENALTY);
             return;   // 감시 중에는 진동 정지
