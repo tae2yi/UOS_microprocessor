@@ -23,7 +23,7 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Painted Wooden Bench | https://polyhaven.com/a/painted_wooden_bench | Kirill Sannikov | 복도 긴 의자 (`c_bench`, 길이 방향으로 늘림) |
 | Classic Console 01 | https://polyhaven.com/a/ClassicConsole_01 | Kirill Sannikov | 복도 사진 탁자 (`c_photo`) |
 | Standing Picture Frame 01 | https://polyhaven.com/a/standing_picture_frame_01 | James Ray Cock | 사진 탁자 위 액자 2개 |
-| Fancy Picture Frame 01 | https://polyhaven.com/a/fancy_picture_frame_01 | Rob Tuytel, Rico Cilliers | 복도 뒤쪽 벽 풍경화 |
+| Fancy Picture Frame 01 | https://polyhaven.com/a/fancy_picture_frame_01 | Rob Tuytel, Rico Cilliers | 복도 뒤쪽 벽 풍경화, 금고 방 왼쪽 벽 그림 |
 | Metal Tool Chest | https://polyhaven.com/a/metal_tool_chest | Yann Kervran, John Hutcheson | 작업실 공구함 (`w_toolchest`) |
 | Bench Vice 01 | https://polyhaven.com/a/bench_vice_01 | Yann Kervran, Antanas Kep | 작업대 위 바이스 |
 | Metal Toolbox | https://polyhaven.com/a/metal_toolbox | Mateusz Sadek | 작업대 위, 선반 위 |
@@ -32,6 +32,7 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위, 창고 상자 더미·통 더미 |
 | Wooden Crate 01 | https://polyhaven.com/a/wooden_crate_01 | James Ray Cock | 작업실 선반 위, 창고 통 더미 위 |
 | Wooden Crate 02 | https://polyhaven.com/a/wooden_crate_02 | James Ray Cock, Jurita Burger | 창고 상자 더미 (`s_boxes`), 메모 놓인 나무 상자 (`s_crate_note`) |
+| Wooden Table 03 | https://polyhaven.com/a/WoodenTable_03 | Gabriel Radić | 금고 방 책상 (`v_desk`) |
 | Wooden Barrels 01 | https://polyhaven.com/a/wooden_barrels_01 | James Ray Cock | 창고 통 더미 (`s_barrels`, 통 두 개만) |
 
 ### 텍스처
@@ -39,12 +40,13 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | 에셋 | 주소 | 만든 사람 | 쓴 곳 |
 |---|---|---|---|
 | Herringbone Parquet | https://polyhaven.com/a/herringbone_parquet | Jenelle van Heerden, Sergej Majboroda | 복도 바닥 |
-| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽, 작업실 벽 (회색으로) |
-| Grey Plaster 02 | https://polyhaven.com/a/grey_plaster_02 | Rob Tuytel | 벽 윗면 마감 |
+| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽, 작업실 벽 (회색으로), 금고 방 벽과 기둥 |
+| Grey Plaster 02 | https://polyhaven.com/a/grey_plaster_02 | Rob Tuytel | 벽 윗면 마감, 금고 방 기둥 받침·머리 |
 | Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
 | Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼, 작은 금고, 선반 기계 등) |
 | Concrete Floor Worn 001 | https://polyhaven.com/a/concrete_floor_worn_001 | Dimitrios Savva, Rico Cilliers | 작업실 바닥 |
 | Garage Floor | https://polyhaven.com/a/garage_floor | Jenelle van Heerden | 창고 바닥 |
 | Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로) |
+| Marble 01 | https://polyhaven.com/a/marble_01 | Rob Tuytel | 금고 방 바닥 |
 
-금고 방을 다시 렌더하면 그 방에서 쓴 에셋을 이 표에 더합니다.
+방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 에셋을 더 쓰면 이 표에 더합니다.
