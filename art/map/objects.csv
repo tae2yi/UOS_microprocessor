@@ -14,10 +14,10 @@ c_exit,exit,corridor,330,1200,140,80,,,,,,,,,,입구이자 탈출 출구
 player_start,spawn,corridor,400,1150,,,,,,,,,,,,시작 위치 (출구 앞)
 guard_start,spawn,corridor,400,560,,,,,,,,,,,,경비원 시작 위치
 c_clock,inspect_dust,corridor,330,275,80,40,1,0,,,,c_clock,M,,,괘종시계
-c_guard_desk,inspect_clean,corridor,90,330,170,70,1,0,fg_corridor_guard_desk.png,89,277,c_guard_desk,PATROL,,,경비원 책상의 무전기 (무전 도청)
-c_cabinet,hide,corridor,560,330,160,70,1,1,fg_corridor_cabinet.png,557,219,,,,,키 큰 장식장
-c_bench,block,corridor,90,900,170,60,1,0,fg_corridor_bench.png,89,851,,,,,긴 의자
-c_photo,inspect_dust,corridor,590,900,130,60,1,0,fg_corridor_photo.png,589,860,c_photo,S1,,,가족사진이 놓인 탁자
+c_guard_desk,inspect_clean,corridor,90,330,170,70,1,0,fg_corridor_guard_desk.png,89,290,c_guard_desk,PATROL,,,경비원 책상의 무전기 (무전 도청)
+c_cabinet,hide,corridor,560,330,160,70,1,1,fg_corridor_cabinet.png,559,227,,,,,키 큰 장식장
+c_bench,block,corridor,90,900,170,60,1,0,fg_corridor_bench.png,89,849,,,,,긴 의자
+c_photo,inspect_dust,corridor,590,900,130,60,1,0,fg_corridor_photo.png,589,848,c_photo,S1,,,가족사진이 놓인 탁자
 p1,patrol,corridor,400,620,,,,,,,,,,1,,
 p4,patrol,corridor,400,860,,,,,,,,,,4,,
 w_wall_back,wall,workroom,0,240,800,30,1,1,,,,,,,,뒤쪽 벽

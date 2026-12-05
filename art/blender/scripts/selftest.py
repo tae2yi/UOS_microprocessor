@@ -87,7 +87,7 @@ def main():
 
     build_scene()
     render.cmd_room(argparse.Namespace(room=ROOM, out=out, csv=csv_path, samples=a.samples,
-                                       sync_footprints=True, fg_only=False))
+                                       sync_footprints=True, fg_only=False, normals=True))
 
     with open(csv_path, newline="", encoding="utf-8") as f:
         row = next(csv.DictReader(f))
@@ -116,6 +116,19 @@ def main():
     if (depth, color) != (8, 6):
         fails.append("fg 형식")
     print("fg         %d×%d %dbit %s" % (fw, fh, depth, check_assets.COLOR_NAMES.get(color)))
+    # 노멀맵 (contract §3.7): 가장 흔한 값 = 평평한 바닥 (128, 201, 232), fg_n 은 fg 와 같은 알파
+    from collections import Counter
+    _, _, _, rows = check_assets.read_png_rows(os.path.join(out, "bg_room_%s_n.png" % ROOM))
+    floor = Counter(tuple(r[x:x + 3]) for r in rows[::8] for x in range(0, 800 * 3, 24)).most_common(1)[0][0]
+    print("bg_n 바닥   기대 (128, 201, 232)  실제 %s" % (floor,))
+    if any(abs(a - b) > 2 for a, b in zip(floor, (128, 201, 232))):
+        fails.append("노멀맵 바닥")
+    _, _, _, frows = check_assets.read_png_rows(fg_file)
+    _, _, nch, nrows = check_assets.read_png_rows(os.path.join(out, "fg_%s_pillar_n.png" % ROOM))
+    same = nch == 4 and all(a[3::4] == b[3::4] for a, b in zip(frows, nrows))
+    print("fg_n 알파   %s" % ("fg 와 같음" if same else "다름"))
+    if not same:
+        fails.append("fg_n 알파")
     print("결과: %s" % ("실패 " + ", ".join(fails) if fails else "통과"))
     sys.exit(1 if fails else 0)
 
