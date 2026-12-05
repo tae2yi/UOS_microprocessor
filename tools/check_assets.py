@@ -14,10 +14,12 @@ docs/interface-contract.md 의 규칙(§1 파일 이름, §2 공통 규격, §3 
 
 import argparse
 import csv
+import math
 import os
 import re
 import struct
 import sys
+import zlib
 
 # ---------------------------------------------------------------- 계약 값
 
@@ -46,10 +48,17 @@ FONT_EXT = (".ttf", ".otf", ".ttc")
 
 NAME_RE = re.compile(r"^[a-z0-9_]+\.png$")
 ID_RE = re.compile(r"^[a-z0-9_]+$")
+NORMAL_RE = re.compile(r"^(bg_room_[a-z0-9]+|fg_[a-z0-9]+_[a-z0-9_]+|spr_(player|guard))_n\.png$")
+NORMAL_LEN_TOL = 0.1                    # §6 노멀맵: 디코드한 벡터 평균 길이가 1 ± 이 값
+CREDITS = "CREDITS.md"                  # §2 에셋 출처 (art/CREDITS.md)
 
 FULL = (SCREEN_W, SCREEN_H)
 # (이름 정규식, 정확한 크기 또는 None, 최대 크기 또는 None, 투명 필요 여부)  — 위에서부터 처음 맞는 것
 IMAGE_RULES = [
+    # §3.7 노멀맵: 짝이 되는 그림과 같은 크기·같은 투명 (fg_ 규칙보다 먼저)
+    (r"bg_room_(?P<room>[a-z0-9]+)_n", FULL, None, False),
+    (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+_n", None, FULL, True),
+    (r"spr_(player|guard)_n", (640, 512), None, True),
     (r"safe_(small|main)_(bg|open)", FULL, None, False),
     (r"safe_dial_knob", (512, 512), None, True),
     (r"bg_room_(?P<room>[a-z0-9]+)", FULL, None, False),
@@ -134,6 +143,59 @@ def read_png_info(path):
         if info is None:
             raise ValueError("IHDR 가 없음")
         return info[0], info[1], info[2], info[3], trns
+
+
+def read_png_rows(path):
+    """8bit RGB/RGBA PNG 의 픽셀: (너비, 높이, 채널 수, [행 bytes, ...]). 필터를 푼 값. 비월(interlace)은 ValueError."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:8] != PNG_SIG:
+        raise ValueError("PNG 파일이 아님")
+    pos, idat, head = 8, [], None
+    while pos + 8 <= len(data):
+        length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"IHDR":
+            head = struct.unpack(">IIBBBBB", body)
+        elif ctype == b"IDAT":
+            idat.append(body)
+        elif ctype == b"IEND":
+            break
+    if head is None:
+        raise ValueError("IHDR 가 없음")
+    w, h, depth, color, _, _, interlace = head
+    if depth != 8 or color not in (2, 6) or interlace:
+        raise ValueError("8bit RGB/RGBA, 비월 없음만 읽음")
+    ch = 3 if color == 2 else 4
+    raw = zlib.decompress(b"".join(idat))
+    stride = w * ch
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        i = y * (stride + 1)
+        ft, line = raw[i], bytearray(raw[i + 1:i + 1 + stride])
+        if ft == 1:
+            for x in range(ch, stride):
+                line[x] = (line[x] + line[x - ch]) & 255
+        elif ft == 2:
+            line = bytearray((a + b) & 255 for a, b in zip(line, prev))
+        elif ft == 3:
+            for x in range(stride):
+                left = line[x - ch] if x >= ch else 0
+                line[x] = (line[x] + ((left + prev[x]) >> 1)) & 255
+        elif ft == 4:
+            for x in range(stride):
+                a = line[x - ch] if x >= ch else 0
+                b = prev[x]
+                c = prev[x - ch] if x >= ch else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else (b if pb <= pc else c))) & 255
+        elif ft != 0:
+            raise ValueError("알 수 없는 PNG 필터 %d" % ft)
+        rows.append(line)
+        prev = line
+    return w, h, ch, rows
 
 
 # ---------------------------------------------------------------- CSV
@@ -241,7 +303,7 @@ def check_render(art, rep):
             continue
         images[name] = (w, h, color)
         mem += w * h * 4
-        if (w, h) == FULL:
+        if (w, h) == FULL and not NORMAL_RE.match(name):    # 노멀맵은 25장 상한에 세지 않음 (§5)
             full_count += 1
         if depth != 8:
             rep.error("비트 깊이 %d (8bit 로 저장)" % depth, path)
@@ -477,7 +539,7 @@ def check_objects(art, rep, rooms, images, inspect_ids):
         return set()
     check_map_rules(path, rep, rooms, objs)
     for name in images or {}:
-        if name.startswith("fg_") and name not in {o["fg"] for o in objs}:
+        if name.startswith("fg_") and not NORMAL_RE.match(name) and name not in {o["fg"] for o in objs}:
             rep.warn("objects.csv 의 fg 열에서 쓰지 않는 전경 그림", os.path.join(render, name))
     return {o["inspect"] for o in objs if o["inspect"]}
 
@@ -651,6 +713,58 @@ def check_inspect(art, rep, images):
     return set(ids) if ok else set()
 
 
+def check_normals(art, rep, images):
+    """§3.7 노멀맵 `_n`: 짝이 되는 그림, 같은 크기, (fg_·spr_) 같은 알파, 디코드한 벡터 길이. §2 CREDITS.md."""
+    render = os.path.join(art, "render")
+    normals = sorted(n for n in images if NORMAL_RE.match(n))
+    for name in normals:
+        path = os.path.join(render, name)
+        base = name[:-6] + ".png"
+        if base not in images:
+            rep.error("짝이 되는 그림 %s 이 없음" % base, path)
+            continue
+        if images[base][:2] != images[name][:2]:
+            rep.error("크기 %d×%d 가 %s(%d×%d)와 다름" % (images[name][:2] + (base,) + images[base][:2]), path)
+            continue
+        try:
+            w, h, ch, rows = read_png_rows(path)
+        except (ValueError, zlib.error, struct.error, OSError) as e:
+            rep.error("노멀맵을 읽을 수 없음: %s" % e, path)
+            continue
+        if ch == 4:
+            try:
+                _, _, bch, brows = read_png_rows(os.path.join(render, base))
+            except (ValueError, zlib.error, struct.error, OSError) as e:
+                rep.error("%s 을 읽을 수 없음: %s" % (base, e), path)
+                continue
+            if bch != 4 or any(r[3::4] != b[3::4] for r, b in zip(rows, brows)):
+                rep.error("알파가 %s 과 다름 (같은 알파여야 함, §3.7)" % base, path)
+        total = zsum = 0.0
+        count = 0
+        for r in rows[::2]:                         # 두 줄에 한 줄, 네 픽셀에 한 픽셀이면 충분
+            for x in range(0, w * ch, ch * 4):
+                if ch == 4 and r[x + 3] != 255:     # 가장자리는 덮인 비율만큼 짧아서 뺌
+                    continue
+                vx, vy, vz = (r[x] / 127.5 - 1.0, r[x + 1] / 127.5 - 1.0, r[x + 2] / 127.5 - 1.0)
+                total += math.sqrt(vx * vx + vy * vy + vz * vz)
+                zsum += vz
+                count += 1
+        if not count:
+            rep.warn("불투명한 픽셀이 없어 벡터 길이를 재지 못함", path)
+            continue
+        mean = total / count
+        if abs(mean - 1.0) > NORMAL_LEN_TOL:
+            rep.error("디코드한 벡터 평균 길이 %.2f (1 근처여야 함: 카메라 공간 n×0.5+0.5, 색 관리 없이, §3.7)" % mean, path)
+        if zsum / count < 0:
+            rep.error("B(카메라 쪽) 평균이 음수: Z 가 뒤집힘 (블렌더 Vector Transform 의 Camera 공간은 Z 반대, §3.7)",
+                      path)
+    if normals:
+        rep.info("노멀맵 %d장" % len(normals))
+        if not os.path.isfile(os.path.join(art, CREDITS)):
+            rep.error("고품질 렌더(노멀맵)가 있는데 art/%s 이 없음 (쓴 외부 에셋의 이름·주소·라이선스, §2)" % CREDITS,
+                      os.path.join(art, CREDITS))
+
+
 # ---------------------------------------------------------------- 실행
 
 def run(art, strict=False, root=None):
@@ -659,6 +773,7 @@ def run(art, strict=False, root=None):
         rep.info("art 폴더가 없음: 검사할 것이 없습니다")
         return rep
     images = check_render(art, rep)
+    check_normals(art, rep, images)
     check_blender(art, rep)
     check_fonts(art, rep)
     inspect_ids = check_inspect(art, rep, images)

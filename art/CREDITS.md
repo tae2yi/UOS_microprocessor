@@ -1,0 +1,38 @@
+# 에셋 출처
+
+방을 고품질로 다시 렌더할 때 쓴 외부 에셋입니다 (interface-contract §2 에셋 출처, 이슈 #39).
+원본(모델·텍스처 파일)은 저장소에 넣지 않고 저장소 밖에 받습니다: `py tools/fetch_assets.py`
+(받는 곳: 환경 변수 `SD_ASSETS`, 없으면 저장소 옆 `../UOS_assets/polyhaven`).
+
+`art/blender/room_*.blend` 안에는 붙여 넣은 모델의 메시만 들어 있고, 텍스처는 저장소 밖 파일을 가리킵니다.
+커밋하는 결과물은 렌더한 PNG(`art/render/`)입니다.
+
+## Poly Haven (CC0)
+
+https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없지만 감사의 뜻으로 적습니다.
+모두 1K 해상도 판입니다.
+
+### 모델
+
+| 에셋 | 주소 | 만든 사람 | 쓴 곳 |
+|---|---|---|---|
+| Vintage Grandfather Clock 01 | https://polyhaven.com/a/vintage_grandfather_clock_01 | Yann Kervran, James Ray Cock | 복도 괘종시계 (`c_clock`) |
+| Metal Office Desk | https://polyhaven.com/a/metal_office_desk | Ulan Cabanilla | 복도 경비원 책상 (`c_guard_desk`, 나무 상판은 직접 얹음) |
+| Clipboard | https://polyhaven.com/a/clipboard | ProgrammerOnCoffee | 경비원 책상 위 |
+| Vintage Cabinet 01 | https://polyhaven.com/a/vintage_cabinet_01 | Rico Cilliers | 복도 장식장 (`c_cabinet`) |
+| Painted Wooden Bench | https://polyhaven.com/a/painted_wooden_bench | Kirill Sannikov | 복도 긴 의자 (`c_bench`, 길이 방향으로 늘림) |
+| Classic Console 01 | https://polyhaven.com/a/ClassicConsole_01 | Kirill Sannikov | 복도 사진 탁자 (`c_photo`) |
+| Standing Picture Frame 01 | https://polyhaven.com/a/standing_picture_frame_01 | James Ray Cock | 사진 탁자 위 액자 2개 |
+| Fancy Picture Frame 01 | https://polyhaven.com/a/fancy_picture_frame_01 | Rob Tuytel, Rico Cilliers | 복도 뒤쪽 벽 풍경화 |
+
+### 텍스처
+
+| 에셋 | 주소 | 만든 사람 | 쓴 곳 |
+|---|---|---|---|
+| Herringbone Parquet | https://polyhaven.com/a/herringbone_parquet | Jenelle van Heerden, Sergej Majboroda | 복도 바닥 |
+| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽 |
+| Grey Plaster 02 | https://polyhaven.com/a/grey_plaster_02 | Rob Tuytel | 벽 윗면 마감 |
+| Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
+| Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼 등) |
+
+작업실·창고·금고 방을 다시 렌더하면 그 방에서 쓴 에셋을 이 표에 더합니다.
