@@ -50,8 +50,6 @@ public final class GameConfig {
 
     // 연출 시간
     public static final int READY_MS = 3000;
-    /** 인트로 샷 한 장 길이 (마지막 샷은 CENTER를 기다림, story.md §3.3). */
-    public static final int INTRO_SHOT_MS = 6000;
     public static final int OPENING_MS = 2000;
     public static final int HINT_SHOW_MS = 3000;
     public static final int LONG_PRESS_MS = 1000;
