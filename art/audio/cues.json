@@ -1,0 +1,305 @@
+{
+  "defaults": {
+    "sfx_model": "eleven_text_to_sound_v3",
+    "music_model": "music_v2_5",
+    "tts_model": "eleven_v4",
+    "voice_id": "N2lVS1w4EtoT3dr4eOWO",
+    "voice_name": "Callum (premade)"
+  },
+  "cues": [
+    {
+      "id": "steps_player", "kind": "sfx", "seconds": 6, "influence": 0.7, "take": 3,
+      "what": "플레이어 발소리 — 낡은 나무 바닥을 운동화로 살금살금 (한 걸음씩)",
+      "prompt": "Isolated studio foley of light footsteps: soft rubber-soled sneakers on old wooden floorboards, each step a gentle tap with a faint dry board creak, slow separate single steps with complete silence between them, crisp mid-range detail, not boomy, close microphone, clean recording, no background noise, no music",
+      "post": {"op": "slice", "files": ["sfx_step_1", "sfx_step_2", "sfx_step_3", "sfx_step_4"], "max": 0.45, "merge_gap": 0.1, "vol": 0.45, "detect": "onset", "min_gap": 0.3}
+    },
+    {
+      "id": "steps_guard", "kind": "sfx", "seconds": 6, "influence": 0.6, "take": 1,
+      "what": "경비원 발소리 — 나무 바닥을 무거운 가죽 부츠로 (한 걸음씩)",
+      "prompt": "Close-mic foley recording: slow heavy footsteps of a large man in hard leather boots on an old wooden floor, one weighty heel-and-sole step per second with silence between steps, quiet room at night, dry, no reverb, no music",
+      "post": {"op": "slice", "files": ["sfx_gstep_1", "sfx_gstep_2", "sfx_gstep_3", "sfx_gstep_4"], "max": 0.6, "merge_gap": 0.12, "vol": 0.7, "detect": "onset", "min_gap": 0.3}
+    },
+    {
+      "id": "dial_ticks", "kind": "sfx", "seconds": 5, "influence": 0.65, "take": 2,
+      "what": "금고 다이얼 한 칸 — 가늘고 마른 금속 딸깍",
+      "prompt": "Close-mic foley recording: a heavy mechanical combination safe dial turned slowly one notch at a time, each notch a single small solid metallic click with a little weight, one second apart with complete silence between them, crisp, very dry, no reverb, clean, no background noise",
+      "post": {"op": "slice", "files": ["sfx_dial_tick_1", "sfx_dial_tick_2", "sfx_dial_tick_3"], "max": 0.12, "merge_gap": 0.04, "vol": 0.6}
+    },
+    {
+      "id": "sfx_dial_near", "kind": "sfx", "seconds": 1, "influence": 0.65, "take": 2,
+      "what": "정답 근처 — 청진기로 듣는 깊고 울리는 텀블러 '톡'",
+      "prompt": "One deep hollow resonant knock of a heavy steel tumbler dropping inside a safe lock, a low-pitched tock, muffled as if heard through a stethoscope, single hit with a short ring, dry",
+      "post": {"op": "oneshot", "max": 0.5, "event": "loudest", "vol": 0.8, "merge_gap": 0.03}
+    },
+    {
+      "id": "sfx_dial_set", "kind": "sfx", "seconds": 1, "influence": 0.65, "take": 1,
+      "what": "숫자 하나 확정 — 단단한 기계식 '철컥'",
+      "prompt": "A single firm mechanical clunk of a steel safe lock wheel dropping into place, solid, heavy, short, close-mic, dry",
+      "post": {"op": "oneshot", "max": 0.7, "event": "first", "vol": 0.9}
+    },
+    {
+      "id": "sfx_dial_wrong", "kind": "sfx", "seconds": 1.5, "influence": 0.6, "take": 1,
+      "what": "틀린 번호 — 손잡이가 덜컹거리기만 하고 안 열림",
+      "prompt": "A locked steel safe handle jiggled twice and refusing to open, dull metallic rattle, short, close-mic, dry",
+      "post": {"op": "oneshot", "max": 1.2, "vol": 0.8}
+    },
+    {
+      "id": "sfx_safe_unlock", "kind": "sfx", "seconds": 2, "influence": 0.6, "take": 2,
+      "what": "금고 잠금 풀림 — 빗장이 물러나고 무거운 걸쇠가 풀림",
+      "prompt": "A heavy steel safe unlocking: thick steel bolts slam back with a loud deep clunk, immediately followed by a heavy handle latch releasing, weighty, mechanical, close-mic, dry, starts immediately",
+      "post": {"op": "oneshot", "max": 2.0, "vol": 1.0}
+    },
+    {
+      "id": "sfx_safe_open", "kind": "sfx", "seconds": 3, "influence": 0.6, "take": 1,
+      "what": "금고 문 열림 — 무거운 강철 문이 낮게 삐걱이며 열림",
+      "prompt": "A heavy steel safe door slowly swinging open on thick hinges with a low metallic creak, weighty, close-mic, quiet room",
+      "post": {"op": "oneshot", "max": 3.0, "vol": 0.9, "start_db": -30}
+    },
+    {
+      "id": "key_press", "kind": "sfx", "seconds": 4, "influence": 0.7, "take": 2,
+      "what": "키패드 버튼 — 딸깍 + 희미한 삑",
+      "prompt": "Isolated studio recording: one push of an old security keypad button, a short plastic click with a soft short electronic beep, repeated three times with complete silence between presses, clean, no background noise, no hum",
+      "post": {"op": "slice", "files": ["sfx_key_press_1", "sfx_key_press_2"], "max": 0.3, "merge_gap": 0.1, "vol": 0.6}
+    },
+    {
+      "id": "sfx_key_ok", "kind": "sfx", "seconds": 1.5, "influence": 0.65, "take": 1,
+      "what": "키패드 통과 — 두 음 삐빅 + 전자 걸쇠 버즈",
+      "prompt": "Electronic keypad access granted: a short rising two-tone chirp followed by an electric door latch buzz, close-mic, dry",
+      "post": {"op": "oneshot", "max": 1.5, "vol": 0.8}
+    },
+    {
+      "id": "sfx_key_wrong", "kind": "sfx", "seconds": 1, "influence": 0.65, "take": 1,
+      "what": "키패드 거부 — 낮은 버즈 두 번",
+      "prompt": "Electronic keypad access denied: two short low harsh error buzzes, close-mic, dry",
+      "post": {"op": "oneshot", "max": 0.32, "vol": 0.7, "repeat": {"count": 2, "gap": 0.09}}
+    },
+    {
+      "id": "sfx_door", "kind": "sfx", "seconds": 2.5, "influence": 0.6, "take": 1,
+      "what": "실내 나무 문 — 조용히 열고 닫음",
+      "prompt": "A wooden interior door opened quietly with a soft hinge creak, then gently closed with a soft latch click, close-mic, quiet house at night, dry",
+      "post": {"op": "oneshot", "max": 2.4, "vol": 0.7}
+    },
+    {
+      "id": "sfx_inspect", "kind": "sfx", "seconds": 1, "influence": 0.6, "take": 2,
+      "what": "살펴보기 — 몸을 기울이는 옷자락·종이 스침",
+      "prompt": "A quick soft fabric rustle of a jacket sleeve as someone leans in close, with a light paper rustle, crisp, close-mic foley, clean, dry",
+      "post": {"op": "oneshot", "max": 0.9, "vol": 0.6}
+    },
+    {
+      "id": "sfx_blow", "kind": "sfx", "seconds": 1.5, "influence": 0.6, "take": 1,
+      "what": "먼지 불기 — 숨 + 먼지",
+      "prompt": "A person blowing one short puff of breath to blow dust off an old object, soft airy breath, close-mic, dry, no voice, no words",
+      "post": {"op": "oneshot", "max": 1.4, "vol": 0.8, "start_db": -12, "fade_in": 0.03}
+    },
+    {
+      "id": "sfx_hint", "kind": "sfx", "seconds": 2, "influence": 0.6, "take": 1,
+      "what": "힌트 발견 — 부드럽고 따뜻한 유리 차임",
+      "prompt": "A soft warm glassy chime, one gentle bell-like glass tone with a short shimmer, quiet moment of discovery, no melody",
+      "post": {"op": "oneshot", "max": 2.0, "vol": 0.7}
+    },
+    {
+      "id": "sfx_decoy", "kind": "sfx", "seconds": 0.7, "influence": 0.65, "take": 1,
+      "what": "허탕 — 작고 둔한 '툭'",
+      "prompt": "A single small dull hollow wooden thud, an empty wooden drawer tapped once, muted, short, dry",
+      "post": {"op": "oneshot", "max": 0.6, "event": "first", "vol": 0.6}
+    },
+    {
+      "id": "sfx_item", "kind": "sfx", "seconds": 1.2, "influence": 0.7, "take": 3,
+      "what": "청진기 줍기 — 금속·고무 만지는 소리 + 밝은 확인음",
+      "prompt": "A light bright metallic clink and tiny jingle of a small metal instrument being picked up, a delicate high ting with a short ring, pleasant, close-mic, clean, dry",
+      "post": {"op": "oneshot", "max": 1.5, "vol": 0.8}
+    },
+    {
+      "id": "light_switch", "kind": "sfx", "seconds": 3, "influence": 0.65, "take": 1,
+      "what": "손전등 스위치 딸깍 (켜기 / 끄기)",
+      "prompt": "Close-mic foley recording: a metal flashlight push-button switch clicked once, silence for one second, then clicked once again, crisp mechanical clicks, very dry, no reverb",
+      "post": {"op": "slice", "files": ["sfx_light_on", "sfx_light_off"], "max": 0.3, "merge_gap": 0.25, "order": "time", "vol": 0.6}
+    },
+    {
+      "id": "sfx_noise", "kind": "sfx", "seconds": 1.5, "influence": 0.6, "take": 2,
+      "what": "소음 냄 — 작은 물건을 건드림 / 마루 삐걱",
+      "prompt": "A small metal tin knocked over onto a wooden workbench, a sharp clatter followed by a short wooden floorboard creak, sudden and close, clean recording, no background noise",
+      "post": {"op": "oneshot", "max": 1.4, "vol": 0.9}
+    },
+    {
+      "id": "sfx_guard_q", "kind": "sfx", "seconds": 1.5, "influence": 0.55, "take": 2,
+      "what": "경비원 의심 '?' — 짧은 현/타악 스팅",
+      "prompt": "Short suspicious cinematic sting: a quick two-note rising pizzicato string figure with a light woodblock tick and a soft harp pluck, questioning, mysterious, short decay",
+      "post": {"op": "oneshot", "max": 1.5, "vol": 0.8}
+    },
+    {
+      "id": "sfx_guard_alert", "kind": "sfx", "seconds": 1.5, "influence": 0.55, "take": 1,
+      "what": "경비원 발견 '!' — 날카로운 오케스트라 스탭",
+      "prompt": "A sharp alarming orchestral stab: staccato brass and high strings hit together with a hard percussion accent, sudden danger, short",
+      "post": {"op": "oneshot", "max": 1.5, "vol": 1.0}
+    },
+    {
+      "id": "sfx_caught", "kind": "sfx", "seconds": 3.5, "influence": 0.55, "take": 1,
+      "what": "붙잡힘 — 무겁고 극적인 타격 + 떨어지는 꼬리",
+      "prompt": "A heavy dramatic low orchestral hit with a deep drum impact and a descending falling brass tail, failure, game over, dark, cinematic",
+      "post": {"op": "oneshot", "max": 3.6, "vol": 1.0}
+    },
+    {
+      "id": "sfx_clear", "kind": "sfx", "seconds": 4, "influence": 0.55, "take": 1,
+      "what": "성공 — 짧고 따뜻한 해결 화음",
+      "prompt": "A short warm triumphant orchestral resolution: soft brass and strings resolving to a major chord with a gentle glockenspiel sparkle, success, cinematic, quiet ending",
+      "post": {"op": "oneshot", "max": 4.0, "vol": 0.9}
+    },
+    {
+      "id": "sfx_timeout", "kind": "sfx", "seconds": 3.5, "influence": 0.55, "take": 1,
+      "what": "시간 초과 — 종소리 + 가라앉는 저음",
+      "prompt": "One deep old clock tower bell toll followed by a deflating low falling tone, time is up, sombre",
+      "post": {"op": "oneshot", "max": 3.6, "vol": 0.9}
+    },
+    {
+      "id": "sfx_alarm_start", "kind": "sfx", "seconds": 2, "influence": 0.6, "take": 1,
+      "what": "경보 시작 — 클랙슨",
+      "prompt": "A sudden loud security alarm klaxon burst, two harsh honks of an old electric alarm horn, urgent",
+      "post": {"op": "oneshot", "max": 2.0, "vol": 1.0}
+    },
+    {
+      "id": "sfx_ui_move", "kind": "sfx", "seconds": 0.5, "influence": 0.7, "take": 1,
+      "what": "메뉴 이동 — 작은 나무 '틱'",
+      "prompt": "A single tiny soft wooden tick, a small brass latch nudged on a wooden box, subtle, tactile, very short, dry",
+      "post": {"op": "oneshot", "max": 0.15, "event": "first", "vol": 0.5}
+    },
+    {
+      "id": "sfx_ui_ok", "kind": "sfx", "seconds": 0.5, "influence": 0.7, "take": 1,
+      "what": "메뉴 확인 — 황동 장치 딸깍 + 나무 노크",
+      "prompt": "A single satisfying small brass mechanism click with a soft wooden knock, confirming, tactile, short, dry",
+      "post": {"op": "oneshot", "max": 0.35, "event": "first", "vol": 0.6}
+    },
+    {
+      "id": "sfx_ui_back", "kind": "sfx", "seconds": 0.5, "influence": 0.7, "take": 1,
+      "what": "메뉴 뒤로 — 낮은 나무 노크 + 걸쇠 닫힘",
+      "prompt": "A single soft low wooden knock with a small brass latch closing, muted, tactile, short, dry",
+      "post": {"op": "oneshot", "max": 0.35, "event": "first", "vol": 0.6}
+    },
+    {
+      "id": "sfx_radio_beep", "kind": "sfx", "seconds": 0.5, "influence": 0.65, "take": 1,
+      "what": "무전 주파수 맞추기 — 짧은 블립",
+      "prompt": "A short analogue radio tuning blip, a quick shortwave squelch chirp with a little static, vintage walkie-talkie",
+      "post": {"op": "oneshot", "max": 0.2, "vol": 0.6}
+    },
+    {
+      "id": "sfx_radio_lock", "kind": "sfx", "seconds": 1, "influence": 0.75, "take": 3,
+      "what": "무전 신호 잡힘 — 잡음이 걷히고 확인음",
+      "prompt": "Two short clean electronic beeps in quick succession, beep-beep, the second slightly higher, from an old analogue radio receiver, with silence before and after",
+      "post": {"op": "oneshot", "max": 1.2, "vol": 0.7}
+    },
+    {
+      "id": "heartbeats", "kind": "sfx", "seconds": 5, "influence": 0.65, "take": 1,
+      "what": "심장 박동 한 번 (lub-dub)",
+      "prompt": "A slow human heartbeat, deep muffled lub-dub thumps at 45 beats per minute with silence between beats, close, low, dry, no music",
+      "post": {"op": "slice", "files": ["sfx_heartbeat"], "max": 0.6, "merge_gap": 0.4, "vol": 0.8, "detect": "onset", "min_gap": 0.45, "drive": 3}
+    },
+    {
+      "id": "sfx_ready", "kind": "sfx", "seconds": 1.5, "influence": 0.6, "take": 2,
+      "what": "라운드 시작 — 낮은 '후욱' + 다이얼 딸깍 한 번",
+      "prompt": "A soft airy whoosh swelling in and rising, like wind drawn through a narrow gap, subtle, dark, cinematic, no impact",
+      "post": {"op": "oneshot", "max": 2.0, "vol": 0.8, "overlay": {"src": "sfx_dial_tick_1", "at": "peak", "gain_db": -3}, "hp": 120, "start_db": -30}
+    },
+    {
+      "id": "vo_guard_q_1", "kind": "tts", "take": 1,
+      "what": "경비원 의심 대사",
+      "text": "[suspicious, gruff] Hm?",
+      "post": {"op": "voice", "max": 1.5, "vol": 0.9, "room": 0.2}
+    },
+    {
+      "id": "vo_guard_q_2", "kind": "tts", "take": 1,
+      "what": "경비원 의심 대사",
+      "text": "[suspicious, gruff, low] Who's there?",
+      "post": {"op": "voice", "max": 2.5, "vol": 0.9, "room": 0.2}
+    },
+    {
+      "id": "vo_guard_q_3", "kind": "tts", "take": 1,
+      "what": "경비원 의심 대사",
+      "text": "[muttering, suspicious] Did I hear something?",
+      "post": {"op": "voice", "max": 3.0, "vol": 0.9, "room": 0.2}
+    },
+    {
+      "id": "vo_guard_lost_1", "kind": "tts", "take": 1,
+      "what": "경비원 포기 대사",
+      "text": "[muttering, dismissive] Must be the wind.",
+      "post": {"op": "voice", "max": 3.0, "vol": 0.9, "room": 0.2}
+    },
+    {
+      "id": "vo_guard_lost_2", "kind": "tts", "take": 1,
+      "what": "경비원 포기 대사",
+      "text": "[sighs, tired] Nothing. Getting old.",
+      "post": {"op": "voice", "max": 3.5, "vol": 0.9, "room": 0.2}
+    },
+    {
+      "id": "vo_guard_alert_1", "kind": "tts", "take": 1,
+      "what": "경비원 발견 대사",
+      "text": "[shouting, angry] Hey!",
+      "post": {"op": "voice", "max": 1.5, "vol": 1.0, "room": 0.25}
+    },
+    {
+      "id": "vo_guard_alert_2", "kind": "tts", "take": 1,
+      "what": "경비원 발견 대사",
+      "text": "[shouting, commanding] Stop right there!",
+      "post": {"op": "voice", "max": 2.5, "vol": 1.0, "start_db": -18, "room": 0.25}
+    },
+    {
+      "id": "vo_guard_alert_3", "kind": "tts", "take": 1,
+      "what": "경비원 발견 대사",
+      "text": "[shouting, urgent] I see you!",
+      "post": {"op": "voice", "max": 2.0, "vol": 1.0, "room": 0.25}
+    },
+    {
+      "id": "vo_guard_radio_1", "kind": "tts", "take": 1,
+      "what": "무전 대사 (무전기 스피커 가공)",
+      "text": "[calm, bored, radio report] Unit two, all quiet on the east side.",
+      "post": {"op": "radio", "max": 4.4, "vol": 0.8}
+    },
+    {
+      "id": "vo_guard_radio_2", "kind": "tts", "take": 1,
+      "what": "무전 대사 (무전기 스피커 가공)",
+      "text": "[calm, tired, radio report] Copy that. Heading back to the workshop.",
+      "post": {"op": "radio", "max": 4.4, "vol": 0.8}
+    },
+    {
+      "id": "loop_amb_night", "kind": "sfx", "seconds": 30, "influence": 0.5, "loop": true, "take": 1,
+      "what": "밤의 실내 — 룸톤, 창밖 바람, 가끔 먼 삐걱, 느린 시계 초침",
+      "prompt": "Quiet interior room tone of an old wooden workshop at night, faint wind outside the windows, a slow old wall clock ticking softly, an occasional distant wood creak, calm, no music, no voices",
+      "post": {"op": "loop", "xfade": 0.03, "rms": -27, "bitrate": 96, "vol": 0.6}
+    },
+    {
+      "id": "loop_alarm", "kind": "sfx", "seconds": 22, "influence": 0.6, "loop": true, "take": 1,
+      "what": "건물 경보 — 전기 비상벨이 계속 울림",
+      "prompt": "An old building security alarm, a loud electric alarm bell ringing continuously without pause, steady, urgent, interior, no music",
+      "post": {"op": "loop", "xfade": 0.03, "rms": -20, "bitrate": 96, "vol": 0.5}
+    },
+    {
+      "id": "loop_radio_static", "kind": "sfx", "seconds": 22, "influence": 0.6, "loop": true, "take": 1,
+      "what": "무전 잡음 — 치직거림 + 희미한 목소리",
+      "prompt": "Shortwave radio static hiss with crackle and faint unintelligible distant voices drifting in and out, vintage analogue radio, steady",
+      "post": {"op": "loop", "xfade": 0.03, "rms": -24, "bitrate": 96, "vol": 0.5}
+    },
+    {
+      "id": "loop_music_title", "kind": "music", "seconds": 75, "take": 1,
+      "what": "타이틀/메뉴 — 느리고 신비로운 오르골 + 낮은 현",
+      "prompt": "Instrumental title theme for a quiet night-time safe-cracking game. D minor, 72 BPM, 4/4. A delicate antique music box plays a slow, mysterious, slightly melancholic lullaby melody over warm sustained low strings (cello and double bass). Nostalgic, a grandfather's old workshop at night, cinematic, intimate, lots of space. No drums, no vocals. Starts immediately with the melody, steady and loopable, no build-up, no big ending.",
+      "post": {"op": "music", "bpm": 72, "bars": 12, "from": 29, "xfade_beats": 2, "rms": -21, "bitrate": 128, "vol": 0.6}
+    },
+    {
+      "id": "loop_music_stealth", "kind": "music", "seconds": 75, "take": 2,
+      "what": "잠입 배경 — 성긴 피치카토와 여린 펄스, 빈 공간이 많음",
+      "prompt": "Instrumental stealth underscore for a quiet heist game. D minor, 100 BPM, 4/4. Very sparse and light: soft pizzicato violas and cellos in the middle register playing a short tiptoeing motif, a few muted celesta and felt-piano notes, a faint soft shaker pulse, lots of silence and space. Low tension, patient, sneaking at night through an old wooden workshop. Quiet dynamics throughout, clear on small speakers, no heavy bass. No drums, no vocals, no build-up, no intro, no ending: a steady loopable texture.",
+      "post": {"op": "music", "bpm": 100, "bars": 20, "from": 10, "xfade_beats": 2, "rms": -23, "bitrate": 128, "vol": 0.45}
+    },
+    {
+      "id": "loop_music_tense", "kind": "music", "seconds": 75, "take": 1,
+      "what": "긴장 레이어 — 잠입과 같은 템포·조성, 더 팽팽함",
+      "prompt": "Instrumental suspense underscore for a quiet heist game, a guard is close. D minor, 100 BPM, 4/4. Sparse pizzicato double bass pulse on the beat, quiet tremolo high strings held in dissonance, a low heartbeat-like timpani pulse, uneasy violin harmonics. Tense and restrained, holding its breath, someone is approaching. No big drums, no vocals, no melody hook, no intro, no ending: a steady loopable texture.",
+      "post": {"op": "music", "bpm": 100, "bars": 20, "from": 10, "xfade_beats": 2, "rms": -22, "bitrate": 128, "vol": 0.5}
+    },
+    {
+      "id": "loop_music_escape", "kind": "music", "seconds": 75, "take": 1,
+      "what": "경보/탈출 — 몰아치는 타악 + 금관, 같은 조성",
+      "prompt": "Instrumental chase music for a heist game, the alarm is ringing and the thief runs for the exit. D minor, 100 BPM, 4/4. Driving urgent percussion: taiko and snare ostinato in sixteenth notes, staccato low brass stabs, fast spiccato strings. Urgent, cinematic, relentless. No vocals, no intro, no breakdown, no ending: full intensity from the first bar, steady and loopable.",
+      "post": {"op": "music", "bpm": 100, "bars": 20, "from": 10, "xfade_beats": 2, "rms": -19, "bitrate": 128, "vol": 0.6}
+    }
+  ]
+}

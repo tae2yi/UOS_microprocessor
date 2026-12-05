@@ -6,6 +6,7 @@
 예시 art 폴더(방 4개 블록아웃 + 계약 규격대로의 빈 그림)를 임시 폴더에 만들어
 통과하는지 보고, 한 군데씩 일부러 틀리게 바꿔 실패하는지 봅니다.
 기본 예시는 카메라 B(12/05) 다 끝난 상태: camera.csv 4개 방, 방 그림·_n·_z, fg 없음, lens.csv.
+밤 분위기 층(_a, 12/06)은 선택이라 기본 예시에는 없고, 그 시험에서만 따로 씁니다.
 legacy=True 는 예전(55° 카메라, 800×1280 방 그림 + 잘라 낸 fg) 상태입니다.
 예시만 따로 만들어 보려면:  python3 tools/test_check_assets.py --write-example 폴더
 """
@@ -538,6 +539,76 @@ class CheckAssetsTest(unittest.TestCase):
         write_example(self.art)
         write_png(os.path.join(self.art, "render", "spr_guard.png"), 640, 512, True)
         self.assertFails("크기 640×512 (기대 960×768)")
+
+    # ---- 밤 분위기 층 bg_room_<방>_a.png (12/06 ingame spec §2: 방마다 선택)
+    AMBIENT = (20, 30, 40)               # 어두운 청록: 밝기 약 11%
+
+    def write_ambient(self, rooms=("corridor", "workroom", "storage", "vault"), size=ROOM_B, alpha=False, fill=None):
+        for room in rooms:
+            write_png(os.path.join(self.art, "render", "bg_room_%s_a.png" % room), size[0], size[1], alpha,
+                      fill=(self.AMBIENT if fill is None else fill) + ((255,) if alpha else ()))
+
+    def test_ambient_passes(self):
+        write_example(self.art)
+        self.write_ambient()
+        rep = self.run_check(strict=True)
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(rep.warnings, [])
+        self.assertTrue(any("밤 분위기 층 4장" in m for m in rep.infos))
+
+    def test_ambient_is_optional_per_room(self):
+        """없는 방이 있어도 대기·오류가 아님 (strict 에서도)."""
+        write_example(self.art)
+        self.write_ambient(rooms=("corridor",))
+        rep = self.run_check(strict=True)
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(rep.warnings, [])
+        self.assertEqual(rep.pending, [])
+
+    def test_ambient_not_counted_in_fullscreen(self):
+        """예전 800×1280 방 그림이어도 _a 는 전체화면 25장에 세지 않음 (_n, _z 와 같음)."""
+        write_example(self.art, legacy=True)
+        before = " ".join(map(str, self.run_check().infos))
+        self.write_ambient(size=(800, 1280))
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        after = " ".join(map(str, rep.infos))
+        full = lambda t: re.search(r"전체화면 (\d+)장", t).group(1)
+        self.assertEqual(full(before), full(after))
+
+    def test_ambient_wrong_size(self):
+        write_example(self.art)
+        self.write_ambient(rooms=("vault",), size=(800, 1280))
+        self.assertFails("bg_room_vault_a.png: 크기 800×1280 (기대 240×300)")
+
+    def test_ambient_rgba(self):
+        write_example(self.art)
+        self.write_ambient(rooms=("vault",), alpha=True)
+        self.assertFails("bg_room_vault_a.png: 투명이 필요 없는 그림인데 RGBA")
+
+    def test_ambient_without_base(self):
+        write_example(self.art, images={k: v for k, v in IMAGES.items() if k != "bg_room_vault.png"})
+        self.write_ambient(rooms=("vault",))
+        self.assertFails("짝이 되는 그림 bg_room_vault.png 이 없음")
+
+    def test_ambient_too_bright_or_dark_warns(self):
+        write_example(self.art)
+        self.write_ambient(rooms=("storage",), fill=(90, 100, 110))
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("너무 밝음" in m for _, m in rep.warnings), rep.warnings)
+        self.write_ambient(rooms=("storage",), fill=(2, 3, 4))
+        rep = self.run_check()
+        self.assertEqual(rep.errors, [])
+        self.assertTrue(any("너무 어두움" in m for _, m in rep.warnings), rep.warnings)
+
+    def test_ambient_outside_room_must_be_black(self):
+        """깊이 그림의 빈 곳(방 밖)에 빛이 있으면: 다른 카메라로 렌더했거나 방 밖을 안 지운 것."""
+        write_example(self.art)
+        write_png(os.path.join(self.art, "render", "bg_room_storage_z.png"), ROOM_B[0], ROOM_B[1], False,
+                  fill=(255, 255, 255))
+        self.write_ambient(rooms=("storage",))
+        self.assertFails("방 밖(깊이 그림의 빈 곳)인데 검정이 아닌 픽셀")
 
     def test_lens_missing_facing(self):
         write_example(self.art, lens=LENS_ROWS[:-1])
