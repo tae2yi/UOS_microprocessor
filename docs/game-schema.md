@@ -5,20 +5,33 @@
 >
 > 표시 규칙: **[확정 필요]** 는 보드 점검 후 정할 값, **(잠정)** 은 밸런스 조정으로 바뀔 수 있는 값입니다.
 > 코드에서는 모든 수치를 `GameConfig` 한 곳에 모아 두고 이 문서와 같은 이름을 씁니다.
+>
+> **12/05 최종 설계:** [story.md](story.md)의 맵 버전을 반영했습니다. 이번에 정한 것의 목록은 [project-overview.md §10](project-overview.md#10-최종-설계-결정-1205), 그림·좌표와의 약속은 [interface-contract.md](interface-contract.md)에 있습니다.
 
 ---
 
 ## 1. 게임 규칙 요약
 
-1. 금고 3개를 순서대로 연다. 금고마다 숫자 1~2개(각 0~99, **난이도에 따라**, §5.6)를 차례로 맞춘다.
-2. 다이얼(VR)을 돌리면 현재 숫자와 정답의 거리에 따라 진동이 달라진다. 정답이라 생각하면 **확정 버튼**.
-   - 맞으면 다음 숫자로, 틀리면 의심도 +`WRONG_PENALTY`.
-3. 다이얼 회전 속도가 `NOISE_SPEED` 를 넘으면 소음 → 의심도가 오른다.
-4. 경비원이 무작위로 순찰한다. LED가 하나씩 켜지며 다가오고(경고), 4개가 모두 켜지면 손전등이 비친다(감시).
-   감시 동안 **CDS를 가리고, 다이얼을 멈춰야** 한다. 어기면 의심도가 크게 오른다.
-5. 온습도센서에 입김을 불면 지문 힌트(금고당 1회): 현재 숫자의 **십의 자리**를 LCD에 보여 준다 (잠정).
-6. **청진기** 아이템(버튼): `STETHO_DURATION` 동안 진동 차이가 커지고 정답 칸에서 피에조 '딸깍' 소리가 난다. 게임당 `STETHO_COUNT` 회.
-7. 종료 조건: 3개 모두 열기(클리어) / 의심도 100(체포) / 시간 0(시간 초과).
+같은 `GameEngine`이 설정값 `MAP_ENABLED`에 따라 두 가지 판으로 돕니다. **금고만 버전을 먼저 완성**하고, 맵 버전을 그 위에 얹습니다 ([story.md §8](story.md#8-제작-우선순위-1205-확정)).
+
+| | 금고만 버전 (`MAP_ENABLED=false`) | 맵 버전 (`MAP_ENABLED=true`) |
+|---|---|---|
+| 용도 | 첫 완성 목표. 이것만으로 발표 가능 | 최종 목표 |
+| 잠금 | 다이얼 금고 3개를 차례로 | 작은 금고(다이얼) · 키패드 문 · 메인 금고(다이얼) (§5.10) |
+| 이동 | 없음 (금고 화면만) | 방 4개를 버튼으로 걸어 다님 (§5.7) |
+| 경비원 | 고정 주기 순찰 `CycleGuard` (§5.3.1) | 맵 위를 순찰하는 `MapGuard` (§5.3.2) |
+| 힌트 | 금고에 입김 → 현재 숫자의 십의 자리 (금고당 1회) | 물건을 살피고 입김 → 범위·자릿수 등, LCD에 메모로 남음 (§5.9) |
+| 청진기 | 처음부터 `STETHO_COUNT`회 | 작은 금고 안에서 얻은 뒤 `STETHO_COUNT`회 |
+| 끝 | 3개 열면 CLEAR | 메인 금고 → 경보 → 탈출 (§5.11) → 출구 도착 시 CLEAR |
+
+공통 규칙:
+
+1. 다이얼(VR)을 돌리면 현재 숫자와 정답의 거리에 따라 진동이 달라진다 (§5.5). 정답이라 생각하면 **확정 버튼**. 맞으면 다음 숫자로, 틀리면 의심도 +`WRONG_PENALTY`.
+2. 다이얼 회전 속도가 `NOISE_SPEED`를 넘으면 소음 → 의심도가 오른다. 금고만 버전은 순찰 시계가 당겨지고, 맵 버전은 경비원이 소리를 듣고 온다.
+3. CDS는 플레이어의 **손전등**이다. 가리면 꺼진다. 꺼져 있으면 경비원에게 잘 보이지 않지만 화면도 거의 보이지 않는다.
+4. 경비원이 지켜보는 동안 **CDS를 가리고 다이얼을 멈춰야** 한다. 어기면 의심도가 크게 오른다. 맵 버전에서는 경비원 시야 안에서 보이는 동안에도 의심도가 오른다.
+5. **청진기**(버튼): `STETHO_DURATION` 동안 한 단계 쉬운 진동 프로필 + 정답 칸에서 피에조 `CLICK`.
+6. 종료 조건: CLEAR / 의심도 100 또는 탈출 중 경비원에게 닿음 (CAUGHT) / 남은 시간 0 (TIMEOUT).
 
 ---
 
@@ -43,9 +56,9 @@
 | `CAUGHT_MOVE_PENALTY` | 30 | 의심도 | 감시 중 다이얼 움직임 (잠정) |
 | `CAUGHT_LIGHT_PENALTY` | 30 | 의심도 | 감시 중 CDS 노출 (잠정) |
 | `SUSPICION_DECAY` | 1 | 의심도/초 | 조용히 있으면 서서히 감소 (잠정) |
-| `GUARD_INTERVAL_SEC` | 15 ~ 30 | 초 | 순찰 간격 무작위 (잠정) |
-| `GUARD_WARN_STEP_MS` | 1000 | ms | LED 한 단계(2개)씩 켜지는 간격, 후반 금고일수록 짧게 (잠정) |
-| `GUARD_WATCH_MS` | 3000 | ms | 손전등 감시 시간 (잠정) |
+| ~~`GUARD_INTERVAL_SEC`~~ | ~~15 ~ 30~~ | 초 | **12/05 폐기.** 금고만 버전은 고정 주기 `CYCLE_GUARD_*`(§2.1), 맵 버전은 `MapGuard` |
+| ~~`GUARD_WARN_STEP_MS`~~ | ~~1000~~ | ms | **12/05 폐기.** `CYCLE_GUARD_STEPS_MS`로 대체 |
+| ~~`GUARD_WATCH_MS`~~ | ~~3000~~ | ms | **12/05 폐기.** 금고만 버전은 주기의 마지막 구간(26~28.4초)이 감시 |
 | `BREATH_DELTA_RH` | 8 | %RH | 실측: 입김 1회 +38.6%RH, +8% 도달 0.6초 (12/04) |
 | `BREATH_REARM_RH` | 8 | %RH | 기준선+이 값 아래로 내려오면 다시 감지 가능 (실측 약 29초). 기준선 완전 복귀는 46초 |
 | `BREATH_BASELINE_SEC` | 10 | 초 | 습도 기준선(이동평균) 창 |
@@ -56,6 +69,42 @@
 | `VIB_TICK_MS` | 10 | ms | 칸 넘어갈 때 틱(세기 100%). 5ms부터 느껴지고, 체험상 세기 적당 (12/04) |
 | `VIB_MIN_DUTY` | 20 | % | 200Hz에서 20%부터 느껴짐. 10kHz 커널 PWM에서 재확인 |
 
+
+### 2.1 맵 버전과 새 규칙 설정값 (12/05)
+
+| 이름 | 기본값 | 단위 | 비고 |
+|---|---|---|---|
+| `MAP_ENABLED` | true | — | false면 금고만 버전 |
+| `KEYPAD_ENABLED` | true | — | false면 작은 금고를 열 때 키패드 문도 같이 열림 (우선순위 2) |
+| `ESCAPE_ENABLED` | true | — | false면 메인 금고를 열면 바로 CLEAR (우선순위 2) |
+| `ENGINE_TICK_MS` | 50 | ms | 렌더 스레드는 스냅샷 사이를 보간 (§3.2) |
+| `PLAYER_SPEED` | 220 | px/초 | 화면 가로 기준. 세로는 × `VERTICAL_SCALE` (잠정) |
+| `VERTICAL_SCALE` | 0.82 | — | 카메라 55° 기준 ([work-split.md §5.1.1](work-split.md#511-맵-시점-규칙-1205-확정)) |
+| `PLAYER_FOOT_W` / `PLAYER_FOOT_H` | 40 / 20 | px | 플레이어 발 충돌 상자 |
+| `STEP_PX` | 40 | px | 버튼 드라이버 수정 전(뗌 이벤트 없음) 한 번 누를 때 이동 거리 |
+| `INTERACT_PX` | 60 | px | 물건 발자국과 이 거리 안이면 조사·열기 가능 |
+| `LIGHT_RADIUS_PX` | 260 | px | 손전등이 켜져 있을 때 밝은 원 반경 (화면 효과) |
+| `BUMP_NOISE_PX` / `BUMP_COOLDOWN_MS` | 300 / 1000 | px / ms | 손전등을 끈 채 장애물에 부딪힐 때 소음 반경, 최소 간격 (잠정) |
+| `DIAL_NOISE_PX` | 400 | px | 금고 앞 빠른 회전, 키패드 오답 소음 반경 (잠정) |
+| `ROOM_HOP_PX` | 500 | px | 다른 방까지 거리를 셀 때 방 하나를 건널 때마다 더하는 값 (§5.7) |
+| `GUARD_SPEED` / `GUARD_CHASE_SPEED` | 120 / 200 | px/초 | 추격은 플레이어(220)보다 느리게 (잠정) |
+| `GUARD_VIEW_DIST` / `GUARD_VIEW_ANGLE` | 380 / 70 | px / 도 | 시야 원뿔 거리와 전체 각도 (잠정) |
+| `GUARD_NEAR_PX` | 120 | px | 손전등을 꺼도 들키는 거리 |
+| `GUARD_LOOK_MS` | 3000 | ms | 소리 난 곳에서 둘러보는 시간 |
+| `GUARD_LOSE_MS` | 3000 | ms | 추격 중 이 시간 동안 안 보이면 놓침 |
+| `LED_DIST_PX` | 1400 / 1000 / 650 / 350 | px | 경비원 거리 → LED 단계 1·2·3·4가 되는 경계 (잠정) |
+| `SEEN_GAIN` | 25 | 의심도/초 | 맵에서 경비원에게 보이는 동안 (잠정) |
+| `CATCH_PX` | 60 | px | 탈출 중 경비원과 이 거리 안이면 체포 |
+| `ESCAPE_SEC` | 40 | 초 | 탈출 제한 시간 |
+| `KEYPAD_LEN` / `KEYPAD_PENALTY` | 3 / 15 | 키 / 의심도 | 키패드 코드 길이, 오답 벌점 (잠정) |
+| `KEYPAD_IDLE_MS` | 5000 | ms | 키패드 화면에서 입력이 없으면 맵으로 돌아감 |
+| `HINT_RANGE_WIDTH` | 20 / 20 / 30 / 30 | 칸 | 범위 힌트 폭, EASY / NORMAL / HARD / EXTREME (잠정) |
+| `HINT_CYCLE_MS` | 3000 | ms | 맵에서 LCD 1줄이 얻은 힌트를 돌아가며 보여 주는 간격 |
+| `CYCLE_GUARD_PERIOD_MS` | 28400 | ms | 금고만 버전 순찰 주기 ([story.md §4.4](story.md#44-경비원), PC 시제품 값) |
+| `CYCLE_GUARD_STEPS_MS` | 8000 / 15000 / 21000 / 26000 | ms | 주기 안에서 LED 단계 1·2·3·4가 시작되는 시각 |
+| `CYCLE_GUARD_PULL_MS` | 200 | ms | 빠른 회전 1회에 순찰 시계를 당기는 최대값. 단계 3 전까지만 |
+| `LONG_PRESS_MS` | 1000 | ms | 가운데 길게 = 일시정지 |
+
 ---
 
 ## 3. 게임 상태 구조
@@ -64,47 +113,89 @@
 
 ```java
 class GameState {
-    Phase   phase;            // §5 상태 머신
+    Phase   phase;            // §5.1
+    Mode    mode;             // §5.2, PLAYING·ESCAPE 안에서 지금 보이는 화면
     Difficulty difficulty;    // §5.6, 게임 시작 시 고정
-    int     safeIndex;        // 0..SAFE_COUNT-1, 현재 금고
-    int     digitIndex;       // 0..safes[safeIndex].code.length-1, 현재 맞추는 숫자
-    Safe[]  safes;            // SAFE_COUNT 개
-    int     dialValue;        // 0..DIAL_MAX, 현재 다이얼 숫자
+    long    seed;             // 정답·힌트 생성용. 발표 모드에서는 고정 시드 (§8.4)
+    Lock[]  locks;            // 금고만: DIAL×3 / 맵: [작은 금고 DIAL, 키패드 문 KEYPAD, 메인 금고 DIAL]
+    int     lockIndex;        // 금고만 버전: 지금 푸는 금고. 맵 버전은 focus로 정함
+    int     digitIndex;       // 지금 맞추는 숫자 (DIAL 잠금 안에서)
+    int     dialValue;        // 0..DIAL_MAX
     float   dialSpeed;        // 칸/초 (부호 없음)
-    boolean lightCovered;     // CDS 가림 여부
+    boolean lightCovered;     // CDS 가림 = 손전등 꺼짐
     float   suspicion;        // 0..100
     long    timeLeftMs;       // 남은 시간
-    Guard   guard;
-    int     stethoLeft;       // 남은 청진기 횟수
-    long    stethoUntilMs;    // 청진기 효과 종료 시각 (0이면 비활성)
-    Stats   stats;            // 점수 계산용 기록
+    long    escapeLeftMs;     // 탈출 남은 시간 (ESCAPE 단계만)
+    boolean stethoOwned;      // 맵 버전은 작은 금고를 열어야 true
+    int     stethoLeft;
+    long    stethoUntilMs;    // 0이면 비활성
+    Player  player;           // 맵 버전만
+    String  roomId;           // 플레이어가 있는 방
+    MapObj  focus;            // 조사 중인 물건 / 열고 있는 잠금 (MAP 모드면 null)
+    GuardModel guard;         // CycleGuard 또는 MapGuard (§5.3)
+    List<Hint> hints;         // 얻은 힌트 (LCD 메모, §5.9)
+    long    breathReadyAtMs;  // 입김을 다시 감지할 수 있는 예상 시각 (게이지 표시용)
+    Stats   stats;
 }
 
-class Safe {
-    int[]   code;                            // 정답 (게임 시작 시 무작위), 길이 = 난이도별 숫자 개수(1~2)
-    VibProfile profile;                      // §5.5 P1~P4, 난이도와 금고 순서로 결정 (§5.6)
-    int[]   entered;                         // 입력 확정값, 미입력 -1
+enum LockKind { DIAL, KEYPAD }
+class Lock {
+    LockKind kind;
+    String  objId;            // objects.csv id (금고만 버전은 safe1..safe3)
+    int[]   code;             // DIAL: 0..99 숫자 1~2개 / KEYPAD: 서로 다른 키 id 3개 (§5.10)
+    VibProfile profile;       // DIAL만. §5.5 P1~P4, §5.6에서 결정
+    int[]   entered;          // 입력 확정값, 미입력 -1
     boolean opened;
-    boolean hintUsed;                        // 입김 힌트 사용 여부 (금고당 1회)
+    boolean tensHintUsed;     // 금고만 버전의 입김 힌트 (금고당 1회)
 }
 
-class Guard {
-    GuardPhase phase;         // IDLE, WARNING, WATCHING, LEAVING
-    int     ledLevel;         // 0..4, 경비원 거리 단계 (LED는 8개라 단계당 2개씩: mask 0x03, 0x0F, 0x3F, 0xFF)
-    long    nextEventMs;      // 다음 단계 전환 시각
-    boolean violated;         // 이번 감시에서 이미 적발됐는지 (중복 감점 방지)
+class Player { float x, y; Dir facing; boolean moving; long lastBumpMs; }   // 발바닥 가운데, 방 픽셀 좌표
+
+class MapObj {                // objects.csv 한 줄 (불변, interface-contract.md §4.2)
+    String id, kind, room, inspect, hint, target;
+    int x, y, w, h, order;
+    boolean blocksMove, blocksSight;
+    boolean revealed;         // 조사 물건: 힌트를 이미 봤는지 (이 값만 바뀜)
 }
+
+enum HintKind { RANGE, DIGIT, RELATION, EXCLUDE, SMUDGE, ORDER, PATROL, DECOY, TENS }
+class Hint {
+    String lockId;            // S1, M, K
+    HintKind kind;
+    String memo;              // LCD용, 7자 이내 (§5.9)
+    String text;              // 화면용 한국어 문구
+    boolean real;             // DECOY는 false (점수의 힌트 수에 안 셈)
+}
+
+class Noise { String room; float x, y; int radiusPx; long tMs; }
+
+interface GuardModel {        // 두 구현이 같은 결과를 내서 출력·화면 코드는 하나
+    int     ledLevel();       // 0..4
+    boolean watching();       // 지금 플레이어를 지켜보는 중 (적발 판정, 금고 화면 효과)
+    void    tick(GameState s, long nowMs, float dt);
+    void    onNoise(Noise n, long nowMs);
+}
+class CycleGuard implements GuardModel { long cycleStartMs; boolean violated; }               // §5.3.1
+class MapGuard   implements GuardModel {                                                     // §5.3.2
+    String room; float x, y, dirDeg; GuardState state;
+    int waypoint; String targetRoom; float tx, ty; long lookUntilMs, lastSeenMs; boolean violated;
+}
+enum GuardState { PATROL, INVESTIGATE, LOOK, RETURN, CHASE }
 
 class Stats {
     long startMs, clearMs;
-    int  wrongCount, caughtCount, hintCount, stethoUsed;
+    int  wrongCount, keypadWrong, caughtCount, hintCount, stethoUsed;
     float maxSuspicion;
+    boolean escaped;
 }
 ```
 
+- 12/05 변경: `Safe` → `Lock`(다이얼·키패드 공용), `Guard` → `GuardModel` 두 구현, 맵·힌트 필드 추가.
+
 ### 3.2 공유 원칙
 - `GameState`는 GameEngine 스레드 소유입니다. 다른 스레드는 읽지도 쓰지 않고, **이벤트(§4.1)로만 입력**하고 **메시지(§4.2, §4.3)로만 결과를 받습니다.**
-- UI에는 매 틱마다 불변 스냅샷(`UiSnapshot`)을 복사해 Handler로 보냅니다.
+- 렌더 스레드(GLSurfaceView)에는 매 틱(`ENGINE_TICK_MS`)마다 불변 스냅샷 `RenderSnapshot`을 만들어 `volatile` 참조로 바꿔 끼웁니다. 렌더 스레드는 최근 두 스냅샷 사이를 보간해 캐릭터를 부드럽게 움직입니다. 잠금이나 큐가 필요 없습니다.
+- `GameEngine`은 시각(`Clock`)과 난수(`Random(seed)`)를 밖에서 받습니다. 같은 시드와 입력이면 같은 판이 나와서, 발표용 판을 고정하거나 PC에서 규칙만 따로 돌려 볼 수 있습니다 ([story.md §10](story.md#10-pc-시제품에서-가져온-아이디어) 4번).
 
 ---
 
@@ -125,6 +216,9 @@ class Stats {
 | `BUTTON` | ButtonThread | `id`(1..5), `pressed`, `tKernelUs` | 커널 드라이버 read (§7.2) |
 | `TICK` | GameEngine 자체 | `nowMs` | 50ms 마다 (큐 poll 타임아웃) |
 | `NET_*` | NetThread (확장) | §8 참고 | 2인 대전 |
+
+- **터치 대체 입력**(발표 모드, §8.4)은 UI 스레드가 같은 이벤트(`LIGHT_COVERED`, `LIGHT_EXPOSED`, `BREATH_DETECTED`)를 보냅니다. GameEngine은 출처를 구분하지 않습니다.
+- 맵 이동은 `BUTTON`의 눌림·뗌으로 판단합니다. 뗌 이벤트는 버튼 드라이버 수정(§7.2)이 있어야 오므로, 수정 전에는 한 번 누를 때 `STEP_PX`씩 움직입니다.
 
 ```java
 final class GameEvent {
@@ -152,14 +246,13 @@ final class GameEvent {
 | `STEP_MOVE` | `steps`, `dir`, `intervalUs` | step |
 | `EEPROM_SAVE` | `Ranking` | eeprom (§6) |
 
-### 4.3 UI 메시지 `UiMsg` (GameEngine → UI Handler)
+### 4.3 화면 출력 (GameEngine → 렌더 스레드 / UI)
 
-| what | obj | 용도 |
+| 통로 | 내용 | 용도 |
 |---|---|---|
-| `MSG_SNAPSHOT` | `UiSnapshot` | 상태 표시(디버그 값 포함) |
-| `MSG_PHASE` | `Phase` | 화면 전환 |
-| `MSG_RANK_INPUT` | `score` | 이니셜 입력 화면 표시 |
-| `MSG_ERROR` | `String` | 장치 열기 실패 등 |
+| `RenderSnapshot` (volatile 참조, 매 틱) | phase, mode, 방, 플레이어·경비원 위치와 방향, 손전등, 경비원 상태(`?`/`!`), 소음 원, 조사 아이콘, 다이얼 값, 금고 화면 효과 세기, 탈출 시간, 보드 출력 미러(발표 모드) | 모든 게임 화면 |
+| `MSG_RANK_INPUT` (Handler) | `score` | 이니셜 입력 (화면은 GL로 그리고 입력은 다이얼·버튼) |
+| `MSG_ERROR` (Handler) | `String` | 장치 열기 실패 등, 안드로이드 기본 대화상자 |
 
 ---
 
@@ -168,48 +261,96 @@ final class GameEvent {
 ### 5.1 게임 단계 `Phase`
 
 ```
-           BUTTON(확정)                 3초 카운트다운
- BOOT ──▶ TITLE ─────────────▶ READY ─────────────────▶ PLAYING ◀──────┐
-  │                                                     │  │  ▲        │
-  │ 장치 열기 실패                         BUTTON(일시정지)│  │  │ BUTTON(일시정지)
-  ▼                                                     │  ▼  │        │
- ERROR                                                  │ PAUSED       │
-                                                        │              │
-                    금고 3개 열림 ──────────────────────┼──▶ CLEAR ───┐ │
-                    suspicion ≥ 100 ───────────────────┼──▶ CAUGHT ──┤ │
-                    timeLeft ≤ 0 ──────────────────────┴──▶ TIMEOUT ─┤ │
-                                                                      ▼ │
-                              RESULT (점수, 랭킹 진입 시 이니셜 입력) ──▶ TITLE
- 어느 단계에서든 BUTTON(재시작) 길게 1초 ──▶ READY
+ BOOT ─▶ TITLE ──START──▶ DIFFICULTY ──가운데──▶ INTRO ──가운데──▶ READY (3초) ──▶ PLAYING ──┐
+  │        │  ▲                                                                              │ 메인 금고 열림
+  │        │  └── HOW_TO / RANKING                                                           │ (맵 버전, ESCAPE_ENABLED)
+  ▼        │                                                                                 ▼
+ ERROR     │                                                                              ESCAPE
+           │   CLEAR   : 금고만 버전 3개 열림 / 맵 버전 출구 도착 (ESCAPE 꺼짐이면 메인 금고 열림)
+           │   CAUGHT  : 의심도 100 / 탈출 중 경비원에게 닿음
+           │   TIMEOUT : timeLeft 0 / escapeLeft 0
+           └────────── RESULT (점수, 랭킹 진입 시 이니셜 입력) ◀───────────────────────────────┘
+
+ PLAYING·ESCAPE 에서 가운데 버튼 길게(LONG_PRESS_MS) ─▶ PAUSED  (가운데: 재개 / 아래: 재시작 / 왼쪽: 타이틀로)
 ```
 
-### 5.2 PLAYING 내부: 금고 진행
+- READY 3초 동안 CDS 밝음 기준(`cdsBright`)과 습도 기준선을 잽니다. 이때 CDS를 가리지 말라는 안내를 띄웁니다.
+- INTRO는 시작 문구 4줄([storyboard 3번](reference/storyboard.md)). 금고만 버전도 같은 문구를 씁니다.
+
+### 5.2 PLAYING 내부: 화면 모드 `Mode`
+
+| Mode | 화면 | 들어가기 | 나가기 |
+|---|---|---|---|
+| MAP | 방 (세미 탑뷰) | 시작, 다른 모드에서 나옴 | 조사 물건 앞 가운데 → INSPECT, 금고 앞 → SAFE, 키패드 문 앞 → KEYPAD |
+| INSPECT | 물건 확대 | 조사 물건 앞에서 가운데 | 가운데 → MAP |
+| SAFE | 금고 화면 (다이얼) | 잠긴 금고 앞에서 가운데 | 아래 → MAP, 잠금이 풀리면 OPENING |
+| KEYPAD | 키패드 확대 | 잠긴 키패드 문 앞에서 가운데 | 3키 입력 후 판정 → MAP 또는 OPENING, `KEYPAD_IDLE_MS` 무입력 → MAP |
+| OPENING | 금고·문 열림 연출 (약 2초) | 잠금이 풀림 | MAP. 메인 금고면 ESCAPE (`ESCAPE_ENABLED`) |
+
+- 금고만 버전은 SAFE와 OPENING만 씁니다. OPENING이 끝나면 다음 금고의 SAFE로 갑니다.
+- OPENING 동안에는 타이머와 경비원이 멈춥니다.
+- 맵 버전에서 작은 금고와 키패드 문은 아무 순서로 풀어도 됩니다. 메인 금고는 키패드 문이 열려야 갈 수 있습니다.
+
+SAFE 안에서 다이얼 진행:
 
 ```
 DIALING ──BUTTON(확정), 정답──▶ (digitIndex+1)
-   │                               └─ 금고의 숫자(1~2개) 모두 맞음 ─▶ SAFE_OPENING (스텝모터·성공음, 약 2초) ─▶ 다음 금고 DIALING
+   │                               └─ 이 잠금의 숫자(1~2개) 모두 맞음 ─▶ OPENING (스텝모터·성공음, 약 2초)
    └──BUTTON(확정), 오답──▶ suspicion += WRONG_PENALTY, 실패음, DIALING 유지
 ```
-SAFE_OPENING 동안에는 타이머와 경비원이 멈춥니다.
 
-### 5.3 경비원 `GuardPhase`
+금고 화면 효과 ([reference/README.md](reference/README.md#화면-ui-원칙-1204-결정), 시안 07~09):
 
-| 현재 | 조건 | 다음 | 출력 |
+| 조건 | 효과 |
+|---|---|
+| `guard.ledLevel()` 3 이상 또는 `watching()` | 왼쪽 문틈 빛줄기(세기 ∝ 단계) + 가장자리 붉은 비네트 |
+| 손전등 꺼짐 (`lightCovered`) | 흑백 + 어둡게 |
+| 청진기 사용 중 | 화면 위쪽에 청진기 아이콘과 남은 시간 막대 |
+
+### 5.3 경비원
+
+두 구현 모두 `ledLevel()`(0..4)과 `watching()`을 내고, LED·화면 효과·적발 판정은 이 두 값만 봅니다.
+
+#### 5.3.1 `CycleGuard` (금고만 버전)
+
+12/05 결정: 무작위 간격 대신 **고정 주기**로 돕니다. 발표 리허설에서 타이밍을 맞추기 쉽습니다 ([story.md §4.4](story.md#44-경비원)).
+
+| 주기 안 시각 | LED 단계 | 상태 | 출력 |
 |---|---|---|---|
-| IDLE | `now ≥ nextEventMs` | WARNING (ledLevel=1) | LED 1개, 발소리 피에조 |
-| WARNING | `GUARD_WARN_STEP_MS` 경과, ledLevel<4 | WARNING (ledLevel+1) | LED 하나 더 |
-| WARNING | ledLevel==4 | WATCHING | LED 4개 깜빡임, 진동 정지 |
-| WATCHING | `DIAL_CHANGED` 또는 `!lightCovered` (첫 1회) | WATCHING (violated=true) | 의심도 += 해당 페널티, 경고음 |
-| WATCHING | `GUARD_WATCH_MS` 경과 | LEAVING | LED 하나씩 꺼짐 |
-| LEAVING | ledLevel==0 | IDLE (`nextEventMs` = now + 무작위 간격) | — |
+| 0 ~ 8초 | 0 | 조용 | — |
+| 8 ~ 15초 | 1 | 접근 | LED 2개, 발소리 피에조 |
+| 15 ~ 21초 | 2 | 접근 | LED 4개 |
+| 21 ~ 26초 | 3 | 접근 | LED 6개 |
+| 26 ~ 28.4초 | 4 | **감시** (`watching()=true`) | LED 8개 깜빡임, 진동 정지 |
 
-WATCHING 진입 순간 CDS가 이미 가려져 있지 않아도 0.5초 유예(잠정)를 줍니다.
+- 감시 중 `DIAL_CHANGED` 또는 CDS 노출(첫 1회) → `CAUGHT_MOVE_PENALTY` / `CAUGHT_LIGHT_PENALTY`, 경고음 (`violated`로 중복 방지). 감시 시작 0.5초는 유예 (잠정).
+- 다이얼을 `NOISE_SPEED`보다 빨리 돌리면 그때마다 주기 시계를 최대 `CYCLE_GUARD_PULL_MS` 앞당깁니다. 단계 3이 되기 전까지만 적용합니다.
+
+#### 5.3.2 `MapGuard` (맵 버전)
+
+| 상태 | 하는 일 | 다음 |
+|---|---|---|
+| PATROL | `patrol` 순찰점을 `order` 순서대로 돌기 (`GUARD_SPEED`) | 소음을 들음 → INVESTIGATE / 플레이어를 봄 → INVESTIGATE(플레이어 위치), 탈출 중이면 CHASE |
+| INVESTIGATE | 소음 위치로 이동. 방이 다르면 문을 거쳐 감 | 도착 → LOOK / 도중에 플레이어를 봄 → 그 위치로 목표 변경 |
+| LOOK | `GUARD_LOOK_MS` 동안 좌우로 둘러봄 | 끝 → RETURN |
+| RETURN | 가장 가까운 순찰점으로 | 도착 → PATROL |
+| CHASE | 탈출 중 플레이어 쪽으로 `GUARD_CHASE_SPEED` | `GUARD_LOSE_MS` 동안 못 보면 → INVESTIGATE(마지막 본 위치) |
+
+- **듣기:** 소음 반경 안이면 듣습니다. 거리는 §5.7의 방 거리.
+- **보기:** 같은 방 + 시야 원뿔 안(거리 `GUARD_VIEW_DIST`, 정면 ±`GUARD_VIEW_ANGLE`/2) + 시선이 `blocks_sight` 사각형에 막히지 않음 + (손전등 켜짐 또는 거리 < `GUARD_NEAR_PX`).
+- **보이는 동안:** `suspicion += SEEN_GAIN × dt`, 경비원 머리 위 `!`. 소리를 듣고 오는 중에는 `?`.
+- **금고·키패드 앞에서:** `watching()`(같은 방, 플레이어가 시야각 안)이면 CycleGuard의 감시와 같은 규칙으로 다이얼 움직임·CDS 노출을 1회 적발합니다.
+- **LED:** 플레이어까지 거리를 `LED_DIST_PX` 경계로 나눠 0~4단계 (멀면 0). 보는 중이면 4단계로 깜빡임.
+- **문:** 문에 닿으면 상대 방의 도착점에 나타납니다. 경비원도 화면에는 같은 방에 있을 때만 보입니다.
+- 순찰점 사이는 곧게 걷습니다. 그래서 배치에서 순찰점 사이 직선에 장애물이 없어야 합니다 ([interface-contract.md §4.2](interface-contract.md#42-artmapobjectscsv)).
 
 ### 5.4 의심도 갱신 (매 TICK)
 
 ```
 suspicion += max(0, dialSpeed - NOISE_SPEED) * NOISE_GAIN * dt
-suspicion -= SUSPICION_DECAY * dt         // guard가 IDLE이고 소음 없을 때만
+suspicion -= SUSPICION_DECAY * dt         // guard.ledLevel()==0 이고 소음·적발이 없을 때만
+suspicion += SEEN_GAIN * dt               // 맵 버전, 경비원에게 보이는 동안 (§5.3.2)
+// ESCAPE 단계에서는 의심도를 갱신하지 않음 (§5.11)
 suspicion  = clamp(suspicion, 0, 100)
 if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 ```
@@ -234,7 +375,9 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 - **청진기** 사용 중에는 한 단계 쉬운 프로필(P2→P1, P3→P2, P4→P2)로 바꾸고, 정답 칸에서 피에조 `CLICK`을 냅니다.
 - 위 수치는 1명이 몇 판씩 해 본 결과입니다. 팀원 체험과 커널 hrtimer PWM으로 바꾼 뒤 다시 확인합니다.
 
-### 5.6 난이도
+### 5.6 난이도 (금고만 버전)
+
+맵 버전의 배분은 §5.10에 따로 있습니다.
 
 | 난이도 | 금고당 숫자 | 금고 1 / 2 / 3 프로필 | 제한 시간 | 비고 |
 |---|---|---|---|---|
@@ -245,6 +388,86 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 
 - 금고당 숫자는 **최대 2개**로 고정 결정(12/04)입니다. 위 배분과 제한 시간은 잠정이며 밸런스 조정 대상입니다.
 - 난이도는 랭킹에 같이 저장합니다(§6 `flags` bit3~4).
+
+
+### 5.7 맵 이동과 충돌 (맵 버전)
+
+- 방은 `corridor` · `workroom` · `storage` · `vault` 4개이고, 한 방이 한 화면입니다. 좌표는 방 그림(800×1280)의 픽셀입니다 ([interface-contract.md §4](interface-contract.md#4-좌표표)).
+- **걷기:** 방향 버튼을 누르고 있는 동안 `PLAYER_SPEED`로 걷고, 세로 성분은 × `VERTICAL_SCALE`. 두 버튼을 함께 누르면 대각선(속도 정규화).
+- **충돌:** 발 상자(`PLAYER_FOOT_W×H`)와 `blocks_move` 사각형. x와 y를 따로 움직여 벽을 따라 미끄러집니다.
+- **부딪힘 소음:** 손전등이 꺼진 채 이동이 막히면 `BUMP_NOISE_PX` 소음 (`BUMP_COOLDOWN_MS`마다 최대 1번).
+- **문:** 발 상자가 `door`에 닿으면 `target` 방의 도착점으로 옮기고, 0.3초 어두워졌다 밝아집니다. `keypad_door`는 열리기 전까지 벽입니다.
+- **조사:** 가운데 버튼을 누르면 `INTERACT_PX` 안의 가장 가까운 조사 물건·금고·키패드 문을 엽니다. 그 거리 안에 들어가면 물건 위에 아이콘이 뜹니다.
+- **방 거리** (소음 듣기, LED): 같은 방이면 직선거리. 다르면 `내 위치→내 방 문` + `ROOM_HOP_PX × (건너는 방 수 − 1)` + `상대 방 문→상대 위치`. 방 연결은 `door` 물체로 찾습니다.
+- **화면:** 손전등이 켜져 있으면 플레이어 둘레 `LIGHT_RADIUS_PX`와 바라보는 쪽 원뿔만 밝고, 꺼져 있으면 화면 전체가 어둡고 흑백입니다. 경비원의 손전등 원뿔은 항상 색이 남습니다. 플레이어 빛은 주황, 경비원 빛은 흰색·파랑입니다.
+- **그리는 순서:** `bg_room` → (`fg` 물체와 캐릭터를 발자국 아래쪽 y 순으로) → 어둠·손전등 → 아이콘·소음 원 → 화면 효과 ([work-split.md §5.1.1](work-split.md#511-맵-시점-규칙-1205-확정)).
+
+### 5.8 조사 (INSPECT)
+
+- 먼지 물건(`inspect_dust`): 확대 화면에서 `BREATH_DETECTED`가 오면 먼지 레이어가 1초에 걸쳐 걷히고 힌트가 드러납니다. 입김을 다시 감지할 수 있을 때까지 화면 아래에 "숨 고르는 중" 게이지를 보여 줍니다 (`breathReadyAtMs`).
+- 깨끗한 물건(`inspect_clean`): 손전등이 켜져 있으면 바로 보입니다. 꺼져 있으면 "너무 어둡다"는 한 줄만.
+- 한 번 드러난 물건은 `revealed`가 되어 다시 볼 때 바로 보입니다.
+
+### 5.9 힌트 (맵 버전)
+
+판이 시작될 때 정답과 시드로 힌트를 만들어 `objects.csv`의 `hint` 자리(`S1`, `M`, `K`, `PATROL`, `DECOY`)에 넣습니다. 그림에는 글씨 자리만 비어 있고, 글씨는 앱이 `inspect.csv`의 사각형에 그립니다.
+
+| 종류 | 내용 | LCD 메모 | 화면 문구 예시 |
+|---|---|---|---|
+| RANGE | 답을 포함하는 폭 `HINT_RANGE_WIDTH` 구간 (위치는 무작위로 밀림) | `S1 40-59` | 40 ~ 59 |
+| DIGIT | 끝자리 | `S1 _7` | 끝자리 7 |
+| RELATION | 숫자 2개짜리: 크기 관계 또는 합 | `M 1<2`, `M +87` | 둘째가 더 크다 / 두 수의 합 87 |
+| EXCLUDE | 답이 없는 쪽 구간 (수집가가 고용한 열쇠공 메모) | `S1 !<40` | 40 아래는 전부 해 봄 |
+| SMUDGE | 키패드 지문 자국 (키패드 화면에서 손전등으로 보임, §5.10) | `K UDC` | — |
+| ORDER | 키패드 누르는 순서 (화살표 표식) | `K C>U>D` | 화살표 그림 |
+| PATROL | 경비원 순찰 경로를 20초간 맵에 점선으로 표시 | — | 순찰 일지 |
+| DECOY | 단서 없음, 할아버지의 한마디 | — | "잘 왔다" 같은 한 줄 |
+| TENS | 금고만 버전: 금고에 입김 → 십의 자리 | `HINT: 3x` | — |
+
+종류 배정 (같은 잠금의 자리가 여럿이면 표의 순서대로 채움):
+
+| 난이도 | 작은 금고 `S1` | 메인 금고 `M` |
+|---|---|---|
+| EASY | RANGE, DIGIT | RANGE, DIGIT |
+| NORMAL | RANGE, DIGIT | RANGE, RELATION |
+| HARD | DIGIT, EXCLUDE | RELATION, EXCLUDE |
+| EXTREME | EXCLUDE, RANGE | RELATION, EXCLUDE |
+
+- 진짜 힌트(DECOY가 아닌 것)를 하나 얻을 때마다 `hintCount`가 1 오릅니다.
+- 김 서린 유리 진열장(4초만 보이고 LCD에 안 남는 힌트)은 우선순위 3입니다 ([story.md §4.3](story.md#43-먼지-불기-습도센서)).
+
+### 5.10 잠금 구성과 키패드 (맵 버전)
+
+| 잠금 | 위치 | 방식 | 열면 |
+|---|---|---|---|
+| 작은 금고 `safe_small` (DIAL) | workroom | §5.5 | 청진기 획득 (`stethoOwned`) |
+| 키패드 문 `keypad_door` (KEYPAD) | storage ↔ vault | 아래 | vault로 가는 길이 열림 |
+| 메인 금고 `safe_main` (DIAL) | vault | §5.5 | 노트·편지 획득 → ESCAPE |
+
+맵 버전 난이도 (§5.6의 금고만 버전 표와 따로 둠, 잠정):
+
+| 난이도 | 작은 금고 | 메인 금고 | 제한 시간 |
+|---|---|---|---|
+| EASY | 숫자 1개, P1 | 숫자 1개, P2 | 300초 |
+| NORMAL | 숫자 1개, P1 | 숫자 2개, P2 | 300초 |
+| HARD | 숫자 2개, P2 | 숫자 2개, P3 | 300초 |
+| EXTREME | 숫자 2개, P4 | 숫자 2개, P4 | 420초 |
+
+키패드:
+- 화면의 키패드는 **보드 버튼과 같은 십자 배치 5키**(U, D, L, R, C)입니다. 보드 버튼 하나가 키 하나입니다.
+- 코드는 **서로 다른 키 3개의 순서**(60가지)입니다.
+- 손전등이 켜져 있으면 코드에 든 3개 키에 지문 자국이 보입니다(SMUDGE, 깨끗한 흔적이라 입김이 필요 없음). 순서는 다른 방 먼지 물건의 화살표 표식(`hint=K`, ORDER)에서 얻습니다.
+- 키 3개를 누르면 판정합니다. 맞으면 OPENING. 틀리면 의심도 +`KEYPAD_PENALTY`, `DIAL_NOISE_PX` 소음, 실패음, MAP으로 돌아갑니다.
+- 키패드 화면에서는 버튼이 모두 키라서 나가기 버튼이 없습니다. `KEYPAD_IDLE_MS` 동안 입력이 없으면 MAP으로 돌아갑니다.
+
+### 5.11 탈출 (ESCAPE)
+
+1. 메인 금고 OPENING: 스텝모터 한 바퀴(50스텝), 성공 멜로디.
+2. ESCAPE 시작: `escapeLeftMs = ESCAPE_SEC`, FND가 탈출 시간으로 바뀜, LED 8개 전부 깜빡임, 화면 전체 붉은 톤 + 화면 위쪽에 탈출 시간 (이때만 화면에 시간을 그림).
+3. 의심도는 갱신하지 않습니다. `MapGuard`는 플레이어 위치를 알고 CHASE로 바뀝니다.
+4. 경비원과 거리 < `CATCH_PX` → CAUGHT. 손전등을 끄고 시야에서 벗어나 `GUARD_LOSE_MS`가 지나면 경비원이 놓칩니다.
+5. `corridor`의 `exit`에 닿으면 CLEAR(`escaped=true`). `escapeLeftMs`가 0이면 TIMEOUT.
+6. 지름길 다이얼(뒷문, 숫자 1개)은 우선순위 3입니다 ([story.md §7.3](story.md#73-메인-금고)).
 
 ---
 
@@ -267,10 +490,10 @@ EEPROM 시작 주소 `0x000`부터 64바이트 사용. 리틀 엔디언.
 | 오프셋 | 크기 | 필드 | 설명 |
 |---|---|---|---|
 | 0 | 3 | `initials` | 영문 대문자 3자 (버튼/다이얼로 입력) |
-| 3 | 1 | `safesOpened` | 0..3 |
+| 3 | 1 | `safesOpened` | 연 잠금 수 0..3 (맵 버전은 키패드 문 포함) |
 | 4 | 2 | `clearSec` | 걸린 시간(초), 미클리어 시 0xFFFF |
 | 6 | 1 | `maxSuspicion` | 0..100 |
-| 7 | 1 | `flags` | bit0 힌트 사용, bit1 청진기 사용, bit2 2인 모드, bit3~4 난이도(0 EASY ~ 3 EXTREME) |
+| 7 | 1 | `flags` | bit0 힌트 사용, bit1 청진기 사용, bit2 2인 모드, bit3~4 난이도(0 EASY ~ 3 EXTREME), bit5 맵 버전, bit6 탈출 성공 |
 | 8 | 2 | `score` | 0..65535 |
 
 - magic 또는 CRC가 맞지 않으면 빈 랭킹으로 초기화합니다.
@@ -281,10 +504,13 @@ EEPROM 시작 주소 `0x000`부터 64바이트 사용. 리틀 엔디언.
 **점수 (잠정)**
 ```
 score = safesOpened × 1000
-      + (CLEAR일 때) timeLeftSec × 5
+      + (탈출 성공) 1000
+      + (CLEAR일 때) timeLeftSec × 5 + escapeLeftSec × 10
       + (100 - maxSuspicion) × 3
-      - wrongCount × 30 - hintCount × 100 - stethoUsed × 50
+      - wrongCount × 30 - keypadWrong × 30 - hintCount × 100 - stethoUsed × 50
 ```
+- 금고만 버전은 `escapeLeftSec = 0`, 탈출 보너스 없음. 0 미만이면 0.
+- 힌트를 하나도 쓰지 않고 탈출하면 결과 화면 편지에 한 줄이 더 붙습니다 ([story.md §7.4](story.md#74-결과)).
 
 ---
 
@@ -325,7 +551,7 @@ struct btn_event {
 ```
 - `read()` 는 이벤트가 생길 때까지 블록, 한 번에 `struct btn_event` 1개 이상 반환 (커널 링버퍼 16개).
 - 디바운싱: 마지막 변화 후 `20ms`(잠정) 안의 같은 버튼 변화는 무시. 기존 드라이버로 측정한 채터링은 없었음(연타 최소 간격 81ms, 12/04).
-- 기존 드라이버는 FALLING 엣지만 받아 **뗌 이벤트가 없음** → 길게 누르기(B4 재시작)는 이 수정이 있어야 가능. 이벤트 큐도 없어 read 중이 아닐 때 누른 버튼은 사라짐(실측).
+- 기존 드라이버는 FALLING 엣지만 받아 **뗌 이벤트가 없음** → 맵에서 누르고 있는 동안 걷기와 가운데 길게(일시정지)는 이 수정이 있어야 가능 (12/05, 맵 버전의 전제). 이벤트 큐도 없어 read 중이 아닐 때 누른 버튼은 사라짐(실측).
 
 ### 7.3 스텝모터 `/dev/sm9s5422_step` (여유 시)
 
@@ -360,15 +586,19 @@ struct step_move {
 
 ### 8.1 버튼
 
-| 버튼 | 위치 (기존 드라이버 문자열) | TITLE | PLAYING | PAUSED | RESULT(이니셜 입력) |
-|---|---|---|---|---|---|
-| B1 | 가운데 (`Center`) | 시작 | 숫자 확정 | — | 글자 확정 |
-| B2 | 위 (`Up`) | 난이도 올림 | 청진기 사용 | — | — |
-| B3 | 오른쪽 (`Right`) | — | 일시정지 | 재개 | — |
-| B4 | 아래 (`Down`) | 난이도 내림 | 길게 1초: 재시작 | 길게 1초: 재시작 | 건너뛰기 |
-| B5 | 왼쪽 (`Left`) | 랭킹 보기 | 직전 확정 취소(의심도 +5, 잠정) | — | 이전 글자 |
+12/05 결정: 맵에서는 네 방향 버튼이 모두 걷기라서 **일시정지는 가운데 길게**, 재시작은 일시정지 메뉴 안으로 옮겼습니다.
 
-드라이버 문자열과 실제 위치가 일치함을 확인했습니다 (12/04). 위치↔B번호 배정은 제안이며 조작감 보고 바꿔도 됩니다. 수정 드라이버의 `id`는 B번호와 같게 맞춥니다.
+| 버튼 | 메뉴 (TITLE·DIFFICULTY) | MAP | INSPECT | SAFE | KEYPAD | PAUSED | RESULT (이니셜) |
+|---|---|---|---|---|---|---|---|
+| B1 가운데 (`Center`) | 확정 | 조사·열기 / 길게: 일시정지 | 돌아가기 | 숫자 확정 / 길게: 일시정지 | 키 C | 재개 | 글자 확정 |
+| B2 위 (`Up`) | 위 항목 | 위로 걷기 | — | 청진기 | 키 U | — | — |
+| B3 오른쪽 (`Right`) | — | 오른쪽으로 걷기 | — | — | 키 R | — | — |
+| B4 아래 (`Down`) | 아래 항목 | 아래로 걷기 | — | 금고에서 나가기 (맵 버전) | 키 D | 재시작 | 건너뛰기 |
+| B5 왼쪽 (`Left`) | — | 왼쪽으로 걷기 | — | 직전 확정 취소 (의심도 +5, 잠정) | 키 L | 타이틀로 | 이전 글자 |
+
+- 이니셜 글자는 다이얼(VR)을 돌려 A~Z 중에서 고릅니다.
+- "길게"와 "짧게"를 구분하려면 뗌 이벤트가 필요합니다 (버튼 드라이버 수정, §7.2). 수정 전에는 화면 구석 터치로 일시정지합니다.
+- 드라이버 문자열과 실제 위치가 일치함을 확인했습니다 (12/04). 수정 드라이버의 `id`는 B번호와 같게 맞춥니다.
 
 ### 8.2 출력 장치 표시 형식
 
@@ -378,7 +608,13 @@ struct step_move {
 | Text LCD 1줄 | `SAFE n  ab-cd-ef` (입력 완료 숫자, 미입력 `--`) | `SAFE 2  37-__-__` |
 | Text LCD 2줄 | `SUS` + 의심도 막대 10칸 + 퍼센트 | `SUS ######   62%` |
 | Text LCD 힌트 | 2줄을 3초간 `HINT: 3x` 로 교체 | `HINT: 3x` |
-| LED 8개 | 경비원 거리(§5.3) 단계당 2개씩 오른쪽(bit0)부터, CAUGHT 시 전체 점멸 | `00001111` = 2단계 |
+| LED 8개 | 경비원 `ledLevel()` 단계당 2개씩 오른쪽(bit0)부터. 감시·발견 시 깜빡임, 탈출 중·CAUGHT 시 전체 점멸 | `00001111` = 2단계 |
+| FND (맵 버전) | `[연 잠금 수][0][분 2자리][초 2자리]`, 탈출 중 `[E][0][00][초 2자리]` | `100215`, `E00032` |
+| Text LCD (맵) | 1줄: 얻은 힌트 메모를 `HINT_CYCLE_MS`마다 돌아가며, 없으면 `NO CLUE YET`. 2줄: 의심도 막대 | `S1 40-59` / `SUS ###     31%` |
+| Text LCD (금고, 맵 버전) | 1줄: 잠금 id, 입력한 숫자, 지금 숫자의 힌트 | `S1 37-__ 40-59` |
+| Text LCD (키패드) | 1줄: 입력 진행 | `KEYPAD  * * _` |
+| Text LCD (조사) | 1줄: 물건 이름(영문), 2줄: 입김 상태 | `WORKBENCH` / `BREATH 23s` |
+| Text LCD (탈출) | 고정 문구 | `!! ALARM !!` / `RUN TO EXIT` |
 | 피에조 | TICK 짧은 고음, WARN 저음 2회, SIREN 두 음 반복, OPEN 상승 3음, CLEAR 멜로디 | |
 | 진동 | §5.5 | |
 | 스텝모터 | 금고 열림 회전 | |
@@ -396,6 +632,17 @@ struct step_move {
 | CDS | ADC raw | 히스테리시스 2임계 | `LIGHT_COVERED/EXPOSED` |
 | SHT20 | %RH, ℃ (`ioctl(fd,0)`=온도 65ms, `ioctl(fd,1)`=습도 22ms 블록) | open 직후 첫 값은 버림(쓰레기 값, 실측). 기준선 = 최근 `BREATH_BASELINE_SEC` 이동평균 (급상승 구간 제외) | `BREATH_DETECTED` |
 | 버튼 | `btn_event` | 길게 누름 판정은 GameEngine(눌림/뗌 시각 차) | `BUTTON` |
+
+
+### 8.4 발표 모드 (숨김)
+
+발표장에서 청중은 보드의 LED·FND·LCD가 잘 보이지 않고, 센서가 말썽일 수도 있습니다 ([story.md §10](story.md#10-pc-시제품에서-가져온-아이디어) 5·6번).
+
+- 켜는 법: 타이틀 화면 왼쪽 위 구석을 세 번 터치. 평소에는 꺼져 있습니다.
+- 켜지면:
+  - 화면 위쪽에 **보드 미러** 띠(LED 8개, FND 시간, LCD 두 줄)를 그립니다. 평소 원칙("화면에 보드 정보를 다시 그리지 않음")의 예외입니다.
+  - 화면 아래에 **터치 대체 입력** 버튼(손전등 가리기, 입김)을 띄웁니다. §4.1처럼 같은 이벤트를 보냅니다.
+  - **고정 시드**로 시작해 정답과 힌트 배치가 매번 같습니다.
 
 ---
 
