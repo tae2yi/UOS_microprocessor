@@ -45,9 +45,9 @@ s_from_vault,spawn,storage,400,340,,,,,,,,,,,,안쪽 방에서 나온 자리
 s_to_corr,door,storage,0,600,40,160,,,,,,,,,corridor:c_from_store,복도로
 s_from_corr,spawn,storage,90,680,,,,,,,,,,,,복도에서 들어온 자리
 s_calendar,inspect_dust,storage,110,270,100,20,0,0,,,,s_calendar,M,,,벽에 걸린 달력
-s_boxes,hide,storage,520,560,180,120,1,1,fg_storage_boxes.png,521,507,,,,,상자 더미
-s_barrels,hide,storage,100,1080,140,90,1,1,fg_storage_barrels.png,100,1046,,,,,통 더미
-s_crate_note,inspect_clean,storage,600,960,110,70,1,0,fg_storage_crate_note.png,598,927,s_crate_note,DECOY,,,나무 상자 위 메모
+s_boxes,hide,storage,520,560,180,120,1,1,,,,,,,,상자 더미
+s_barrels,hide,storage,100,1080,140,90,1,1,,,,,,,,통 더미
+s_crate_note,inspect_clean,storage,600,960,110,70,1,0,,,,s_crate_note,DECOY,,,나무 상자 위 메모
 p5,patrol,storage,300,720,,,,,,,,,,5,,
 p6,patrol,storage,420,1080,,,,,,,,,,6,,
 v_wall_back,wall,vault,0,240,800,30,1,1,,,,,,,,뒤쪽 벽
