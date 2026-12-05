@@ -569,19 +569,18 @@ def sc_c_guard_desk():
 
 
 def sc_s_crate_note():
+    """메모 놓인 나무 상자: 맵과 같은 나무 상자 모델을 위에서 (창고 바닥 위). 뚜껑 위 쪽지가 힌트 자리, 윗변에 압정."""
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["wood_light"], 0, "lid")
-    for sy in (260, 520, 780, 1040):
-        pbox(-20, sy - 3, W + 20, sy + 3, 0.0, 0.0008, M["wood"], 0, "seam")
-    for sy in (130, 390, 650, 910, 1160):
-        for sx in (60, 740):
-            pcyl(sx, sy, 9, 0.0, 0.003, M["metal_dark"], 16, "nail")
-    hint_box("s_crate_note", 0.0, 0.002, R.new_mat("note", (0.78, 0.72, 0.56), 0.9), 40, "note")
+    pbox(-20, -20, W + 20, H + 20, -0.50, -0.48, M["floor"], 0, "floor")
+    lay_asset("wooden_crate_02", 400, 640, 600, face="top", rot=4)
     x, y, w, h, rot, _, _ = HINTS["s_crate_note"]
     cx, cy = x + w / 2, y + h / 2
-    a = math.radians(rot)                                  # 쪽지 윗변 가운데의 못
-    nx, ny = cx + math.sin(a) * (h / 2 + 22), cy - math.cos(a) * (h / 2 + 22)
-    pcyl(nx, ny, 10, 0.002, 0.006, M["metal"], 16, "pin")
+    z = surface_z(cx, cy)
+    print("[inspect] 뚜껑 z %.3f" % z)
+    hint_box("s_crate_note", z, z + 0.002, R.new_mat("note", (0.78, 0.72, 0.56), 0.9), 30, "note")
+    a = math.radians(rot)                                  # 쪽지 윗변 가운데의 압정
+    nx, ny = cx + math.sin(a) * (h / 2 + 16), cy - math.cos(a) * (h / 2 + 16)
+    pcyl(nx, ny, 10, z + 0.002, z + 0.006, M["metal"], 16, "pin")
 
 
 SCENES = {"workbench": sc_workbench, "c_photo": sc_c_photo, "c_clock": sc_c_clock,
