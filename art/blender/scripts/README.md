@@ -102,6 +102,7 @@ blender -b --factory-startup -P art/blender/scripts/preview_inspect.py -- art/pr
 - 맵에 Poly Haven 모델로 놓인 물건은 확대 그림에도 같은 모델을 씁니다 (이슈 #45). `lay_asset()`이 모델을 보이는 면(`face="front"`: 앞면, `"top"`: 윗면)이 카메라를 향하게 놓고 화면 픽셀 너비로 맞춥니다. 재질도 그 방 장면과 같습니다 (`ROOM_OF`).
   - 복도: `c_clock`은 괘종시계 머리와 몸통 윗부분(몸통 문의 놋쇠 명판이 힌트 자리), `c_photo`는 콘솔 위에 선 액자와 기대 세운 카드(카드가 힌트 자리), `c_guard_desk`는 맵 책상의 나무 상판과 클립보드 모델.
   - 작업실: `w_toolchest`는 빨간 철제 공구함을 앞에서(뚜껑 앞판이 분필 힌트 자리), `workbench`는 나무 상판 위에 바이스·공구 상자 모델과 직접 지은 자·망치·연필·나사.
+  - 창고: `s_crate_note`는 창고 바닥 위 나무 상자 모델을 위에서(뚜껑 위 쪽지가 힌트 자리), `s_calendar`는 창고 벽(칠한 벽돌) 위 달력 (달력은 맵처럼 직접 지음).
   - 액자 사진은 `family_photo()`가 작은 장면(할아버지·어머니·아이, 얼굴 없음)을 렌더해 바랜 갈색 사진으로 만들고, 액자 모델의 원래 그림 자리에 끼웁니다. 그림은 `inspect.blend` 안에 담깁니다.
 - `c_guard_desk`는 경비원 책상의 휴대용 무전기입니다 (무전 도청). 표시창은 비워 두고, 표시창 사각형이 곧 힌트 자리이며 style은 `lcd`입니다 (앱이 7세그먼트 느낌 숫자로 그림). 무전기 위치·기울기는 `RADIO`, 표시창은 `RADIO_LCD` 상수이고 `HINTS` 값은 여기서 계산합니다. 맵의 복도 책상(`build_rooms.py`)에도 작은 무전기가 있습니다.
 - 물건 하나만 미리 보려면 `preview_inspect.py -- art/preview/guard_radio.jpg c_guard_desk`처럼 id를 붙입니다.

@@ -31,7 +31,7 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Steel Frame Shelves 01 | https://polyhaven.com/a/steel_frame_shelves_01 | James Ray Cock | 작업실 키 큰 선반 (`w_shelf`, 두 개 나란히) |
 | Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위, 창고 상자 더미·통 더미 |
 | Wooden Crate 01 | https://polyhaven.com/a/wooden_crate_01 | James Ray Cock | 작업실 선반 위, 창고 통 더미 위 |
-| Wooden Crate 02 | https://polyhaven.com/a/wooden_crate_02 | James Ray Cock, Jurita Burger | 창고 상자 더미 (`s_boxes`), 메모 놓인 나무 상자 (`s_crate_note`) |
+| Wooden Crate 02 | https://polyhaven.com/a/wooden_crate_02 | James Ray Cock, Jurita Burger | 창고 상자 더미 (`s_boxes`), 메모 놓인 나무 상자 (`s_crate_note`, 확대 그림 `obj_s_crate_note`) |
 | Wooden Table 03 | https://polyhaven.com/a/WoodenTable_03 | Gabriel Radić | 금고 방 책상 (`v_desk`) |
 | Wooden Barrels 01 | https://polyhaven.com/a/wooden_barrels_01 | James Ray Cock | 창고 통 더미 (`s_barrels`, 통 두 개만) |
 
@@ -45,8 +45,8 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
 | Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼, 작은 금고, 선반 기계, 괘종시계 명판 나사 등) |
 | Concrete Floor Worn 001 | https://polyhaven.com/a/concrete_floor_worn_001 | Dimitrios Savva, Rico Cilliers | 작업실 바닥 |
-| Garage Floor | https://polyhaven.com/a/garage_floor | Jenelle van Heerden | 창고 바닥 |
-| Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로) |
+| Garage Floor | https://polyhaven.com/a/garage_floor | Jenelle van Heerden | 창고 바닥, 확대 그림 `obj_s_crate_note` 바닥 |
+| Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로), 확대 그림 `obj_s_calendar` 벽 |
 | Marble 01 | https://polyhaven.com/a/marble_01 | Rob Tuytel | 금고 방 바닥 |
 
-방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림도 맵과 같은 모델로 다시 렌더하는 중입니다 (#45, 복도 3장·작업실 2장 끝). 에셋을 더 쓰면 이 표에 더합니다.
+방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림도 맵과 같은 모델로 다시 렌더하는 중입니다 (#45, 복도 3장·작업실 2장·창고 2장 끝). 에셋을 더 쓰면 이 표에 더합니다.
