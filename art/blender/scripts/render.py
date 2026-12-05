@@ -170,6 +170,117 @@ def render_to(scene, path):
     print("[render] %s" % path)
 
 
+# ---------------------------------------------------------------- 노멀맵 (contract §3.7)
+# 렌더 Normal 패스(월드 공간, 재질의 노멀맵·범프 굴곡 포함)를 합성의 File Output 으로 EXR 에 쓰고,
+# 카메라 회전의 역을 곱해 카메라 공간(R = 화면 오른쪽, G = 화면 위, B = 카메라 쪽)으로 바꿔
+# n × 0.5 + 0.5 를 8bit 로 저장합니다. 색 관리 없이 값 그대로.
+# (Vector Transform 의 Camera 공간은 Z 가 반대라 쓰지 않음. 카메라 오브젝트의 로컬 축을 씁니다.)
+
+NORMAL_TREE = "SD_NormalPass"
+NORMAL_NODE = "sd_normal_out"
+NORMAL_EMPTY = (0.0, 0.0, 1.0)      # 투명한 곳·맞은 것 없는 곳 (128, 128, 255)
+
+
+def normal_output(scene, directory, name):
+    """이번 렌더의 Normal 패스를 directory/name*.exr 로 쓰게 합니다. 그림(PNG)은 합성을 그대로 통과."""
+    vl = bpy.context.view_layer if bpy.context.scene == scene else scene.view_layers[0]
+    vl.use_pass_normal = True
+    tree = bpy.data.node_groups.get(NORMAL_TREE)
+    if tree is None:
+        tree = bpy.data.node_groups.new(NORMAL_TREE, "CompositorNodeTree")
+        tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        rl = tree.nodes.new("CompositorNodeRLayers")
+        rl.name = "sd_layers"
+        out = tree.nodes.new("NodeGroupOutput")
+        tree.links.new(rl.outputs["Image"], out.inputs["Image"])
+        fo = tree.nodes.new("CompositorNodeOutputFile")
+        fo.name = NORMAL_NODE
+        fo.format.media_type = "MULTI_LAYER_IMAGE"
+        fo.format.file_format = "OPEN_EXR_MULTILAYER"
+        fo.format.color_depth = "32"
+        fo.file_output_items.new("VECTOR", "Normal")
+        tree.links.new(rl.outputs["Normal"], fo.inputs["Normal"])
+    rl = tree.nodes["sd_layers"]
+    rl.scene = scene
+    rl.layer = vl.name
+    fo = tree.nodes[NORMAL_NODE]
+    fo.directory = directory
+    fo.file_name = name
+    scene.compositing_node_group = tree
+    scene.render.use_compositing = True
+
+
+def normal_output_off(scene):
+    scene.render.use_compositing = False
+    if scene.compositing_node_group and scene.compositing_node_group.name == NORMAL_TREE:
+        scene.compositing_node_group = None
+
+
+def read_world_normals(directory, name):
+    """normal_output 이 쓴 EXR → (높이, 너비, 3) 월드 노멀. 0번 행이 그림의 맨 위."""
+    import glob
+    import numpy as np
+    import OpenImageIO as oiio
+    found = sorted(glob.glob(os.path.join(directory, name + "*.exr")))
+    if not found:
+        raise SystemExit("Normal 패스 EXR 이 없습니다: %s/%s*.exr" % (directory, name))
+    inp = oiio.ImageInput.open(found[-1])
+    spec = inp.spec()
+    px = inp.read_image("float")
+    inp.close()
+    names = list(spec.channelnames)
+    idx = []
+    for axis in "XYZ":
+        hit = [i for i, n in enumerate(names) if "Normal" in n and n.endswith("." + axis)]
+        if not hit:
+            raise SystemExit("EXR 에 Normal.%s 채널이 없습니다: %s" % (axis, names))
+        idx.append(hit[0])
+    return np.ascontiguousarray(np.asarray(px)[:, :, idx], dtype=np.float32)
+
+
+def camera_normals(world, cam):
+    """월드 노멀 → 카메라 공간 단위 벡터. 길이가 0 인 곳(맞은 것 없음)은 NORMAL_EMPTY."""
+    import numpy as np
+    rot = np.array(cam.matrix_world.to_3x3(), dtype=np.float64)   # 열 = 카메라 x·y·z 축 (월드)
+    n = world.astype(np.float64) @ rot                            # 각 축에 내적 = 회전의 역
+    length = np.linalg.norm(n, axis=2)
+    ok = length > 1e-4
+    n[ok] /= length[ok][:, None]
+    n[~ok] = NORMAL_EMPTY
+    return n, ok
+
+
+def write_normal_png(path, n, alpha=None):
+    """카메라 공간 노멀 → 8bit PNG (alpha 를 주면 RGBA, 그 알파 그대로). 색 관리 없음."""
+    import numpy as np
+    import OpenImageIO as oiio
+    enc = np.clip(np.rint((n * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
+    if alpha is not None:
+        enc[alpha == 0] = np.rint((np.array(NORMAL_EMPTY) * 0.5 + 0.5) * 255).astype(np.uint8)
+        enc = np.dstack([enc, alpha.astype(np.uint8)])
+    h, w, c = enc.shape
+    out = oiio.ImageOutput.create(path)
+    spec = oiio.ImageSpec(w, h, c, oiio.UINT8)
+    spec.attribute("oiio:ColorSpace", "Raw")
+    out.open(path, spec)
+    out.write_image(np.ascontiguousarray(enc))
+    out.close()
+
+
+def read_png_alpha(path):
+    """PNG 의 알파 (높이, 너비) uint8. 0번 행이 맨 위."""
+    import numpy as np
+    import OpenImageIO as oiio
+    inp = oiio.ImageInput.open(path)
+    px = np.asarray(inp.read_image("uint8"))
+    inp.close()
+    return px[:, :, 3]
+
+
+def normal_name(png_name):
+    return png_name[:-4] + "_n.png"
+
+
 # ---------------------------------------------------------------- 전경(fg) 분리
 
 def scene_collections(scene):
@@ -212,8 +323,9 @@ def crop_alpha(src, dst, threshold=0.5 / 255):
         bpy.data.images.remove(img)
 
 
-def render_fg(scene, coll, out_dir, samples):
-    """coll 의 물체만 카메라에 보이게 (나머지는 그림자·반사에는 남김) 투명 렌더 → 잘라 저장."""
+def render_fg(scene, coll, out_dir, samples, normals=True):
+    """coll 의 물체만 카메라에 보이게 (나머지는 그림자·반사에는 남김) 투명 렌더 → 잘라 저장.
+    normals 면 같은 렌더의 Normal 패스를 같은 자리에서 잘라 fg_..._n.png (같은 알파)."""
     keep = set(coll.all_objects)
     saved = {}
     for ob in scene.objects:
@@ -221,12 +333,16 @@ def render_fg(scene, coll, out_dir, samples):
             saved[ob] = ob.visible_camera
             ob.visible_camera = False
     apply_common(scene, SCREEN_W, SCREEN_H, alpha=True, samples=samples)
-    tmp = os.path.join(tempfile.mkdtemp(prefix="sd_fg_"), coll.name + "_full.png")
+    work = tempfile.mkdtemp(prefix="sd_fg_")
+    tmp = os.path.join(work, coll.name + "_full.png")
+    if normals:
+        normal_output(scene, work, coll.name + "_normal")
     try:
         render_to(scene, tmp)
     finally:
         for ob, v in saved.items():
             ob.visible_camera = v
+        normal_output_off(scene)
     dst = os.path.join(out_dir, coll.name + ".png")
     box = crop_alpha(tmp, dst)
     os.remove(tmp)
@@ -234,6 +350,12 @@ def render_fg(scene, coll, out_dir, samples):
         print("[fg] %s: 보이는 부분이 없음 (카메라 밖?) — 건너뜀" % coll.name)
         return None
     print("[fg] %s.png  위치 (%d, %d)  크기 %d×%d" % ((coll.name,) + box))
+    if normals:
+        x, y, w, h = box
+        n, _ = camera_normals(read_world_normals(work, coll.name + "_normal")[y:y + h, x:x + w], scene.camera)
+        npath = os.path.join(out_dir, normal_name(coll.name + ".png"))
+        write_normal_png(npath, n, read_png_alpha(dst))
+        print("[fg] %s" % os.path.basename(npath))
     return box
 
 
@@ -311,11 +433,22 @@ def cmd_room(args):
 
     if not args.fg_only:
         apply_common(scene, SCREEN_W, SCREEN_H, alpha=False, samples=args.samples)
-        render_to(scene, os.path.join(args.out, "bg_room_%s.png" % args.room))
+        bg = "bg_room_%s.png" % args.room
+        work = tempfile.mkdtemp(prefix="sd_bg_")
+        if args.normals:
+            normal_output(scene, work, "normal")
+        try:
+            render_to(scene, os.path.join(args.out, bg))
+        finally:
+            normal_output_off(scene)
+        if args.normals:
+            n, ok = camera_normals(read_world_normals(work, "normal"), scene.camera)
+            write_normal_png(os.path.join(args.out, normal_name(bg)), n)
+            print("[render] %s  (맞은 것 없는 픽셀 %d)" % (normal_name(bg), int((~ok).sum())))
 
     fg_pos = {}
     for coll in fg_collections(scene, args.room):
-        box = render_fg(scene, coll, args.out, args.samples)
+        box = render_fg(scene, coll, args.out, args.samples, args.normals)
         if box:
             fg_pos[coll.name + ".png"] = box[:2]
     if not fg_pos:
@@ -370,6 +503,8 @@ def parse(argv):
     r.add_argument("--csv", default=os.path.join(REPO, "art", "map", "objects.csv"))
     r.add_argument("--sync-footprints", action="store_true")
     r.add_argument("--fg-only", action="store_true", help="배경은 건너뛰고 fg 만")
+    r.add_argument("--no-normals", dest="normals", action="store_false",
+                   help="노멀맵(bg_room_<방>_n.png, fg_..._n.png)을 만들지 않음")
     s = sub.add_parser("still", parents=[common])
     s.add_argument("name")
     s.add_argument("--size", help="크기가 정해지지 않은 그림(fg_, fx_, ui_logo)의 너비x높이")
