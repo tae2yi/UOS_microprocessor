@@ -60,4 +60,5 @@ def main():
     print("[contact_sheet] %s (%d×%d, %d장)" % (out, img.size[0], img.size[1], len(imgs)))
 
 
-main()
+if __name__ == "__main__":
+    main()
