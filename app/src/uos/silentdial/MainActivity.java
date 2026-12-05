@@ -103,11 +103,17 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
     /** assets/map/ 의 좌표표 (build.sh가 art/map, art/inspect에서 복사). 없으면 금고만 버전. */
     private MapData loadMap() {
         try {
-            return MapData.parse(asset("map/rooms.csv"), asset("map/objects.csv"), asset("map/inspect.csv"));
+            MapData m = MapData.parse(asset("map/rooms.csv"), asset("map/objects.csv"), asset("map/inspect.csv"));
+            m.loadView(optAsset("map/camera.csv"), optAsset("map/lens.csv"));   // 카메라 B (contract §4.4, §3.3)
+            return m;
         } catch (Exception e) {
             android.util.Log.w("SilentDial", "no map data: " + e);
             return null;
         }
+    }
+
+    private String optAsset(String path) {
+        try { return asset(path); } catch (java.io.IOException e) { return null; }
     }
 
     private String asset(String path) throws java.io.IOException {

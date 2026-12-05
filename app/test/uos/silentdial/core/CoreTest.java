@@ -37,6 +37,7 @@ public final class CoreTest {
         run("rankEntry", CoreTest::rankEntry);
         run("deterministicSeed", CoreTest::deterministicSeed);
         run("mapData", MapTest::mapData);
+        run("mapCamera", MapTest::mapCamera);
         run("navGrid", MapTest::navGrid);
         run("guardPatrol", MapTest::guardPatrol);
         run("guardSight", MapTest::guardSight);
