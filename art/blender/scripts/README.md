@@ -106,3 +106,15 @@ blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/previ
 - 카메라는 물체의 **윗면과 앞면**만 봅니다. 옆면은 모서리로 보이므로 꾸미지 않습니다.
 - 뒤쪽 벽 너머는 어두운 뒷판으로 가렸습니다 (벽 위로 바깥이 보이지 않게).
 - `preview_room.py`는 앱의 그리는 순서(발자국 아래쪽 y 순)를 흉내 내어, fg 물체마다 바로 뒤에 시험용 사람(36×110px, 주황)을 세워 가려지는지 보여 줍니다.
+
+## 스프라이트 (`build_sprites.py`, `preview_sprites.py`)
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_sprites.py            # → art/render/spr_player.png, spr_guard.png
+blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/preview/sprites.jpg
+```
+
+- 단순한 도형 캐릭터를 코드로 만들고, 방향마다 돌려 맵과 같은 카메라(정사영 55°, 1m = 90px)로 128×128 칸을 렌더합니다. 기준점(발바닥 가운데)은 칸 안 (64, 120).
+- 렌더가 끝나면 키(서 있는 아래 방향 칸), 몸과 칸 경계 사이 최소 여백, 칸 가장자리 알파를 출력합니다. **가장자리 알파가 0이 아니면 칸 밖으로 잘린 것**입니다.
+- 기준점 아래 여유가 8px(바닥 깊이 11cm)뿐이라 발 간격이 좁고, 앞·뒤 방향 걷기는 발을 번갈아 들어 올립니다. 옆 방향은 다리를 앞뒤로 흔듭니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
+- 발밑 그림자는 넣지 않습니다 (앱이 기준점에 타원을 그리는 쪽이 싸고 칸 경계 문제가 없음).
