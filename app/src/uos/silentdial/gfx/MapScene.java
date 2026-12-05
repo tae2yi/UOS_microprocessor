@@ -101,6 +101,8 @@ final class MapScene {
         light.bodyX = s.px; light.bodyY = s.py - 50;
         light.footX = s.px; light.footY = s.py;
         light.gFootX = s.gx; light.gFootY = s.gy;
+        light.pLensVis = s.facing == 3 ? 0 : 1;   // 위(등)를 보면 렌즈가 몸에 가려짐
+        light.gLensVis = s.gFacing == 3 ? 0 : 1;
         light.guard = s.guardVisible;
         if (s.guardVisible) {
             float[] gl = GUARD_LENS[s.gFacing];
@@ -156,9 +158,9 @@ final class MapScene {
                 String img = pick(p, n, normals);
                 p.image(img, o.fgX, o.fgY, p.width(n), p.height(n), WHITE);
             } else if ("player".equals(d[1])) {
-                sprite(p, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55, normals);
+                sprite(p, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55, normals, 26);
             } else {
-                sprite(p, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75, normals);
+                sprite(p, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75, normals, 30);
             }
         }
     }
@@ -171,15 +173,24 @@ final class MapScene {
         return name;
     }
 
-    /** 스프라이트 640×512, 128칸, 열 = 서 있음 + 걷기 4, 줄 = 아래·왼쪽·오른쪽·위, 기준점 (64,120) (contract §3.3). */
-    private static void sprite(Painter p, String name, float x, float y, int facing, boolean moving, long now, int fallback, boolean normals) {
+    /**
+     * 스프라이트 640×512, 128칸, 열 = 서 있음 + 걷기 4, 줄 = 아래·왼쪽·오른쪽·위, 기준점 (64,120) (contract §3.3).
+     * 색 패스에서는 먼저 발밑 그림자(반폭 shadowRx)를 깔고, 사람 표시를 켠 채 그린다 (다른 사람 손전등 그림자가 몸 위에 안 생기게).
+     */
+    private static void sprite(Painter p, String name, float x, float y, int facing, boolean moving, long now, int fallback,
+            boolean normals, float shadowRx) {
+        if (!normals) {
+            p.blob(x, y - 2, shadowRx, shadowRx * 0.38f, 0x99000000);
+            p.setPerson(true);
+        }
         if (!p.has(name)) {   // 그림이 없으면 발자국 표시만
             if (!normals) p.rect(x - 18, y - 100, 36, 100, fallback);
-            return;
+        } else {
+            int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
+            String img = pick(p, name, normals);
+            p.imageSrc(img, col * 128, facing * 128, 128, 128, x - 64, y - 120, 128, 128, WHITE);
         }
-        int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
-        String img = pick(p, name, normals);
-        p.imageSrc(img, col * 128, facing * 128, 128, 128, x - 64, y - 120, 128, 128, WHITE);
+        if (!normals) p.setPerson(false);
     }
 
     private static void dashes(Painter p, float x1, float y1, float x2, float y2) {

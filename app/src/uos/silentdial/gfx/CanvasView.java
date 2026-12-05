@@ -299,6 +299,8 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             if (l.guard) cone(l.gx, l.gy, l.gdx, l.gdy, GameConfig.GUARD_VIEW_DIST, GameConfig.GUARD_VIEW_ANGLE / 2f);
             cut.setShader(null);
             c.restoreToCount(sc);
+            if (l.on && l.pLensVis > 0) glow(l.px, l.py, 0xffffdca0);
+            if (l.guard && l.gLensVis > 0) glow(l.gx, l.gy, 0xffd8e8ff);
             if (l.red > 0.01f) rect(0, 0, 800, 1280, ((int) (l.red * 90) << 24) | 0xc01008);
         }
 
@@ -317,6 +319,28 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         }
 
         public void setDim(float gray, float dark) { g = gray; d = dark; }
+
+        /** 렌즈 반짝임 (빛줄기·사람 그림자는 GL만). */
+        private void glow(float x, float y, int argb) {
+            solid.setColor(0xff000000);
+            solid.setShader(new RadialGradient(x, y, 22, new int[] { argb, argb & 0x40ffffff, argb & 0x00ffffff }, new float[] { 0f, 0.3f, 1f },
+                    Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, 22, solid);
+            solid.setShader(null);
+        }
+
+        public void blob(float cx, float cy, float rx, float ry, int argb) {
+            c.save();
+            c.translate(cx, cy);
+            c.scale(1, ry / rx);
+            solid.setColor(0xff000000);
+            solid.setShader(new RadialGradient(0, 0, rx, new int[] { argb, argb & 0x00ffffff }, null, Shader.TileMode.CLAMP));
+            c.drawCircle(0, 0, rx, solid);
+            solid.setShader(null);
+            c.restore();
+        }
+
+        public void setPerson(boolean on) {}
 
         public boolean wantsNormals() { return false; }   // Canvas는 노멀맵 조명 없음 (대체 렌더러)
         public void beginNormals() {}

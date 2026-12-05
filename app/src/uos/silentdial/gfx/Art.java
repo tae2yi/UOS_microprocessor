@@ -164,6 +164,17 @@ final class Art {
         return b;
     }
 
+    /** 발밑 그림자: 가운데 불투명 흰색 → 가장자리 투명 (64×64). */
+    static Bitmap blob() {
+        Bitmap b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new RadialGradient(32, 32, 32, new int[] { 0xffffffff, 0xa0ffffff, 0x00ffffff }, new float[] { 0f, 0.55f, 1f },
+                Shader.TileMode.CLAMP));
+        c.drawCircle(32, 32, 32, p);
+        return b;
+    }
+
     static Bitmap white() {
         Bitmap b = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
         b.eraseColor(Color.WHITE);
