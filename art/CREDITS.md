@@ -29,8 +29,10 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Metal Toolbox | https://polyhaven.com/a/metal_toolbox | Mateusz Sadek | 작업대 위, 선반 위 |
 | Old Drill Press | https://polyhaven.com/a/old_drill_press | Harsh Vardhan Singh | 작업대 위 탁상 드릴 |
 | Steel Frame Shelves 01 | https://polyhaven.com/a/steel_frame_shelves_01 | James Ray Cock | 작업실 키 큰 선반 (`w_shelf`, 두 개 나란히) |
-| Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위 |
-| Wooden Crate 01 | https://polyhaven.com/a/wooden_crate_01 | James Ray Cock | 작업실 선반 위 |
+| Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위, 창고 상자 더미·통 더미 |
+| Wooden Crate 01 | https://polyhaven.com/a/wooden_crate_01 | James Ray Cock | 작업실 선반 위, 창고 통 더미 위 |
+| Wooden Crate 02 | https://polyhaven.com/a/wooden_crate_02 | James Ray Cock, Jurita Burger | 창고 상자 더미 (`s_boxes`), 메모 놓인 나무 상자 (`s_crate_note`) |
+| Wooden Barrels 01 | https://polyhaven.com/a/wooden_barrels_01 | James Ray Cock | 창고 통 더미 (`s_barrels`, 통 두 개만) |
 
 ### 텍스처
 
@@ -42,5 +44,7 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
 | Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼, 작은 금고, 선반 기계 등) |
 | Concrete Floor Worn 001 | https://polyhaven.com/a/concrete_floor_worn_001 | Dimitrios Savva, Rico Cilliers | 작업실 바닥 |
+| Garage Floor | https://polyhaven.com/a/garage_floor | Jenelle van Heerden | 창고 바닥 |
+| Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로) |
 
-작업실·창고·금고 방을 다시 렌더하면 그 방에서 쓴 에셋을 이 표에 더합니다.
+금고 방을 다시 렌더하면 그 방에서 쓴 에셋을 이 표에 더합니다.

@@ -45,13 +45,14 @@ ROOM_SURF = {
     "corridor": {"floor": "herringbone_parquet", "wall": "plastered_wall_04", "wainscot": True},
     "workroom": {"floor": "concrete_floor_worn_001", "wall": "plastered_wall_04", "wainscot": False,
                  "wall_tint": (0.62, 0.64, 0.64)},
-    "storage": {"floor": "garage_floor", "wall": "painted_brick", "wainscot": False},
+    "storage": {"floor": "garage_floor", "wall": "painted_brick", "wainscot": False,
+                "wall_tint": (0.74, 0.69, 0.61), "wall_sat": 0.25},     # 하늘색 칠을 바랜 회갈색으로
     "vault": {"floor": "marble_01", "wall": "plastered_wall_04", "wainscot": True},
 }
 
 HEIGHT = {"c_clock": 2.0, "c_guard_desk": 0.78, "c_cabinet": 2.1, "c_bench": 0.48, "c_photo": 0.75,
           "safe_small": 0.95, "w_toolchest": 1.05, "workbench": 0.9, "w_shelf": 2.0, "w_lathe": 1.15,
-          "s_calendar": 1.75, "s_boxes": 1.5, "s_barrels": 1.0, "s_crate_note": 0.62,
+          "s_calendar": 1.75, "s_boxes": 1.85, "s_barrels": 1.6, "s_crate_note": 0.62,
           "safe_main": 1.6, "v_portrait": 2.0, "v_pillar": 3.2, "v_desk": 0.78, "s_keypad": 2.4}
 LIGHT_ENERGY = 900.0        # 천장 넓은 빛 (W)
 FLOOR_NORMAL = 2.5          # 바닥 노멀맵 세기: 90px/m 에서도 널 이음새·결이 노멀맵에 남게
@@ -286,7 +287,7 @@ def make_materials_hq(room):
         floor=pbr("floor", surf["floor"], rot=90 if surf["floor"] == "herringbone_parquet" else 0,
                   rough=1.4, spec=0.15, vary=0.12, normal=FLOOR_NORMAL),
         plaster=pbr("plaster", surf["wall"], tint=surf.get("wall_tint", (0.92, 0.88, 0.80)), normal=1.5, vary=0.06,
-                    scale=surf.get("wall_scale", 1.0)),
+                    scale=surf.get("wall_scale", 1.0), sat=surf.get("wall_sat", 1.0)),
         desk_top=textured("desk_top", (0.34, 0.22, 0.13), (0.44, 0.30, 0.18), 5, (1, 12, 1), rough=0.6, bump=0.2),
         wall_top=pbr("wall_top", "grey_plaster_02", tint=(0.42, 0.40, 0.38), normal=0.8, scale=2.5),
         wainscot=pbr("wainscot", "dark_wood", tint=(0.85, 0.80, 0.75), rot=90),
@@ -806,9 +807,63 @@ def hq_shelf(x0, y0, x1, y1, h, r):
             place_asset(name, sx0 + 0.08, sy0 + 0.05, sx1 - 0.08, sy1 - 0.04, 0.32, z0=z, rot=0 if j % 2 else 90)
 
 
+def stack(x0, y0, x1, y1, layers):
+    """에셋 더미: layers = [[(에셋, fx0, fx1, fy0, fy1, 높이, 회전[, keep]), ...], ...]
+    (f = 발자국 안의 비율, fy0 이 앞). 각 물건은 아래층에서 겹치는 물건들 윗면 중 가장 높은 곳에 올립니다."""
+    below = []                               # (x0, y0, x1, y1, 윗면)
+    w, d = x1 - x0, y1 - y0
+    for layer in layers:
+        placed = []
+        for item in layer:
+            name, fa, fb, ga, gb, hh, rot = item[:7]
+            keep = item[7] if len(item) > 7 else None
+            rx0, rx1, ry0, ry1 = x0 + fa * w, x0 + fb * w, y0 + ga * d, y0 + gb * d
+            z = max([t for (bx0, by0, bx1, by1, t) in below
+                     if bx0 < rx1 and rx0 < bx1 and by0 < ry1 and ry0 < by1] or [0.0])
+            b = place_asset(name, rx0, ry0, rx1, ry1, hh, rot=rot, z0=z, keep=keep, back=keep is None)
+            placed.append((b[0], b[1], b[3], b[4], b[5]))
+        below = placed + below
+
+
+def hq_boxes(x0, y0, x1, y1, h, r):
+    """숨는 곳(hide): 캐릭터(약 2m)가 뒤에 서면 거의 가리게, 뒤쪽 왼편이 높은 계단 모양 더미 (약 1.9m).
+    받은 상자 모델은 낮고 납작해서(나무 상자 0.32~0.45m) 크게 키우고 4층으로 쌓습니다."""
+    stack(x0, y0, x1, y1, [
+        [("wooden_crate_02", 0.00, 0.92, 0.50, 1.00, 0.70, 0),          # 뒤: 긴 나무 상자
+         ("cardboard_box_01", 0.00, 0.30, 0.00, 0.48, 0.48, 0),          # 앞: 종이 상자 셋
+         ("cardboard_box_01", 0.32, 0.62, 0.00, 0.48, 0.48, 3),
+         ("cardboard_box_01", 0.66, 0.96, 0.02, 0.48, 0.46, -5)],
+        [("wooden_crate_02", 0.04, 0.84, 0.52, 0.98, 0.60, 2),
+         ("cardboard_box_01", 0.02, 0.30, 0.02, 0.46, 0.45, -4),
+         ("cardboard_box_01", 0.34, 0.62, 0.04, 0.46, 0.42, 6)],
+        [("cardboard_box_01", 0.08, 0.36, 0.56, 0.98, 0.50, 0),
+         ("cardboard_box_01", 0.40, 0.66, 0.56, 0.98, 0.45, -6)],
+        [("cardboard_box_01", 0.12, 0.32, 0.62, 0.95, 0.34, 8)],
+    ])
+
+
+def hq_barrels(x0, y0, x1, y1, h, r):
+    """숨는 곳(hide): 통 두 개 위에 나무 상자·종이 상자 (약 1.4~1.7m)."""
+    stack(x0, y0, x1, y1, [
+        [("wooden_barrels_01", 0.00, 0.55, 0.25, 1.00, 1.06, 0, ["wooden_barrels_01_barrel01"]),
+         ("wooden_barrels_01", 0.52, 1.00, 0.00, 0.75, 1.00, 15, ["wooden_barrels_01_barrel02"])],
+        [("wooden_crate_02", 0.00, 0.55, 0.30, 0.95, 0.40, 8),
+         ("cardboard_box_01", 0.58, 0.95, 0.05, 0.65, 0.40, -10)],
+        [("cardboard_box_01", 0.10, 0.40, 0.40, 0.85, 0.30, 20)],
+    ])
+
+
+def hq_crate_note(x0, y0, x1, y1, h, r):
+    b = place_asset("wooden_crate_02", x0, y0, x1, y1, h)
+    top = b[5]
+    cx, cy = (b[0] + b[3]) / 2, (b[1] + b[4]) / 2
+    box(cx - 0.20, cy - 0.10, top, cx + 0.10, cy + 0.12, top + 0.004, _M["paper"], 0, "note")   # 메모
+
+
 HQ_BUILDERS = {"c_clock": hq_clock, "c_guard_desk": hq_guard_desk, "c_cabinet": hq_cabinet,
                "c_bench": hq_bench, "c_photo": hq_photo,
-               "w_toolchest": hq_toolchest, "workbench": hq_workbench, "w_shelf": hq_shelf}
+               "w_toolchest": hq_toolchest, "workbench": hq_workbench, "w_shelf": hq_shelf,
+               "s_boxes": hq_boxes, "s_barrels": hq_barrels, "s_crate_note": hq_crate_note}
 
 
 # ---------------------------------------------------------------- 방 장식 (충돌 없는 것만)
