@@ -1234,6 +1234,9 @@ public final class GameEngine {
         r.led = lastLed; r.fnd = lastFnd; r.lcd1 = lastL1; r.lcd2 = lastL2;
         r.hintsUsed = stats.hintCount; r.escaped = stats.escaped;
         r.breathWaitMs = inPlay() ? Math.max(0, breathReadyAtMs - now) : 0;
+        r.wrongs = stats.wrongCount + stats.keypadWrong; r.violations = stats.caughtCount;
+        r.stethoNear = r.stethoActive && dialing() && !watchingNow() && locks != null && !locks[lockIndex].keypad
+                ? Math.min(1f, profile().duty(distance()) / 45f) : 0;
         if (mapMode && room != null) mapSnapshot(r);
         return r;
     }
@@ -1252,7 +1255,7 @@ public final class GameEngine {
         if (mode == Mode.MAP) {
             MapData.Obj o = nearestInteractable();
             if (o != null) {
-                r.iconObj = o.id;
+                r.iconObj = o.id; r.iconName = englishName(o);
                 r.iconKind = o.kind.startsWith("safe") ? "safe" : o.kind.equals("keypad_door") ? "keypad" : "inspect";
                 r.iconX = o.cx(); r.iconY = o.y;
             } else if (phase == Phase.ESCAPE) {
@@ -1277,6 +1280,7 @@ public final class GameEngine {
             }
         }
         if (locks != null) r.safeName = lockIndex == 2 ? "safe_main" : "safe_small";
+        for (MapHints.Hint h : hintSlots.values()) if (h.real) r.hintsTotal++;
         if (mode == Mode.KEYPAD) {
             r.keypadEntered = new int[keyEntered.size()];
             for (int i = 0; i < keyEntered.size(); i++) r.keypadEntered[i] = keyEntered.get(i);

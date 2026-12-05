@@ -14,7 +14,7 @@ import uos.silentdial.core.Types.Phase;
  * <li>타이틀·메뉴: 키아트를 아주 천천히 줌·흔들기 + 떠다니는 먼지 + 비네트. 하위 메뉴는 어둡게 깔음</li>
  * <li>인트로 (IntroScript): 샷마다 천천히 줌·패닝, 샷 사이 겹쳐 바꾸기, 위아래 검은 띠, 아래 자막 그늘, 위쪽 진행 막대</li>
  * <li>전환: 화면(phase·mode)이 바뀌면 글자 층이 아래에서 살짝 떠오르며 나타남. 인트로·준비·결과로 들어갈 때는 검정에서 밝아짐</li>
- * <li>효과: 잡히면 붉게 번쩍, 금고가 열리면 금빛으로 번쩍</li>
+ * <li>효과: 잡히면 경비원 손전등에 눈이 부시듯 푸른 흰빛으로 번쩍, 금고가 열리면 금빛으로 번쩍, 탈출 성공은 따뜻한 빛이 천천히 걷힘</li>
  * </ul>
  * 시간은 렌더 쪽 시계로 잰다 (스냅샷은 엔진 틱마다만 바뀌어서 그대로 쓰면 끊겨 보임).
  * 인트로 영상(Movie, GL만)이 있으면 그 영상을 컷신 틀(띠·그늘·자막) 안에 틀고, 없거나 실패하면 정지 그림으로 한다.
@@ -47,8 +47,8 @@ final class Stage {
     private Mode mode;
     private int shot = -1, prevShot = -1;
     private boolean map;
-    private long phaseAt, uiAt, shotAt, prevShotAt, flashAt = -1;
-    private int flashArgb;
+    private long phaseAt, uiAt, shotAt, prevShotAt, flashAt = -1, bloomAt = -100000;
+    private int flashArgb, flashMs = 700;
     private Phase fromPhase;
 
     /** 매 프레임 처음에 부름: 화면·샷이 바뀐 때를 잰다. */
@@ -58,14 +58,15 @@ final class Stage {
             if (s.phase == Phase.INTRO && movie != null && !movie.failed()) movie.play(IntroScript.VIDEO, IntroScript.of(s.map)[Math.max(0, s.introShot)].startMs);
             fromPhase = phase;
             phase = s.phase; phaseAt = now; uiAt = now;
-            if (s.phase == Phase.RESULT && s.outcome == Outcome.CAUGHT) flash(now, 0xb4c0180c);
+            if (s.phase == Phase.RESULT && s.outcome == Outcome.CAUGHT) flash(now, 0xf0dcecff, 900);
+            if (s.phase == Phase.RESULT && s.outcome == Outcome.CLEAR) { flash(now, 0xf0ffe9c4, 1700); bloomAt = now; }
         }
         if (s.mode != mode) {
             Mode before = mode;
             mode = s.mode;
             if (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) {
                 uiAt = now;
-                if (s.mode == Mode.OPENING && before != null) flash(now, 0x90ffd890);
+                if (s.mode == Mode.OPENING && before != null) flash(now, 0x90ffd890, 700);
             }
         }
         map = s.map;
@@ -81,7 +82,7 @@ final class Stage {
         }
     }
 
-    private void flash(long now, int argb) { flashAt = now; flashArgb = argb; }
+    private void flash(long now, int argb, int ms) { flashAt = now; flashArgb = argb; flashMs = ms; }
 
     long phaseMs(long now) { return now - phaseAt; }
     long shotMs(long now) { return now - shotAt; }
@@ -143,7 +144,7 @@ final class Stage {
         long pm = now - phaseAt;
         int fadeMs = s.phase == Phase.INTRO && fromPhase != Phase.INTRO ? 900
                 : s.phase == Phase.READY ? 700
-                : s.phase == Phase.RESULT ? 600
+                : s.phase == Phase.RESULT ? (s.outcome == Outcome.TIMEOUT ? 900 : 0)   // 잡힘·탈출은 검정 대신 빛으로 (아래 번쩍임)
                 : s.phase == Phase.TITLE && (fromPhase == null || fromPhase == Phase.BOOT || fromPhase == Phase.RESULT) ? 900 : 0;
         if (fadeMs > 0 && pm < fadeMs) {
             float a = 1 - pm / (float) fadeMs;
@@ -151,10 +152,15 @@ final class Stage {
         }
         if (flashAt >= 0) {
             long fm = now - flashAt;
-            if (fm < 700) {
-                float a = (1 - fm / 700f);
+            if (fm < flashMs) {
+                float a = (1 - fm / (float) flashMs);
                 p.rect(0, 0, 800, 1280, ((int) ((flashArgb >>> 24) * a * a) << 24) | (flashArgb & 0xffffff));
             } else flashAt = -1;
+        }
+        long bm = now - bloomAt;
+        if (bm < 2600 && s.phase == Phase.RESULT) {   // 탈출 성공: 따뜻한 빛이 가운데에서 퍼지며 천천히 가라앉음
+            float u = bm / 2600f, a = (1 - u) * (1 - u);
+            p.glow(400, 520, 420 + 500 * u, 520 + 600 * u, ((int) (a * 150) << 24) | 0xffd9a0, true);
         }
     }
 

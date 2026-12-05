@@ -62,6 +62,7 @@ public final class CoreTest {
         run("pauseKeepsTimers", MapTest::pauseKeepsTimers);
         run("leaveSafeDoesNotWalk", MapTest::leaveSafeDoesNotWalk);
         run("breathWait", MapTest::breathWait);
+        run("presentationFields", MapTest::presentationFields);
         run("introShots", MapTest::introShots);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);

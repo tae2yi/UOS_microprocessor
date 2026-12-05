@@ -24,12 +24,16 @@ final class Art {
     static Bitmap load(AssetManager am, String name) { return load(am, name, false); }
 
     /** small=true: 불투명 그림은 RGB_565로 (Canvas 렌더러의 메모리 절약용). */
-    static Bitmap load(AssetManager am, String name, boolean small) {
+    static Bitmap load(AssetManager am, String name, boolean small) { return load(am, name, small, 1); }
+
+    /** sample > 1이면 가로세로를 그만큼 줄여서 불러옴 (밤 빛 그림: 메모리 1/4). */
+    static Bitmap load(AssetManager am, String name, boolean small, int sample) {
         try {
             InputStream in = am.open("art/" + name + ".png");
             try {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inScaled = false;
+                o.inSampleSize = sample;
                 if (small && (name.startsWith("bg_") || name.startsWith("safe_") && !name.contains("knob")
                         || name.startsWith("obj_") && !name.endsWith("_dust") || name.startsWith("ui_letter")
                         || name.startsWith("ui_intro") || name.equals("ui_title_bg")))
