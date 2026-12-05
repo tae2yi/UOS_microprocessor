@@ -69,3 +69,25 @@ blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
 - **손잡이 그림의 약속:** 512×512 캔버스를 손잡이 원이 꽉 채우고(지름 504px, 가장자리 4px 여유), 앱은 이 캔버스 전체를 지름 400px로 줄여 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
 - 손잡이는 정면에서 고르게 비춰서 돌려도 빛 방향이 어색하지 않습니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다 (둥글어서 돌려도 그림자가 같음).
 - 링 안쪽 반지름은 207px라 손잡이(200px)와 링 사이에 7px 어두운 홈이 보입니다.
+
+## 맵 블록아웃 (`build_map.py`)
+
+**좌표표(`art/map/objects.csv`)가 원본**입니다. 배치를 바꿀 때는 표를 고치고 스크립트를 다시 돌립니다.
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_map.py              # 방 4개 전부
+blender -b --factory-startup -P art/blender/scripts/build_map.py -- storage   # 방 하나
+```
+
+- 결과: `art/blender/room_<방>.blend`(좌표표 그대로의 상자 장면)와 `art/map/layout_<방>.png`(배치도).
+- 장면 안의 물체 이름은 좌표표 `id`와 같고, 점(spawn·patrol)은 같은 이름의 빈 물체입니다. 전경 물체는 `fg_<방>_<물체>` 컬렉션에 들어 있어서 `tools/render.py room <방>`을 바로 돌릴 수 있습니다.
+- 배치도 표시는 `layout_overlay` 컬렉션에 있고 렌더에서 꺼져 있습니다. 그래서 같은 장면으로 `bg_room`을 뽑아도 나오지 않습니다.
+- 색: 회색 벽, 갈색 장애물(block), 청록 숨을 곳(hide), 주황 먼지 물건, 하늘색 깨끗한 물건, 노랑 금고, 보라 키패드 문, 하늘색 바닥판 문, 빨강 출구, 초록 도착점, 노랑 순찰점·경로.
+- 블록아웃 높이(m)는 스크립트 맨 위 `HEIGHT_BY_KIND`, `HEIGHT_BY_ID`에 있습니다. 벽 3.2m, 앞쪽 벽은 0.15m(잘라 냄).
+
+## 미리보기 모아 보기 (`contact_sheet.py`)
+
+```
+blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/preview/<이름>.jpg <열 수> 그림1 그림2 ...
+```
+투명한 그림은 체크무늬 위에 얹고, 가로 1200px 이하 JPG로 저장합니다.
