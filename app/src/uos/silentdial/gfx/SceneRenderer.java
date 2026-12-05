@@ -127,6 +127,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final Source source;
     private final Overlay overlay;
     private final Stage stage = new Stage();
+    private final IntroMovie movie;
     private final MapScene mapScene;
     private final GLPainter painter = new GLPainter();
 
@@ -145,6 +146,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     public SceneRenderer(AssetManager assets, Source source, MapData map) {
         this.assets = assets; this.source = source;
         this.overlay = new Overlay(assets);
+        this.movie = new IntroMovie(assets);
+        stage.setMovie(movie);
         this.mapScene = map != null ? new MapScene(map) : null;
     }
 
@@ -153,6 +156,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     @Override public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         textures.clear(); dynamic.clear();
         texProg = program(VS, FS_TEX);
+        movie.init();
+        stage.restart();   // 새 GL 문맥: 인트로 중이었으면 영상을 그 장면부터 다시
         fxProg = program(VS, FS_FX);
         lightProg = program(VS, FS_LIGHT);
         personProg = program(VS_P, FS_PERSON);
@@ -209,6 +214,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         vpW = Math.round(800 * s); vpH = Math.round(1280 * s);
         vpX = (w - vpW) / 2; vpY = (h - vpH) / 2;
     }
+
+    /** 앱이 뒤로 갈 때 (UI 스레드): 영상 소리를 멈춘다. 돌아오면 onSurfaceCreated에서 다시 튼다. */
+    public void onPause() { movie.stop(); }
 
     /** 화면 터치 좌표 → 논리 좌표 (UI 스레드에서 부름). */
     public float[] toLogical(float x, float y) {
@@ -662,7 +670,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         return id[0];
     }
 
-    private static int program(String vs, String fs) {
+    static int program(String vs, String fs) {
         int p = GLES20.glCreateProgram();
         GLES20.glAttachShader(p, shader(GLES20.GL_VERTEX_SHADER, vs));
         GLES20.glAttachShader(p, shader(GLES20.GL_FRAGMENT_SHADER, fs));

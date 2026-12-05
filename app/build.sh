@@ -44,9 +44,11 @@ if [ -f ../art/map/objects.csv ]; then
 fi
 # 글꼴 (OFL, fonts/CREDITS.md)
 if ls fonts/*.ttf >/dev/null 2>&1; then mkdir -p build/apk/assets/font && cp fonts/*.ttf build/apk/assets/font/; fi
+# 인트로 영상 (media/CREDITS.md). MediaPlayer가 assets에서 바로 열도록 압축하지 않음 (aapt -0 mp4)
+if ls media/*.mp4 >/dev/null 2>&1; then mkdir -p build/apk/assets/video && cp media/*.mp4 build/apk/assets/video/; fi
 
 echo "[4/5] apk"
-"$BT"/aapt package -f -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
+"$BT"/aapt package -f -0 mp4 -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
 (cd build/apk/dex && "$BT"/aapt add ../unsigned.apk classes.dex >/dev/null)
 (cd build/apk/root && "$BT"/aapt add ../unsigned.apk lib/armeabi-v7a/libsilentdial.so >/dev/null)
 "$BT"/zipalign -f 4 build/apk/unsigned.apk build/apk/aligned.apk

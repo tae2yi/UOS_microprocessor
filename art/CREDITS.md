@@ -68,3 +68,8 @@ MPFB2는 도구로만 쓰고 저장소에 넣지 않습니다. 받기: `py tools
 | 신발 `shoes06`, `shoes03` | 도둑, 경비원 |
 
 후드·배낭·정모·벨트·주머니·손전등은 직접 지었습니다 (`build_characters.py`).
+
+## 인트로·타이틀 그림 (12/06, 맥)
+
+`render/ui_intro_1~6.png`, `render/ui_title_bg.png`는 Dreamina **Seedream 5.5**(사용자 계정)로 만들었습니다. 참고 그림은 데스크탑의 블렌더 연출 렌더(#62, #63)와 Dreamina 캔버스의 캐릭터 턴어라운드(C1 도둑, C4 경비원)입니다. 2:3로 받아 5:8로 가운데를 잘라 1080×1728로 줄였습니다.
+`render/ui_intro_7.png`는 인트로 영상의 금고가 열리는 장면(Seedance 2.0 Fast)에서 뽑은 한 장면입니다. 영상은 [app/media/CREDITS.md](../app/media/CREDITS.md).

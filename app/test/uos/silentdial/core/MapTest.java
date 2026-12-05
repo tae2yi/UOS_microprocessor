@@ -195,8 +195,9 @@ final class MapTest {
         check(!r.eng.mapGuardForTest().lightSeen(), "covering the light ends it");
     }
 
-    /** 인트로: 샷이 저절로 넘어가고 마지막 샷은 CENTER를 기다림. CENTER = 다음, DOWN = 건너뛰기, LEFT = 난이도로. */
+    /** 인트로: 장면이 길이만큼 지나면 저절로 넘어가고, 마지막 장면이 끝나면 게임 시작. CENTER = 다음, DOWN = 건너뛰기, LEFT = 난이도로. */
     static void introShots() throws Exception {
+        IntroScript.Shot[] sh = IntroScript.MAP;
         MapRig r = new MapRig(5);
         r.tick();
         r.press(BTN_CENTER);
@@ -205,15 +206,15 @@ final class MapTest {
         eq(0, r.s().introShot, "first shot");
         r.press(BTN_CENTER);
         eq(1, r.s().introShot, "CENTER = next shot");
-        r.ticks(GameConfig.INTRO_SHOT_MS + 100);
-        eq(2, r.s().introShot, "advances by itself");
-        int last = IntroScript.MAP.length - 1;
-        r.ticks((long) GameConfig.INTRO_SHOT_MS * (last + 2));
-        eq(last, r.s().introShot, "stops on the last shot");
-        eq(Phase.INTRO, r.s().phase, "last shot waits for CENTER");
-        r.press(BTN_CENTER);
-        eq(Phase.READY, r.s().phase, "CENTER on the last shot starts");
-        // 건너뛰기, 뒤로
+        r.ticks(sh[1].durMs + 100);
+        eq(2, r.s().introShot, "advances by itself after its length");
+        long rest = 0;
+        for (int i = 2; i < sh.length; i++) rest += sh[i].durMs;
+        r.ticks(rest - sh[sh.length - 1].durMs + 100);
+        eq(sh.length - 1, r.s().introShot, "reaches the last shot (safe opens)");
+        r.ticks(sh[sh.length - 1].durMs + 100);
+        eq(Phase.READY, r.s().phase, "game starts when the last shot ends");
+        // 건너뛰기, 뒤로, 마지막 장면에서 CENTER
         MapRig q = new MapRig(6);
         q.tick(); q.press(BTN_CENTER); q.press(BTN_CENTER);
         q.press(BTN_LEFT);
@@ -222,8 +223,16 @@ final class MapTest {
         eq(0, q.s().introShot, "intro starts over");
         q.press(BTN_DOWN);
         eq(Phase.READY, q.s().phase, "DOWN skips the story");
-        for (IntroScript.Shot sh : IntroScript.MAP) check(sh.lines.length == 2 && sh.from.length == 3 && sh.to.length == 3, "shot data");
-        check(IntroScript.SAFE.length >= 3, "safes-only intro");
+        MapRig w = new MapRig(7);
+        w.tick(); w.press(BTN_CENTER); w.press(BTN_CENTER);
+        for (int i = 0; i < sh.length - 1; i++) w.press(BTN_CENTER);
+        eq(sh.length - 1, w.s().introShot, "CENTER walks through the shots");
+        w.press(BTN_CENTER);
+        eq(Phase.READY, w.s().phase, "CENTER on the last shot starts");
+        // 장면이 영상에서 빈틈없이 이어짐 (겹쳐 바꾸는 0.6초 안쪽)
+        for (int i = 1; i < sh.length; i++) check(Math.abs(sh[i - 1].startMs + sh[i - 1].durMs - sh[i].startMs) <= 600, "shots follow each other in the video " + i);
+        for (IntroScript.Shot s : sh) check(s.from.length == 3 && s.to.length == 3 && s.durMs > 2000, "shot data");
+        eq(sh.length, IntroScript.SAFE.length, "safes-only uses the same video");
     }
 
     private static boolean nearDoor(MapData m, MapGuard g) {
