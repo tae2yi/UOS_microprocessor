@@ -17,6 +17,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 import uos.silentdial.core.GameConfig;
+import uos.silentdial.core.MapCamera;
 import uos.silentdial.core.MapData;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Mode;
@@ -51,42 +52,71 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             " vec2 d=(uv-0.5)*vec2(1.0,0.8); float v=smoothstep(0.30,0.62,length(d))*uRed;\n" +
             " vec3 col=vec3(1.0,0.86,0.55)*beam+vec3(0.75,0.04,0.02)*v; float a=clamp(beam*0.85+v*0.8,0.0,0.9);\n" +
             " gl_FragColor=vec4(min(col/max(a,0.001),vec3(1.0)), a); }\n";
+    /** 사람 그리기: 화면 위치를 같이 넘겨 방 깊이 그림과 견준다. */
+    private static final String VS_P =
+            "uniform vec2 uScreen;\n" +
+            "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV, vScr;\n" +
+            "void main(){ vUV=aUV; vScr=aPos; vec2 p=aPos/uScreen*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); }\n";
     /**
-     * 손전등 (§5.7): 플레이어 둘레 원 + 바라보는 쪽 원뿔(주황), 경비원 원뿔(흰·파랑, 항상 색).
-     * 꺼지면 전체 흑백·어둡게. 좌표는 100px 단위 (mediump 범위 안).
-     * 노멀맵(contract §3.7)이 있으면 빛 세기에 rel을 곱한다: 픽셀을 바닥 위 점으로 보고, 발 위 0.65(약 1m) 높이의
-     * 손전등에서 오는 빛을 카메라 공간으로 바꿔 N·L ÷ (평평한 바닥의 N·L). 평평한 바닥은 정확히 1이라 노멀맵이 없을 때와 같다.
-     * 카메라 공간 L = (dx, -dy + cos55·h, cos55·dy/0.82 + sin55·h), d = 발 - 픽셀 (화면 아래가 +y).
-     * 사람 그림자: 다른 사람 손전등 빛만 빛 반대쪽 쐐기에서 85% 줄인다. 장면 FBO의 알파가 사람 표시(setPerson)라 사람 위에는 안 생긴다.
-     * 빛줄기(공기 중에 보이는 원뿔)와 렌즈 반짝임은 표면 색과 상관없이 더한다.
+     * 사람 (contract §3.8): 발(화면 y = uFootV, 깊이 uFootD)에 선 세로 판. 화면에서 1px 위로 갈수록 깊이가 uKz씩 줄어든다.
+     * 방 깊이 그림(uZ)의 그 화소가 사람보다 0.2m 넘게 가까우면 버린다 (물건 뒤로 가려짐). uMode 0 색, 1 노멀, 2 깊이 (16bit RG).
+     */
+    private static final String FS_PERSON =
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
+            "varying vec2 vUV, vScr; uniform sampler2D uTex, uZ;\n" +
+            "uniform float uAlpha, uFlat, uMode, uHasZ, uFootV, uFootD, uKz, uZMin, uZMax; uniform vec3 uTint, uFlatCol; uniform vec2 uScroll, uImg;\n" +
+            "float dec(vec4 z){ return (z.r*65280.0+z.g*255.0)/65535.0; }\n" +
+            "void main(){ vec4 c=texture2D(uTex,vUV); float d=uFootD-(uFootV-vScr.y)*uKz;\n" +
+            " if(uHasZ>0.5){ vec4 z=texture2D(uZ,(vScr+uScroll)/uImg); if(z.b<0.5 && uZMin+dec(z)*(uZMax-uZMin)<d-0.2) discard; }\n" +
+            " if(uMode<0.5){ gl_FragColor=vec4(c.rgb*uTint,c.a*uAlpha); }\n" +
+            " else if(uMode<1.5){ gl_FragColor=vec4(mix(c.rgb,uFlatCol,uFlat),c.a); }\n" +
+            " else { if(c.a<0.5) discard; float q=floor(clamp((d-uZMin)/(uZMax-uZMin),0.0,1.0)*65535.0+0.5); float hi=floor(q/256.0);\n" +
+            "  gl_FragColor=vec4(hi/255.0,(q-hi*256.0)/255.0,0.0,1.0); } }\n";
+    /**
+     * 손전등 (§5.7, contract §3.2·§3.7·§3.8): 화소마다 월드 위치 P를 되살려 빛을 계산한다.
+     * P = a·r + b·u + d·f (a, b는 방 그림 픽셀에서, d는 깊이 버퍼에서. 깊이가 없는 곳은 바닥 Z = 0으로 봄).
+     * 플레이어: 몸 둘레 빛(발에서 수평 1.2~2.9m) + 렌즈에서 원뿔(약 ±25°, 3.3~6.2m, 주황). 경비원: 원뿔(±35°, 3.2~4.4m, 흰·파랑, 항상 색).
+     * 원뿔 빛에는 표면 노멀(노멀 버퍼, 없으면 바닥)과 빛 방향의 N·L × 2.2 (0~1.2)을 곱한다. 렌즈 앞 바닥이 가장 밝고 멀수록 어두워진다.
+     * 몸 둘레 빛은 방향 없이 (예전처럼) 고르게.
+     * 다른 사람 그림자: 빛에서 P로 가는 선이 그 사람(세로 원기둥, 반지름 약 0.25m, 키 1.8m)을 지나면 그 빛만 85% 줄인다.
+     * 빛줄기(공기 중에 보이는 원뿔)와 렌즈 반짝임은 화면 좌표로 표면 색과 상관없이 더한다. 꺼지면 흑백 26%.
      */
     private static final String FS_LIGHT =
-            "precision mediump float; varying vec2 vUV; uniform sampler2D uTex, uNrm;\n" +
-            "uniform vec2 uLens, uDir, uBody, uGLens, uGDir, uFoot, uGFoot; uniform float uOn, uGuard, uRed, uHasN, uPVis, uGVis;\n" +
-            "float rel(vec3 N, vec2 p, vec2 f){ vec2 d=f-p; vec3 L=vec3(d.x,-d.y+0.373,0.7*d.y+0.532);\n" +
-            " return clamp(dot(N,L)/max(dot(vec3(0.0,0.574,0.819),L),0.15),0.0,1.6); }\n" +
-            // 바닥 l에 선 빛이 f에 선 사람(반폭 r)에 가려 생기는 그림자. 바닥 좌표(세로 ÷0.82)에서 빛 반대쪽으로 벌어지는 쐐기
-            "float wedge(vec2 p, vec2 l, vec2 f, float r){ vec2 k=vec2(1.0,1.22); vec2 w=(f-l)*k; float wl=max(length(w),0.05); vec2 wn=w/wl;\n" +
-            " vec2 v=(p-l)*k; float al=dot(v,wn); float sd=abs(v.x*wn.y-v.y*wn.x); float hw=r*max(al,0.0)/wl;\n" +
-            " return (1.0-smoothstep(hw*0.55,hw*1.2+0.02,sd))*smoothstep(wl-0.05,wl+0.2,al)*(1.0-smoothstep(wl+1.5,wl+4.5,al))*smoothstep(0.25,0.6,wl); }\n" +
-            "void main(){ vec2 uvf=vec2(vUV.x,1.0-vUV.y); vec4 c=texture2D(uTex,uvf); vec2 p=vUV*vec2(8.0,12.8);\n" +
-            " vec3 N=normalize(texture2D(uNrm,uvf).rgb*2.0-1.0); float free=1.0-c.a;\n" +
-            " float circle=1.0-smoothstep(1.1,2.6,length(p-uBody));\n" +
-            " vec2 d=p-uLens; float dl=length(d); float ca=dot(d/max(dl,0.001),uDir);\n" +
-            " float cone=smoothstep(0.80,0.93,ca)*(1.0-smoothstep(3.0,5.6,dl));\n" +
-            " float pl=uOn*max(circle,cone)*mix(1.0,rel(N,p,uFoot),uHasN)*(1.0-0.85*uGuard*free*wedge(p,uFoot,uGFoot,0.24));\n" +
-            " vec2 g=p-uGLens; float dg=length(g); float cg=dot(g/max(dg,0.001),uGDir);\n" +
-            " float gc=uGuard*smoothstep(0.80,0.86,cg)*(1.0-smoothstep(2.9,3.9,dg));\n" +
-            " float gcl=gc*mix(1.0,rel(N,p,uGFoot),uHasN)*(1.0-0.85*free*wedge(p,uGFoot,uFoot,0.2));\n" +
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
+            "varying vec2 vUV; uniform sampler2D uTex, uNrm, uZ;\n" +
+            "uniform vec2 uScroll, uO; uniform float uPpm, uZMin, uZMax, uBgZ, uHasN, uHasZ; uniform vec3 uR, uU, uF;\n" +
+            "uniform vec3 uPL, uPD, uGL, uGD; uniform vec2 uPFoot, uGFoot; uniform float uOn, uGuard, uRed, uPVis, uGVis;\n" +
+            "uniform vec2 uLensS, uDirS, uGLensS, uGDirS;\n" +
+            "float dec(vec4 z){ return (z.r*65280.0+z.g*255.0)/65535.0; }\n" +
+            "float lam(vec3 N, vec3 L){ vec3 c=vec3(dot(L,uR),dot(L,uU),-dot(L,uF)); return clamp(dot(N,c)*2.2,0.0,1.2); }\n" +
+            "float occ(vec3 L, vec3 P, vec2 F){ vec2 lp=P.xy-L.xy; float t=dot(F-L.xy,lp)/max(dot(lp,lp),0.0001); float tc=clamp(t,0.0,1.0);\n" +
+            " float dd=length(L.xy+lp*tc-F); float z=mix(L.z,P.z,tc);\n" +
+            " return (1.0-smoothstep(0.16,0.30,dd))*step(z,1.8)*step(0.6,length(P.xy-F))*step(0.0,t)*step(t,1.0); }\n" +
+            "void main(){ vec2 uvf=vec2(vUV.x,1.0-vUV.y); vec4 c=texture2D(uTex,uvf);\n" +
+            " vec2 im=vUV*vec2(800.0,1280.0)+uScroll; float a=(im.x-uO.x)/uPpm, b=(uO.y-im.y)/uPpm;\n" +
+            " vec4 z=texture2D(uZ,uvf); float hasd=uHasZ*(1.0-step(0.5,z.b));\n" +
+            " float d=mix(-b*uU.z/uF.z, uZMin+dec(z)*(uZMax-uZMin), hasd); float vd=uHasZ*uBgZ*step(0.5,z.b);\n" +
+            " vec3 P=a*uR+b*uU+d*uF;\n" +
+            " vec3 N=mix(vec3(0.0,uU.z,-uF.z), normalize(texture2D(uNrm,uvf).rgb*2.0-1.0), uHasN);\n" +
+            " vec3 lv=uPL-P; float dl=length(lv); vec3 ld=lv/max(dl,0.001); float ca=dot(-ld,uPD);\n" +
+            " float cone=smoothstep(0.80,0.93,ca)*(1.0-smoothstep(3.3,6.2,dl));\n" +
+            " float circle=1.0-smoothstep(1.2,2.9,length(P.xy-uPFoot));\n" +
+            " float pl=uOn*max(circle,cone*lam(N,ld))*(1.0-0.85*uGuard*occ(uPL,P,uGFoot));\n" +
+            " vec3 gv=uGL-P; float dg=length(gv); vec3 gd=gv/max(dg,0.001); float cg=dot(-gd,uGD);\n" +
+            " float gc=uGuard*smoothstep(0.80,0.86,cg)*(1.0-smoothstep(3.2,4.4,dg));\n" +
+            " float gcl=gc*lam(N,gd)*(1.0-0.85*occ(uGL,P,uPFoot));\n" +
             " float lum=dot(c.rgb,vec3(0.299,0.587,0.114));\n" +
             " vec3 base=mix(c.rgb,vec3(lum),(1.0-uOn)*(1.0-gc));\n" +
-            " vec3 col=base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85;\n" +
-            // 공기 중 빛줄기와 렌즈 반짝임: 표면 색과 상관없이 더함
-            " float bp=uOn*smoothstep(0.86,0.97,ca)*(1.0-smoothstep(0.3,4.2,dl))*smoothstep(0.0,0.25,dl);\n" +
-            " float bg=uGuard*smoothstep(0.85,0.97,cg)*(1.0-smoothstep(0.3,3.6,dg))*smoothstep(0.0,0.25,dg);\n" +
+            " vec3 col=(base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85)*(1.0-vd);\n" +
+            // 공기 중 빛줄기와 렌즈 반짝임: 화면 좌표(100px 단위)로, 표면 색과 상관없이 더함
+            " vec2 p=vUV*vec2(8.0,12.8);\n" +
+            " vec2 e=p-uLensS; float el=length(e); float ea=dot(e/max(el,0.001),uDirS);\n" +
+            " vec2 h=p-uGLensS; float hl=length(h); float ha=dot(h/max(hl,0.001),uGDirS);\n" +
+            " float bp=uOn*smoothstep(0.86,0.97,ea)*(1.0-smoothstep(0.3,4.2,el))*smoothstep(0.0,0.25,el);\n" +
+            " float bg=uGuard*smoothstep(0.85,0.97,ha)*(1.0-smoothstep(0.3,3.6,hl))*smoothstep(0.0,0.25,hl);\n" +
             " col+=vec3(1.0,0.78,0.50)*bp*0.10+vec3(0.60,0.72,0.95)*bg*0.18;\n" +
-            " col+=vec3(1.0,0.86,0.62)*uOn*uPVis*(exp(-dl*dl*160.0)*0.9+exp(-dl*dl*14.0)*0.12);\n" +
-            " col+=vec3(0.82,0.90,1.0)*uGuard*uGVis*(exp(-dg*dg*160.0)*0.9+exp(-dg*dg*14.0)*0.12);\n" +
+            " col+=vec3(1.0,0.86,0.62)*uOn*uPVis*(exp(-el*el*160.0)*0.9+exp(-el*el*14.0)*0.12);\n" +
+            " col+=vec3(0.82,0.90,1.0)*uGuard*uGVis*(exp(-hl*hl*160.0)*0.9+exp(-hl*hl*14.0)*0.12);\n" +
             " col=mix(col,col*vec3(1.15,0.45,0.40)+vec3(0.10,0.0,0.0),uRed*0.85);\n" +
             " gl_FragColor=vec4(min(col,vec3(1.0)),1.0); }\n";
 
@@ -96,9 +126,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final MapScene mapScene;
     private final GLPainter painter = new GLPainter();
 
-    private int texProg, fxProg, lightProg;
+    private int texProg, fxProg, lightProg, personProg;
     private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tMenu;
-    private int fbo, fboTex, nfbo, nTex;
+    private int fbo, fboTex, nfbo, nTex, zfbo, zTex;
     private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
     private final Map<String, int[]> textures = new HashMap<String, int[]>();   // 이름 → {id, w, h}, id 0 = 없음
     private final Map<String, int[]> dynamic = new HashMap<String, int[]>();    // key → {id, version}
@@ -120,6 +150,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         texProg = program(VS, FS_TEX);
         fxProg = program(VS, FS_FX);
         lightProg = program(VS, FS_LIGHT);
+        personProg = program(VS_P, FS_PERSON);
         tKnob = texture(Art.or(assets, "safe_dial_knob", Art.dialKnob()));
         tFallbackBg = texture(Art.safeBg());
         tFallbackOpen = texture(Art.safeOpen());
@@ -150,24 +181,17 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         catch (java.io.IOException ignored) {}
         boolean anyNormal = false;
         for (String n : available) if (n.endsWith("_n")) anyNormal = true;
-        nfbo = 0;
-        if (fbo != 0 && anyNormal) {
-            GLES20.glGenTextures(1, id, 0);
-            nTex = id[0];
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, nTex);
-            texParams();
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 800, 1280, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
-            GLES20.glGenFramebuffers(1, id, 0);
-            nfbo = id[0];
-            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, nfbo);
-            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, nTex, 0);
-            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) nfbo = 0;
-        }
+        nfbo = 0; zfbo = 0;
+        if (fbo != 0 && anyNormal) { int[] f = offscreen(false); nfbo = f[0]; nTex = f[1]; }
+        // 깊이 버퍼 (16bit를 RG에, contract §3.8): 맵이 있으면 늘. 화소 값을 그대로 읽으려고 NEAREST
+        if (fbo != 0 && mapScene != null) { int[] f = offscreen(true); zfbo = f[0]; zTex = f[1]; }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         // 방 그림·전경·스프라이트·아이콘은 미리 올림. 확대 그림(obj_*, 금고)은 처음 볼 때 (contract §5)
         if (mapScene != null) {
-            for (String n : new String[] { "bg_room_corridor", "bg_room_workroom", "bg_room_storage", "bg_room_vault",
-                    "spr_player", "spr_guard", "ui_icon_inspect", "ui_icon_safe", "ui_icon_keypad", "ui_icon_exit",
+            for (String r : new String[] { "corridor", "workroom", "storage", "vault" }) {
+                tex("bg_room_" + r); tex("bg_room_" + r + "_n"); tex("bg_room_" + r + "_z");
+            }
+            for (String n : new String[] { "spr_player", "spr_guard", "spr_player_n", "spr_guard_n", "ui_icon_inspect", "ui_icon_safe", "ui_icon_keypad", "ui_icon_exit",
                     "ui_icon_alert", "ui_icon_question", "ui_icon_stetho", "fx_smudge" }) tex(n);
         }
         GLES20.glEnable(GLES20.GL_BLEND);
@@ -273,7 +297,11 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         if (t != null) return t;
         Bitmap b = available.isEmpty() || available.contains(name) ? Art.load(assets, name) : null;
         if (b == null) t = new int[] { 0, 0, 0 };
-        else { t = new int[] { texture(b), b.getWidth(), b.getHeight() }; b.recycle(); }
+        else {
+            t = new int[] { texture(b), b.getWidth(), b.getHeight() };
+            b.recycle();
+            if (name.endsWith("_z")) nearest();   // 깊이는 위·아래 8bit를 섞으면 안 됨
+        }
         textures.put(name, t);
         return t;
     }
@@ -286,8 +314,12 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     /** Painter의 GL 구현. 장면 그리기 동안 렌더 스레드에서만 쓴다. */
     private final class GLPainter implements Painter {
         private float g, d;
-        private boolean lit, normalsDrawn, flat;
+        private boolean lit, normalsDrawn, depthDrawn, flat;
         private int flatRgb;
+        private int pass;                 // 0 색, 1 노멀, 2 깊이
+        private MapCamera cam = MapCamera.legacy();
+        private float scrollX, scrollY;
+        private int zRoom;                // 지금 방 깊이 그림 텍스처 (0 = 없음)
 
         public boolean has(String name) { return tex(name)[0] != 0; }
         public int width(String name) { return tex(name)[1]; }
@@ -345,16 +377,53 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             drawRect(texProg, cx - rad, cy - rad, rad * 2, rad * 2);
         }
 
-        public void blob(float cx, float cy, float rx, float ry, int argb) {
-            useTex(tBlob, alpha(argb), 0, 0, r(argb), gr(argb), b(argb));
-            drawRect(texProg, cx - rx, cy - ry, rx * 2, ry * 2);
+        public void beginRoom(MapCamera c, float sx, float sy, String depth) {
+            cam = c; scrollX = sx; scrollY = sy;
+            zRoom = depth == null ? 0 : tex(depth)[0];
         }
 
-        /** 장면 FBO의 알파 = 사람 표시. 사람은 알파를 더하고, 그 밖의 그림은 덮은 만큼 지운다. */
-        public void setPerson(boolean on) {
-            if (!lit) return;
-            GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA,
-                    on ? GLES20.GL_ONE : GLES20.GL_ZERO, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        public void person(String name, int sx, int sy, int sw, int sh, float x, float y, float w, float h,
+                float fx, float fy, float footDepth, int argb) {
+            int[] t = tex(name);
+            if (t[0] == 0) return;
+            usePerson(t[0], fy, footDepth, cam.depthPerPxUp(), argb);
+            float u0 = sx / (float) t[1], v0 = sy / (float) t[2], u1 = (sx + sw) / (float) t[1], v1 = (sy + sh) / (float) t[2];
+            quad.clear();
+            quad.put(x).put(y).put(u0).put(v0);
+            quad.put(x + w).put(y).put(u1).put(v0);
+            quad.put(x).put(y + h).put(u0).put(v1);
+            quad.put(x + w).put(y + h).put(u1).put(v1);
+            submit(personProg);
+        }
+
+        public void blob(float cx, float cy, float rx, float ry, int argb, float footDepth) {
+            usePerson(tBlob, cy, footDepth, 0, argb);   // 바닥에 깔림: 높이 없음
+            drawRect(personProg, cx - rx, cy - ry, rx * 2, ry * 2);
+        }
+
+        private void usePerson(int tex, float footV, float footD, float kz, int argb) {
+            int pr = personProg;
+            GLES20.glUseProgram(pr);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uScreen"), 800, 1280);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, zRoom != 0 ? zRoom : tWhite);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uZ"), 1);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, "uTex"), 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uHasZ"), zRoom != 0 ? 1 : 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uMode"), pass);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uFootV"), footV);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uFootD"), footD);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uKz"), kz);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uZMin"), cam.zmin);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uZMax"), cam.zmax);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uScroll"), scrollX, scrollY);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uImg"), cam.width, cam.height);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uAlpha"), alpha(argb));
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(pr, "uTint"), r(argb), gr(argb), b(argb));
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uFlat"), flat ? 1 : 0);
+            GLES20.glUniform3f(GLES20.glGetUniformLocation(pr, "uFlatCol"), (flatRgb >> 16 & 0xff) / 255f, (flatRgb >> 8 & 0xff) / 255f, (flatRgb & 0xff) / 255f);
         }
 
         public boolean wantsNormals() { return lit && nfbo != 0; }
@@ -362,58 +431,91 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         public void beginNormals() {
             if (!wantsNormals()) return;
             normalsDrawn = true;
+            pass = 1;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, nfbo);
             GLES20.glViewport(0, 0, 800, 1280);
-            int fn = MapScene.FLOOR_N;
+            int fn = cam.floorNormalRgb();
             GLES20.glClearColor((fn >> 16 & 0xff) / 255f, (fn >> 8 & 0xff) / 255f, (fn & 0xff) / 255f, 1);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        }
+
+        public boolean wantsDepth() { return lit && zfbo != 0; }
+
+        public void beginDepth() {
+            if (!wantsDepth()) return;
+            depthDrawn = true;
+            pass = 2;
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, zfbo);
+            GLES20.glViewport(0, 0, 800, 1280);
+            GLES20.glClearColor(1, 1, 1, 1);   // 빈 곳 (B = 1)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         }
 
         public void setFlat(boolean on, int rgb) { flat = on; flatRgb = rgb; }
 
         public void beginLit(boolean on) {
+            pass = 0;
             if (fbo == 0) return;   // FBO가 안 되면 빛 없이 바로 화면에
             lit = true;
             normalsDrawn = false;
+            depthDrawn = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
             GLES20.glViewport(0, 0, 800, 1280);
-            GLES20.glClearColor(0, 0, 0, 0);
+            GLES20.glClearColor(0, 0, 0, 1);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-            setPerson(false);
         }
 
         public void endLit(Light l) {
+            pass = 0;
             if (!lit) return;
             lit = false;
             flat = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
             GLES20.glViewport(vpX, vpY, vpW, vpH);
-            GLES20.glUseProgram(lightProg);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uScreen"), 800, 1280);
+            int pr = lightProg;
+            GLES20.glUseProgram(pr);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uScreen"), 800, 1280);
+            bindUnit(pr, "uTex", 0, fboTex);
+            bindUnit(pr, "uNrm", 1, normalsDrawn ? nTex : fboTex);
+            bindUnit(pr, "uZ", 2, depthDrawn ? zTex : fboTex);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, fboTex);
-            GLES20.glUniform1i(GLES20.glGetUniformLocation(lightProg, "uTex"), 0);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uLens"), l.px / 100f, l.py / 100f);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uDir"), l.pdx, l.pdy);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uBody"), l.bodyX / 100f, l.bodyY / 100f);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uGLens"), l.gx / 100f, l.gy / 100f);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uGDir"), l.gdx, l.gdy);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uOn"), lightOn);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uGuard"), l.guard ? 1 : 0);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uRed"), l.red);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uFoot"), l.footX / 100f, l.footY / 100f);
-            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uGFoot"), l.gFootX / 100f, l.gFootY / 100f);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uHasN"), normalsDrawn ? 1 : 0);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uPVis"), l.pLensVis);
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uGVis"), l.gLensVis);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, normalsDrawn ? nTex : fboTex);
-            GLES20.glUniform1i(GLES20.glGetUniformLocation(lightProg, "uNrm"), 1);
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            MapCamera c = l.cam != null ? l.cam : cam;
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uHasN"), normalsDrawn ? 1 : 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uHasZ"), depthDrawn ? 1 : 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uBgZ"), l.roomDepth ? 1 : 0);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uScroll"), l.scrollX, l.scrollY);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uO"), c.u0, c.v0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uPpm"), c.ppm);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uZMin"), c.zmin);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uZMax"), c.zmax);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uR"), 1, c.r, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uU"), 1, c.u, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uF"), 1, c.f, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uPL"), 1, l.pLens, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uPD"), 1, l.pDir, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uGL"), 1, l.gLens, 0);
+            GLES20.glUniform3fv(GLES20.glGetUniformLocation(pr, "uGD"), 1, l.gDir, 0);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uPFoot"), l.pFootX, l.pFootY);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uGFoot"), l.gFootX, l.gFootY);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uLensS"), l.px / 100f, l.py / 100f);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uDirS"), l.pdx, l.pdy);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uGLensS"), l.gx / 100f, l.gy / 100f);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uGDirS"), l.gdx, l.gdy);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uOn"), lightOn);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uGuard"), l.guard ? 1 : 0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uRed"), l.red);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uPVis"), l.pLensVis);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uGVis"), l.gLensVis);
             GLES20.glDisable(GLES20.GL_BLEND);
-            drawRect(lightProg, 0, 0, 800, 1280);
+            drawRect(pr, 0, 0, 800, 1280);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        private void bindUnit(int pr, String name, int unit, int tex) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + unit);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(pr, name), unit);
         }
 
         public void setDim(float gray, float dark) { g = gray; d = dark; }
@@ -500,6 +602,28 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glEnableVertexAttribArray(aUV);
         }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    /** 800×1280 그리기 대상 {fbo, 텍스처}. 안 되면 fbo 0. */
+    private static int[] offscreen(boolean nearest) {
+        int[] id = new int[1];
+        GLES20.glGenTextures(1, id, 0);
+        int tex = id[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);
+        texParams();
+        if (nearest) nearest();
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 800, 1280, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        GLES20.glGenFramebuffers(1, id, 0);
+        int f = id[0];
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, f);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex, 0);
+        if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) f = 0;
+        return new int[] { f, tex };
+    }
+
+    private static void nearest() {
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
     }
 
     private static void texParams() {

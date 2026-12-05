@@ -40,6 +40,7 @@ echo "    $(ls build/apk/assets/art | wc -l | tr -d ' ')장"
 if [ -f ../art/map/objects.csv ]; then
     cp ../art/map/rooms.csv ../art/map/objects.csv build/apk/assets/map/
     [ -f ../art/inspect/inspect.csv ] && cp ../art/inspect/inspect.csv build/apk/assets/map/
+    for f in camera lens; do [ -f ../art/map/$f.csv ] && cp ../art/map/$f.csv build/apk/assets/map/; done
 fi
 
 echo "[4/5] apk"
