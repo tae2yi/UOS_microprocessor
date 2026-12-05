@@ -70,9 +70,13 @@
 
 ### 3.3 표현 방법
 
-컷신은 만들지 않습니다.
-
-- 시작 화면의 글 서너 줄
+- **시작 인트로 (12/05 사용자 결정, 이전의 "컷신은 만들지 않음"을 바꿈):** 정지 샷 6장(금고만 버전 5장)을 앱이 천천히 줌·패닝하고 자막을 한 줄씩 타이핑합니다. 샷은 6초마다 저절로 넘어가고 마지막 샷은 CENTER를 기다립니다. **CENTER = 다음, DOWN = 건너뛰기, LEFT = 난이도로.** 그림은 블렌더 연출 렌더(이슈 #62)로 먼저 잡고, 사용자가 괜찮다고 보면 그 렌더와 참고 그림으로 Dreamina에서 다듬을 수 있습니다. 차례와 자막은 `app/src/uos/silentdial/core/IntroScript.java`.
+  1. 밤 2시, 봉인된 공방 바깥 — "2 a.m. Grandfather's workshop, sealed for three years."
+  2. 회상, 다이얼 위의 노인 손 — "He taught me to open a safe with my fingertips, not my eyes."
+  3. 안쪽 방의 메인 금고 — "His master ledger is still inside: the way into every safe he built."
+  4. 해체 도구 — "At dawn the collector's wreckers tear the safes out of the walls."
+  5. 복도의 경비원 (맵 버전만) — "A guard walks the halls. Keep your light low."
+  6. 다이얼로 손을 뻗는 주인공 — "Find his marks. Feel the dial. Stay unseen." (금고만 버전: "Three safes. Feel the dial. Kill the light when he looks.")
 - 물건을 살필 때 나오는 할아버지의 표식이나 한마디 (한 줄)
 - 결말의 편지 한두 줄 (장부가 주, 편지는 짧은 마무리)
 - Text LCD에 짧은 문구

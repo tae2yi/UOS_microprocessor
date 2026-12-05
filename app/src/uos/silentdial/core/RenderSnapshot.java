@@ -30,6 +30,9 @@ public final class RenderSnapshot {
     public float stethoFrac;           // 남은 시간 비율 1→0
     public String hintText;            // 보이는 동안만 (예: "3x"), 아니면 null
     public long readyLeftMs;           // READY 남은 시간
+    public long phaseMs;               // 지금 화면(phase)에 들어온 뒤 지난 시간 (화면 전환 연출)
+    public int introShot;              // INTRO: 지금 샷 (IntroScript.of(map))
+    public long introShotMs;           // INTRO: 지금 샷이 시작된 뒤 지난 시간
     public float openingFrac;          // OPENING 진행 0→1
 
     // 결과·랭킹
