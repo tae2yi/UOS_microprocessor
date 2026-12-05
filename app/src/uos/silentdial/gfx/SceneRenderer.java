@@ -40,9 +40,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             "void main(){ vUV=aUV; vec2 p=aPos/uScreen*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); }\n";
     private static final String FS_TEX =
             "precision mediump float; varying vec2 vUV; uniform sampler2D uTex;\n" +
-            "uniform float uAlpha, uGray, uDark; uniform vec3 uTint;\n" +
+            "uniform float uAlpha, uGray, uDark, uFlat; uniform vec3 uTint, uFlatCol;\n" +
             "void main(){ vec4 c=texture2D(uTex,vUV); float g=dot(c.rgb,vec3(0.299,0.587,0.114));\n" +
-            " vec3 rgb=mix(c.rgb,vec3(g),uGray)*(1.0-uDark)*uTint; gl_FragColor=vec4(rgb,c.a*uAlpha); }\n";
+            " vec3 rgb=mix(mix(c.rgb,vec3(g),uGray)*(1.0-uDark)*uTint,uFlatCol,uFlat); gl_FragColor=vec4(rgb,c.a*uAlpha); }\n";
     /** 문틈 빛줄기(왼쪽 가장자리, 세기 ∝ 경비원 단계)와 붉은 비네트(감시 중 맥박). */
     private static final String FS_FX =
             "precision mediump float; varying vec2 vUV; uniform float uBeam, uRed, uTime;\n" +
@@ -54,20 +54,27 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     /**
      * 손전등 (§5.7): 플레이어 둘레 원 + 바라보는 쪽 원뿔(주황), 경비원 원뿔(흰·파랑, 항상 색).
      * 꺼지면 전체 흑백·어둡게. 좌표는 100px 단위 (mediump 범위 안).
+     * 노멀맵(contract §3.7)이 있으면 빛 세기에 rel을 곱한다: 픽셀을 바닥 위 점으로 보고, 발 위 0.65(약 1m) 높이의
+     * 손전등에서 오는 빛을 카메라 공간으로 바꿔 N·L ÷ (평평한 바닥의 N·L). 평평한 바닥은 정확히 1이라 노멀맵이 없을 때와 같다.
+     * 카메라 공간 L = (dx, -dy + cos55·h, cos55·dy/0.82 + sin55·h), d = 발 - 픽셀 (화면 아래가 +y).
      */
     private static final String FS_LIGHT =
-            "precision mediump float; varying vec2 vUV; uniform sampler2D uTex;\n" +
-            "uniform vec2 uLens, uDir, uBody, uGLens, uGDir; uniform float uOn, uGuard, uRed;\n" +
-            "void main(){ vec4 c=texture2D(uTex,vec2(vUV.x,1.0-vUV.y)); vec2 p=vUV*vec2(8.0,12.8);\n" +
+            "precision mediump float; varying vec2 vUV; uniform sampler2D uTex, uNrm;\n" +
+            "uniform vec2 uLens, uDir, uBody, uGLens, uGDir, uFoot, uGFoot; uniform float uOn, uGuard, uRed, uHasN;\n" +
+            "float rel(vec3 N, vec2 p, vec2 f){ vec2 d=f-p; vec3 L=vec3(d.x,-d.y+0.373,0.7*d.y+0.532);\n" +
+            " return clamp(dot(N,L)/max(dot(vec3(0.0,0.574,0.819),L),0.15),0.0,1.6); }\n" +
+            "void main(){ vec2 uvf=vec2(vUV.x,1.0-vUV.y); vec4 c=texture2D(uTex,uvf); vec2 p=vUV*vec2(8.0,12.8);\n" +
+            " vec3 N=normalize(texture2D(uNrm,uvf).rgb*2.0-1.0);\n" +
             " float circle=1.0-smoothstep(1.1,2.6,length(p-uBody));\n" +
             " vec2 d=p-uLens; float dl=length(d); float ca=dot(d/max(dl,0.001),uDir);\n" +
             " float cone=smoothstep(0.80,0.93,ca)*(1.0-smoothstep(3.0,5.6,dl));\n" +
-            " float pl=uOn*max(circle,cone);\n" +
+            " float pl=uOn*max(circle,cone)*mix(1.0,rel(N,p,uFoot),uHasN);\n" +
             " vec2 g=p-uGLens; float dg=length(g); float cg=dot(g/max(dg,0.001),uGDir);\n" +
             " float gc=uGuard*smoothstep(0.80,0.86,cg)*(1.0-smoothstep(2.9,3.9,dg));\n" +
+            " float gcl=gc*mix(1.0,rel(N,p,uGFoot),uHasN);\n" +
             " float lum=dot(c.rgb,vec3(0.299,0.587,0.114));\n" +
             " vec3 base=mix(c.rgb,vec3(lum),(1.0-uOn)*(1.0-gc));\n" +
-            " vec3 col=base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gc*vec3(0.80,0.90,1.05)*0.85;\n" +
+            " vec3 col=base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85;\n" +
             " col=mix(col,col*vec3(1.15,0.45,0.40)+vec3(0.10,0.0,0.0),uRed*0.85);\n" +
             " gl_FragColor=vec4(min(col,vec3(1.0)),1.0); }\n";
 
@@ -79,7 +86,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     private int texProg, fxProg, lightProg;
     private int tKnob, tWhite, tRing, tOverlay, tFallbackBg, tFallbackOpen, tMenu;
-    private int fbo, fboTex;
+    private int fbo, fboTex, nfbo, nTex;
+    private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
     private final Map<String, int[]> textures = new HashMap<String, int[]>();   // 이름 → {id, w, h}, id 0 = 없음
     private final Map<String, int[]> dynamic = new HashMap<String, int[]>();    // key → {id, version}
     private final FloatBuffer quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
@@ -123,6 +131,25 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, fboTex, 0);
         if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) fbo = 0;
+        // 노멀 버퍼 (같은 크기). 노멀맵이 하나도 없으면 만들지 않는다
+        available.clear();
+        try { for (String f : assets.list("art")) if (f.endsWith(".png")) available.add(f.substring(0, f.length() - 4)); }
+        catch (java.io.IOException ignored) {}
+        boolean anyNormal = false;
+        for (String n : available) if (n.endsWith("_n")) anyNormal = true;
+        nfbo = 0;
+        if (fbo != 0 && anyNormal) {
+            GLES20.glGenTextures(1, id, 0);
+            nTex = id[0];
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, nTex);
+            texParams();
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 800, 1280, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            GLES20.glGenFramebuffers(1, id, 0);
+            nfbo = id[0];
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, nfbo);
+            GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, nTex, 0);
+            if (GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) != GLES20.GL_FRAMEBUFFER_COMPLETE) nfbo = 0;
+        }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         // 방 그림·전경·스프라이트·아이콘은 미리 올림. 확대 그림(obj_*, 금고)은 처음 볼 때 (contract §5)
         if (mapScene != null) {
@@ -231,7 +258,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private int[] tex(String name) {
         int[] t = textures.get(name);
         if (t != null) return t;
-        Bitmap b = Art.load(assets, name);
+        Bitmap b = available.isEmpty() || available.contains(name) ? Art.load(assets, name) : null;
         if (b == null) t = new int[] { 0, 0, 0 };
         else { t = new int[] { texture(b), b.getWidth(), b.getHeight() }; b.recycle(); }
         textures.put(name, t);
@@ -246,7 +273,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     /** Painter의 GL 구현. 장면 그리기 동안 렌더 스레드에서만 쓴다. */
     private final class GLPainter implements Painter {
         private float g, d;
-        private boolean lit;
+        private boolean lit, normalsDrawn, flat;
+        private int flatRgb;
 
         public boolean has(String name) { return tex(name)[0] != 0; }
         public int width(String name) { return tex(name)[1]; }
@@ -304,9 +332,24 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             drawRect(texProg, cx - rad, cy - rad, rad * 2, rad * 2);
         }
 
+        public boolean wantsNormals() { return lit && nfbo != 0; }
+
+        public void beginNormals() {
+            if (!wantsNormals()) return;
+            normalsDrawn = true;
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, nfbo);
+            GLES20.glViewport(0, 0, 800, 1280);
+            int fn = MapScene.FLOOR_N;
+            GLES20.glClearColor((fn >> 16 & 0xff) / 255f, (fn >> 8 & 0xff) / 255f, (fn & 0xff) / 255f, 1);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        }
+
+        public void setFlat(boolean on, int rgb) { flat = on; flatRgb = rgb; }
+
         public void beginLit(boolean on) {
             if (fbo == 0) return;   // FBO가 안 되면 빛 없이 바로 화면에
             lit = true;
+            normalsDrawn = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
             GLES20.glViewport(0, 0, 800, 1280);
             GLES20.glClearColor(0, 0, 0, 1);
@@ -316,6 +359,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         public void endLit(Light l) {
             if (!lit) return;
             lit = false;
+            flat = false;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
             GLES20.glViewport(vpX, vpY, vpW, vpH);
             GLES20.glUseProgram(lightProg);
@@ -331,6 +375,13 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uOn"), lightOn);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uGuard"), l.guard ? 1 : 0);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uRed"), l.red);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uFoot"), l.footX / 100f, l.footY / 100f);
+            GLES20.glUniform2f(GLES20.glGetUniformLocation(lightProg, "uGFoot"), l.gFootX / 100f, l.gFootY / 100f);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(lightProg, "uHasN"), normalsDrawn ? 1 : 0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, normalsDrawn ? nTex : fboTex);
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(lightProg, "uNrm"), 1);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glDisable(GLES20.GL_BLEND);
             drawRect(lightProg, 0, 0, 800, 1280);
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -386,6 +437,10 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     private void useTex(int tex, float alpha, float g, float d, float r, float gg, float b) {
         GLES20.glUseProgram(texProg);
+        boolean fl = painter.flat;
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(texProg, "uFlat"), fl ? 1 : 0);
+        int fc = painter.flatRgb;
+        GLES20.glUniform3f(GLES20.glGetUniformLocation(texProg, "uFlatCol"), (fc >> 16 & 0xff) / 255f, (fc >> 8 & 0xff) / 255f, (fc & 0xff) / 255f);
         GLES20.glUniform2f(GLES20.glGetUniformLocation(texProg, "uScreen"), 800, 1280);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex);

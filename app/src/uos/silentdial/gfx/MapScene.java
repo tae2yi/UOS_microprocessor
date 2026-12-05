@@ -74,27 +74,24 @@ final class MapScene {
     // 방
     // ------------------------------------------------------------------
 
+    /** 55° 카메라에서 평평한 바닥의 카메라 공간 노멀 (contract §3.7): 노멀맵이 없는 그림은 이 값으로. */
+    static final int FLOOR_N = 0x80c9e8;
+
     private void drawRoom(Painter p, RenderSnapshot s, long now) {
         p.setDim(0, 0);
         p.beginLit(!s.lightCovered);
         String bg = strip(map.roomBg.get(s.room));
-        if (p.has(bg)) p.image(bg, 0, 0, 800, 1280, WHITE); else p.rect(0, 0, 800, 1280, 0xff2a2620);
-
         sorted.clear();
         for (MapData.Obj o : map.in(s.room)) if (o.fg != null) sorted.add(new Object[] { (float) (o.y + o.h), o });
         sorted.add(new Object[] { s.py, "player" });
         if (s.guardVisible) sorted.add(new Object[] { s.gy, "guard" });
         Collections.sort(sorted, BY_Y);
-        for (Object[] d : sorted) {
-            if (d[1] instanceof MapData.Obj) {
-                MapData.Obj o = (MapData.Obj) d[1];
-                String n = strip(o.fg);
-                if (p.has(n)) p.image(n, o.fgX, o.fgY, p.width(n), p.height(n), WHITE);
-            } else if ("player".equals(d[1])) {
-                sprite(p, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55);
-            } else {
-                sprite(p, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75);
-            }
+
+        layers(p, s, now, bg, false);
+        if (p.wantsNormals()) {   // 같은 순서로 노멀 버퍼에 (그림자리마다 _n, 없으면 바닥 노멀)
+            p.beginNormals();
+            layers(p, s, now, bg, true);
+            p.setFlat(false, 0);
         }
 
         float[] lens = THIEF_LENS[s.facing];
@@ -102,6 +99,8 @@ final class MapScene {
         light.px = s.px + lens[0]; light.py = s.py + lens[1];
         light.pdx = DIR[s.facing][0]; light.pdy = DIR[s.facing][1];
         light.bodyX = s.px; light.bodyY = s.py - 50;
+        light.footX = s.px; light.footY = s.py;
+        light.gFootX = s.gx; light.gFootY = s.gy;
         light.guard = s.guardVisible;
         if (s.guardVisible) {
             float[] gl = GUARD_LENS[s.gFacing];
@@ -141,14 +140,46 @@ final class MapScene {
         public int compare(Object[] a, Object[] b) { return Float.compare((Float) a[0], (Float) b[0]); }
     };
 
+    /** 배경 → y 순 전경·캐릭터. normals면 각 그림의 _n (없으면 그 그림의 알파로 바닥 노멀). */
+    private void layers(Painter p, RenderSnapshot s, long now, String bg, boolean normals) {
+        if (!normals) {
+            if (p.has(bg)) p.image(bg, 0, 0, 800, 1280, WHITE); else p.rect(0, 0, 800, 1280, 0xff2a2620);
+        } else if (p.has(bg + "_n")) {
+            p.setFlat(false, 0);
+            p.image(bg + "_n", 0, 0, 800, 1280, WHITE);
+        }
+        for (Object[] d : sorted) {
+            if (d[1] instanceof MapData.Obj) {
+                MapData.Obj o = (MapData.Obj) d[1];
+                String n = strip(o.fg);
+                if (!p.has(n)) continue;
+                String img = pick(p, n, normals);
+                p.image(img, o.fgX, o.fgY, p.width(n), p.height(n), WHITE);
+            } else if ("player".equals(d[1])) {
+                sprite(p, "spr_player", s.px, s.py, s.facing, s.moving, now, 0xff2b3a55, normals);
+            } else {
+                sprite(p, "spr_guard", s.gx, s.gy, s.gFacing, s.gMoving, now, 0xff6b6f75, normals);
+            }
+        }
+    }
+
+    /** 노멀 패스에서 그릴 그림: _n이 있으면 그것, 없으면 원래 그림을 바닥 노멀 한 색으로. */
+    private static String pick(Painter p, String name, boolean normals) {
+        if (!normals) { return name; }
+        if (p.has(name + "_n")) { p.setFlat(false, 0); return name + "_n"; }
+        p.setFlat(true, FLOOR_N);
+        return name;
+    }
+
     /** 스프라이트 640×512, 128칸, 열 = 서 있음 + 걷기 4, 줄 = 아래·왼쪽·오른쪽·위, 기준점 (64,120) (contract §3.3). */
-    private static void sprite(Painter p, String name, float x, float y, int facing, boolean moving, long now, int fallback) {
+    private static void sprite(Painter p, String name, float x, float y, int facing, boolean moving, long now, int fallback, boolean normals) {
         if (!p.has(name)) {   // 그림이 없으면 발자국 표시만
-            p.rect(x - 18, y - 100, 36, 100, fallback);
+            if (!normals) p.rect(x - 18, y - 100, 36, 100, fallback);
             return;
         }
         int col = moving ? 1 + (int) ((now / 110) % 4) : 0;
-        p.imageSrc(name, col * 128, facing * 128, 128, 128, x - 64, y - 120, 128, 128, WHITE);
+        String img = pick(p, name, normals);
+        p.imageSrc(img, col * 128, facing * 128, 128, 128, x - 64, y - 120, 128, 128, WHITE);
     }
 
     private static void dashes(Painter p, float x1, float y1, float x2, float y2) {
