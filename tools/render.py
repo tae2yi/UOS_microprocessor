@@ -3,6 +3,9 @@
 
     python3 tools/render.py room workroom [--sync-footprints] [--samples 64]
         → blender -b art/blender/room_workroom.blend -P art/blender/scripts/render.py -- room workroom
+        방 그림 bg_room_workroom.png + _n(노멀) + _z(깊이) + _a(밤 분위기 층) 를 한 번에 씁니다.
+        --no-ambient: _a 빼고 / --only-ambient: _a 만 다시 (조명만 고쳤을 때) / --ambient-samples N /
+        --percent 50: 빠른 미리보기 (좌표표는 안 건드림. --out 으로 다른 폴더에)
     python3 tools/render.py still art/blender/safe_small.blend safe_small_bg
     python3 tools/render.py selftest            (임시 폴더에 시험 장면 렌더)
 

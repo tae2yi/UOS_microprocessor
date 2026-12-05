@@ -8,6 +8,8 @@
 room <방>   카메라 B(정사영, rotation_euler (40°, 0, 20°), 95px/m)로 방 전체가 들어가는
             bg_room_<방>.png(방 밖은 검정)와 같은 렌더의 노멀 _n, 깊이 _z 를 렌더하고,
             art/map/camera.csv 의 그 방 줄(크기, 월드 원점 픽셀, 깊이 범위)을 씁니다.
+            장면에 밤 조명(sd_night 컬렉션, build_rooms.py)이 있으면 같은 카메라로 손전등을 끈 밤의 방
+            bg_room_<방>_a.png 도 렌더합니다 (12/06). --no-ambient 로 끄고, --only-ambient 로 그것만 다시 뽑습니다.
             objects.csv 에서 그 방의 fg, fg_x, fg_y 는 비웁니다 (가림은 깊이 그림으로, contract §3.2).
             --sync-footprints 를 주면 objects.csv id 와 이름이 같은 물체·컬렉션의
             바닥 발자국으로 x, y, w, h 도 다시 씁니다 (게임 좌표, 예전 55° 기준 그대로).
@@ -54,6 +56,18 @@ CAM_B_PX_PER_M = 95.0
 ROOM_MARGIN_PX = 24         # 방 그림 가장자리의 검정 여백
 ROOM_MAX = check_assets.ROOM_MAX
 DEPTH_EMPTY = (255, 255, 255)                      # 깊이 그림의 빈 곳 (§3.8)
+
+# 밤 분위기 층 bg_room_<방>_a.png (12/06): 손전등을 끈 밤의 방. 앱이 ambient(_a) + albedo(bg) × 손전등 으로 합칩니다.
+# 장면 약속 (build_rooms.py): 컬렉션 sd_flat = 평평한 렌더의 빛, sd_night = 밤의 빛과 빛 가리개(카메라에 안 보임),
+# 노드 그룹 SD_Night 의 값 0/1 = 빛나는 재질 스위치, 월드 world_night.
+NIGHT_COLL, FLAT_COLL = "sd_night", "sd_flat"
+NIGHT_GROUP, NIGHT_VALUE, NIGHT_WORLD = "SD_Night", "sd_night_value", "world_night"
+AMBIENT_SAMPLES = 768       # 간접광이 많아 평평한 렌더보다 샘플을 더 씀
+AMBIENT_EXPOSURE = 0.0      # 밤 렌더의 노출 (스톱)
+AMBIENT_BLOOM = 0.35        # 전구·창 둘레에 번지는 빛 (0 이면 끔)
+AMBIENT_SAT = 1.12          # 채도
+AMBIENT_CUT_H = 3.15        # 이 높이(m)보다 위 = 잘라 낸 벽·기둥의 윗면. 천장에 닿아 빛이 안 드니 색 그림에서 어둡게 만들어 씀
+AMBIENT_CUT_TINT = (0.10, 0.145, 0.20)
 CAMERA_CSV = os.path.join(REPO, "art", "map", "camera.csv")
 
 
@@ -256,6 +270,125 @@ def black_outside(scene):
     nt.links.new(src, mix.inputs[1])
     nt.links.new(black.outputs["Background"], mix.inputs[2])
     nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+
+
+# ---------------------------------------------------------------- 밤 분위기 층 (_a)
+
+def has_night():
+    return NIGHT_COLL in bpy.data.collections
+
+
+def night_mode(scene, on):
+    """밤 조명 켜기/끄기: 빛 컬렉션, 빛나는 재질 스위치, 월드."""
+    for name, hide in ((NIGHT_COLL, not on), (FLAT_COLL, on)):
+        c = bpy.data.collections.get(name)
+        if c is not None:
+            c.hide_render = hide
+    g = bpy.data.node_groups.get(NIGHT_GROUP)
+    if g is not None and NIGHT_VALUE in g.nodes:
+        g.nodes[NIGHT_VALUE].outputs[0].default_value = 1.0 if on else 0.0
+    if on:
+        scene["sd_flat_world"] = scene.world.name if scene.world else ""
+        w = bpy.data.worlds.get(NIGHT_WORLD)
+        if w is not None:
+            scene.world = w
+    elif scene.get("sd_flat_world"):
+        scene.world = bpy.data.worlds.get(scene["sd_flat_world"]) or scene.world
+    c = scene.cycles
+    if on:
+        c.sample_clamp_indirect = 4.0        # 반딧불 노이즈 줄임
+        c.caustics_reflective = c.caustics_refractive = False
+        scene.view_settings.exposure = float(scene.get("sd_night_exposure", AMBIENT_EXPOSURE))
+    else:
+        c.sample_clamp_indirect = 10.0
+        scene.view_settings.exposure = 0.0
+
+
+def _blur(a, radius):
+    """상자 흐림 세 번 = 가우스에 가까운 흐림 (numpy 만으로). a: (높이, 너비, 채널)."""
+    import numpy as np
+    r = max(1, int(radius))
+    for _ in range(3):
+        for axis in (0, 1):
+            pad = [(0, 0)] * a.ndim
+            pad[axis] = (r + 1, r)
+            c = np.cumsum(np.pad(a, pad, mode="edge"), axis=axis, dtype=np.float64)
+            n = a.shape[axis]
+            hi = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis)
+            lo = np.take(c, np.arange(0, n), axis=axis)
+            a = ((hi - lo) / (2 * r + 1)).astype(np.float32)
+    return a
+
+
+def _read_rgb(path):
+    import numpy as np
+    import OpenImageIO as oiio
+    inp = oiio.ImageInput.open(path)
+    spec = inp.spec()
+    img = np.asarray(inp.read_image("float")).reshape(spec.height, spec.width, spec.nchannels)[:, :, :3].copy()
+    inp.close()
+    return img
+
+
+def finish_ambient(src, dst, empty, cut=None, flat_png=None):
+    """밤 렌더(16bit PNG) → bg_room_<방>_a.png: 잘린 윗면, 빛 번짐, 채도, 방 밖 검정, 8bit RGB.
+    cut: 잘라 낸 벽·기둥 윗면 화소 (천장에 닿아 밤 렌더에서는 까맣거나 얼룩짐) → 색 그림(flat_png)을 어둡고 푸르게 한 값으로.
+    반환: 방 안 화소의 평균 밝기 (sRGB 값 0~1)."""
+    import numpy as np
+    img = _read_rgb(src)
+    inside = ~empty
+    img[empty] = 0.0
+    if cut is not None and cut.any():
+        if flat_png and os.path.isfile(flat_png):
+            flat = _read_rgb(flat_png)
+            if flat.shape == img.shape:
+                img[cut] = flat[cut] * np.array(AMBIENT_CUT_TINT, np.float32)
+        else:
+            img[cut] = np.array(AMBIENT_CUT_TINT, np.float32) * 0.4
+    if AMBIENT_BLOOM > 0:
+        lum = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+        bright = img * np.clip((lum - 0.55) / 0.35, 0.0, 1.0)[..., None]
+        img = img + AMBIENT_BLOOM * (0.6 * _blur(bright, 3) + 0.9 * _blur(bright, 10) + 0.8 * _blur(bright, 28))
+    if AMBIENT_SAT != 1.0:
+        lum = (img @ np.array([0.2126, 0.7152, 0.0722], np.float32))[..., None]
+        img = lum + (img - lum) * AMBIENT_SAT
+    img = np.clip(img, 0.0, 1.0)
+    img[empty] = 0.0
+    _write_png_u8(dst, np.rint(img * 255.0).astype(np.uint8))
+    lum = img @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    return float(lum[inside].mean()) if inside.any() else 0.0
+
+
+def render_ambient(scene, cam, out_path, samples, flat_empty=None):
+    """같은 카메라로 밤 조명을 켜고 _a 를 렌더합니다. flat_empty: 평평한 렌더의 빈 곳 마스크 (맞는지 확인용)."""
+    import numpy as np
+    work = tempfile.mkdtemp(prefix="sd_night_")
+    night_mode(scene, True)
+    black_outside(scene)
+    scene.cycles.samples = samples
+    s = scene.render.image_settings
+    s.color_depth = "16"
+    normal_output(scene, work, "night")
+    tmp = os.path.join(work, "night.png")
+    try:
+        render_to(scene, tmp)
+    finally:
+        normal_output_off(scene)
+        night_mode(scene, False)
+        s.color_depth = "8"
+    z = read_depth(work, "night")
+    empty = ~np.isfinite(z) | (z > 1e5)
+    # 화소의 월드 높이: P = 카메라 위치 + (화면 오른쪽·위 성분) + Z·f. 오른쪽 축은 수평이라 높이에 안 들어감
+    mw = cam.matrix_world.to_3x3()
+    h, w = z.shape
+    up = (h / 2.0 - (np.arange(h, dtype=np.float64)[:, None] + 0.5)) / CAM_B_PX_PER_M * (100.0 / scene.render.resolution_percentage)
+    height = cam.matrix_world.translation.z + up * mw.col[1].z - np.where(empty, 0.0, z) * mw.col[2].z
+    cut = ~empty & (height > AMBIENT_CUT_H)
+    if flat_empty is not None and flat_empty.shape == empty.shape:
+        diff = int((flat_empty != empty).sum())
+        print("[render] 밤 렌더와 평평한 렌더의 방 윤곽 차이 %d 픽셀%s" % (diff, "" if diff == 0 else "  ← 경고: 같은 카메라·같은 물체여야 함"))
+    mean = finish_ambient(tmp, out_path, empty, cut, out_path[:-6] + ".png")
+    print("[render] %s  (방 안 평균 밝기 %.1f%%)" % (out_path, mean * 100.0))
 
 
 def render_to(scene, path):
@@ -540,7 +673,20 @@ def cmd_room(args):
           % (args.room, device, CAM_B_PX_PER_M, info["width"], info["height"], info["u0"], info["v0"],
              info["zmin"], info["zmax"], VIEW_TRANSFORM))
     apply_common(scene, info["width"], info["height"], alpha=False, samples=args.samples)
+    # 밤 분위기 층 옵션은 selftest.py 처럼 args 를 직접 만드는 쪽에는 없을 수 있음
+    percent = getattr(args, "percent", 100)
+    only_ambient = getattr(args, "only_ambient", False)
+    ambient_samples = getattr(args, "ambient_samples", AMBIENT_SAMPLES)
+    scene.render.resolution_percentage = percent
     bg = "bg_room_%s.png" % args.room
+    ambient = getattr(args, "ambient", True) and has_night()
+    if has_night():
+        night_mode(scene, False)             # 평평한 렌더에는 밤의 빛·가리개가 없어야 함
+    if only_ambient:
+        if not ambient:
+            raise SystemExit("이 장면에는 밤 조명(%s 컬렉션)이 없습니다. build_rooms.py 로 다시 지으세요" % NIGHT_COLL)
+        render_ambient(scene, cam, os.path.join(args.out, bg[:-4] + "_a.png"), ambient_samples)
+        return
     work = tempfile.mkdtemp(prefix="sd_bg_")
     if args.normals:
         normal_output(scene, work, "pass")
@@ -548,6 +694,7 @@ def cmd_room(args):
         render_to(scene, os.path.join(args.out, bg))
     finally:
         normal_output_off(scene)
+    flat_empty = None
     if args.normals:
         n, ok = camera_normals(read_world_normals(work, "pass"), cam)
         write_normal_png(os.path.join(args.out, normal_name(bg)), n)
@@ -556,10 +703,16 @@ def cmd_room(args):
         d, empty, clipped = write_depth_png(os.path.join(args.out, zname), read_depth(work, "pass"), cam,
                                             info["zmin"], info["zmax"])
         hit = d[~empty]
+        flat_empty = empty
         print("[render] %s  (빈 곳 %d, d %.2f~%.2f m)" % (zname, int(empty.sum()),
                                                        hit.min() if hit.size else 0, hit.max() if hit.size else 0))
         if clipped:
             print("[render] 경고: 깊이 범위 밖 픽셀 %d — zmin, zmax 를 넓혀야 합니다" % clipped)
+    if ambient:
+        render_ambient(scene, cam, os.path.join(args.out, bg[:-4] + "_a.png"), ambient_samples, flat_empty)
+    if percent != 100:
+        print("[render] --percent %d: 미리보기라 camera.csv, objects.csv 는 건드리지 않습니다" % percent)
+        return
     update_camera_csv(args.camera_csv, args.room, info)
     print("[csv] %s: %s 줄" % (args.camera_csv, args.room))
     if os.path.isfile(args.csv):
@@ -609,6 +762,12 @@ def parse(argv):
     r.add_argument("--camera-csv", default=CAMERA_CSV)
     r.add_argument("--no-normals", dest="normals", action="store_false",
                    help="노멀맵·깊이 그림(bg_room_<방>_n.png, _z.png)을 만들지 않음 (빠른 미리보기)")
+    r.add_argument("--no-ambient", dest="ambient", action="store_false",
+                   help="밤 분위기 층(bg_room_<방>_a.png)을 만들지 않음")
+    r.add_argument("--only-ambient", action="store_true",
+                   help="밤 분위기 층만 다시 렌더 (조명만 고쳤을 때. 색·노멀·깊이·좌표표는 그대로)")
+    r.add_argument("--ambient-samples", type=int, default=AMBIENT_SAMPLES)
+    r.add_argument("--percent", type=int, default=100, help="해상도 %% (빠른 미리보기. 100 이 아니면 좌표표를 안 씀)")
     s = sub.add_parser("still", parents=[common])
     s.add_argument("name")
     s.add_argument("--size", help="크기가 정해지지 않은 그림(fg_, fx_, ui_logo)의 너비x높이")

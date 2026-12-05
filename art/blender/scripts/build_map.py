@@ -43,7 +43,8 @@ POINT_KINDS = {"spawn", "patrol"}
 # ---------------------------------------------------------------- 좌표표
 
 def read_objects():
-    with open(os.path.join(MAP, "objects.csv"), newline="", encoding="utf-8-sig") as f:
+    # SD_OBJECTS: 다른 좌표표로 지어 볼 때 (새 배치를 저장소 표에 넣기 전에 시험)
+    with open(os.environ.get("SD_OBJECTS") or os.path.join(MAP, "objects.csv"), newline="", encoding="utf-8-sig") as f:
         rows = [{k: (v or "").strip() for k, v in r.items()} for r in csv.DictReader(f)]
     for r in rows:
         for k in ("x", "y", "w", "h"):

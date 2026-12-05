@@ -18,6 +18,10 @@ c_guard_desk,inspect_clean,corridor,90,330,170,70,1,0,,,,c_guard_desk,PATROL,,,�
 c_cabinet,hide,corridor,560,330,160,70,1,1,,,,,,,,키 큰 장식장
 c_bench,block,corridor,90,900,170,60,1,0,,,,,,,,긴 의자
 c_photo,inspect_dust,corridor,590,900,130,60,1,0,,,,c_photo,S1,,,가족사진이 놓인 탁자
+c_chair,block,corridor,152,278,44,46,1,0,,,,,,,,경비원 의자 (책상 뒤 12/06 장식)
+c_plant,block,corridor,722,274,46,52,1,0,,,,,,,,구석 화분 (12/06 장식)
+c_plant2,block,corridor,718,1188,48,56,1,0,,,,,,,,작은 탁자 위 화분 (12/06 장식)
+c_coatrack,block,corridor,34,1108,46,96,1,0,,,,,,,,옷걸이와 우산꽂이 (12/06 장식)
 p1,patrol,corridor,400,620,,,,,,,,,,1,,
 p4,patrol,corridor,400,860,,,,,,,,,,4,,
 w_wall_back,wall,workroom,0,240,800,30,1,1,,,,,,,,뒤쪽 벽
@@ -32,8 +36,14 @@ w_toolchest,inspect_dust,workroom,560,280,140,60,1,0,,,,w_toolchest,K,,,공구�
 workbench,inspect_dust,workroom,60,520,240,100,1,0,,,,workbench,S1,,,작업대 (눈금 자국)
 w_shelf,hide,workroom,280,820,180,60,1,1,,,,,,,,키 큰 선반
 w_lathe,block,workroom,90,950,170,90,1,0,,,,,,,,선반 기계
+w_stool,block,workroom,306,556,32,32,1,0,,,,,,,,작업대 옆 의자 (12/06 장식)
+w_bin,block,workroom,34,274,52,62,1,0,,,,,,,,쓰레기통과 빗자루 (12/06 장식)
+w_cart,block,workroom,640,1182,116,58,1,0,,,,,,,,공구 수레 (12/06 장식)
+w_stock,block,workroom,34,1140,48,106,1,0,,,,,,,,기대 세운 판자·파이프 (12/06 장식)
 p2,patrol,workroom,450,640,,,,,,,,,,2,,
 p3,patrol,workroom,650,1050,,,,,,,,,,3,,
+w_tanks,block,workroom,708,274,56,56,1,0,,,,,,,,가스통 둘 (12/06 장식)
+w_parts,block,workroom,112,274,150,44,1,0,,,,,,,,공구판 아래 부품 상자 (12/06 장식)
 s_wall_b1,wall,storage,0,240,340,30,1,1,,,,,,,,뒤쪽 벽 (키패드 문 왼쪽)
 s_wall_b2,wall,storage,460,240,340,30,1,1,,,,,,,,뒤쪽 벽 (키패드 문 오른쪽)
 s_wall_l1,wall,storage,0,270,30,330,1,1,,,,,,,,왼쪽 벽 (문 위)
@@ -48,6 +58,12 @@ s_calendar,inspect_dust,storage,110,270,100,20,0,0,,,,s_calendar,M,,,벽에 걸�
 s_boxes,hide,storage,520,560,180,120,1,1,,,,,,,,상자 더미
 s_barrels,hide,storage,100,1080,140,90,1,1,,,,,,,,통 더미
 s_crate_note,inspect_clean,storage,600,960,110,70,1,0,,,,s_crate_note,DECOY,,,나무 상자 위 메모
+s_rack,block,storage,585,272,170,46,1,0,,,,,,,,뒤쪽 벽 철제 선반 (12/06 장식)
+s_rack_l,block,storage,32,305,46,170,1,0,,,,,,,,왼쪽 벽 철제 선반 (12/06 장식)
+s_sacks,block,storage,36,476,64,36,1,0,,,,,,,,포대 더미 (12/06 장식)
+s_junk,block,storage,34,872,58,170,1,0,,,,,,,,사다리와 타이어 (12/06 장식)
+s_crates2,block,storage,690,1140,74,104,1,0,,,,,,,,군용 상자 더미 (12/06 장식)
+s_bags,block,storage,244,1112,56,56,1,0,,,,,,,,쓰레기 봉투 (12/06 장식)
 p5,patrol,storage,300,720,,,,,,,,,,5,,
 p6,patrol,storage,420,1080,,,,,,,,,,6,,
 v_wall_back,wall,vault,0,240,800,30,1,1,,,,,,,,뒤쪽 벽
@@ -61,3 +77,8 @@ safe_main,safe_main,vault,300,275,200,90,1,0,,,,,,,,메인 금고
 v_portrait,inspect_dust,vault,90,275,120,25,0,0,,,,v_portrait,DECOY,,,할아버지 초상화
 v_pillar,hide,vault,590,700,80,80,1,1,,,,,,,,기둥
 v_desk,block,vault,100,820,170,80,1,0,,,,,,,,책상
+v_drawers,block,vault,600,275,104,40,1,0,,,,,,,,서류 서랍장 (12/06 장식)
+v_bust,block,vault,716,275,46,50,1,0,,,,,,,,받침대 위 흉상 (12/06 장식)
+v_side,block,vault,36,276,50,46,1,0,,,,,,,,촛대 탁자 (12/06 장식)
+v_chair,block,vault,148,756,78,58,1,0,,,,,,,,안락의자 (12/06 장식)
+v_cases,block,vault,690,1120,74,70,1,0,,,,,,,,여행 가방 더미 (12/06 장식)
