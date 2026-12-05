@@ -40,7 +40,7 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | 에셋 | 주소 | 만든 사람 | 쓴 곳 |
 |---|---|---|---|
 | Herringbone Parquet | https://polyhaven.com/a/herringbone_parquet | Jenelle van Heerden, Sergej Majboroda | 복도 바닥 |
-| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽, 작업실 벽 (회색으로), 금고 방 벽과 기둥, 복도 확대 그림 뒤 벽 |
+| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽, 작업실 벽 (회색으로), 금고 방 벽과 기둥, 확대 그림 뒤 벽 (복도·작업실·금고 방) |
 | Grey Plaster 02 | https://polyhaven.com/a/grey_plaster_02 | Rob Tuytel | 벽 윗면 마감, 금고 방 기둥 받침·머리 |
 | Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
 | Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼, 작은 금고, 선반 기계, 괘종시계 명판 나사 등) |
@@ -49,4 +49,4 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Painted Brick | https://polyhaven.com/a/painted_brick | Amal Kumar | 창고 벽 (바랜 회갈색으로), 확대 그림 `obj_s_calendar` 벽 |
 | Marble 01 | https://polyhaven.com/a/marble_01 | Rob Tuytel | 금고 방 바닥 |
 
-방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림도 맵과 같은 모델로 다시 렌더하는 중입니다 (#45, 복도 3장·작업실 2장·창고 2장 끝). 에셋을 더 쓰면 이 표에 더합니다.
+방 4개(카메라 B) 모두 이 표의 에셋으로 렌더했습니다 (12/05). 조사 확대 그림 8장도 맵과 같은 모델·재질로 다시 렌더했습니다 (#45, 12/05). 에셋을 더 쓰면 이 표에 더합니다.
