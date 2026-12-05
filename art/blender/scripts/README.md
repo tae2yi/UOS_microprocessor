@@ -79,7 +79,7 @@ blender -b --factory-startup -P art/blender/scripts/build_map.py              # 
 blender -b --factory-startup -P art/blender/scripts/build_map.py -- storage   # 방 하나
 ```
 
-- 결과: `art/blender/room_<방>.blend`(좌표표 그대로의 상자 장면)와 `art/map/layout_<방>.png`(배치도).
+- 결과: `art/blender/room_<방>_blockout.blend`(좌표표 그대로의 상자 장면)와 `art/map/layout_<방>.png`(배치도).
 - 장면 안의 물체 이름은 좌표표 `id`와 같고, 점(spawn·patrol)은 같은 이름의 빈 물체입니다. 전경 물체는 `fg_<방>_<물체>` 컬렉션에 들어 있어서 `tools/render.py room <방>`을 바로 돌릴 수 있습니다.
 - 배치도 표시는 `layout_overlay` 컬렉션에 있고 렌더에서 꺼져 있습니다. 그래서 같은 장면으로 `bg_room`을 뽑아도 나오지 않습니다.
 - 색: 회색 벽, 갈색 장애물(block), 청록 숨을 곳(hide), 주황 먼지 물건, 하늘색 깨끗한 물건, 노랑 금고, 보라 키패드 문, 하늘색 바닥판 문, 빨강 출구, 초록 도착점, 노랑 순찰점·경로.
@@ -91,3 +91,18 @@ blender -b --factory-startup -P art/blender/scripts/build_map.py -- storage   # 
 blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/preview/<이름>.jpg <열 수> 그림1 그림2 ...
 ```
 투명한 그림은 체크무늬 위에 얹고, 가로 1200px 이하 JPG로 저장합니다.
+
+## 방 배경 (`build_rooms.py`, `preview_room.py`)
+
+진짜 방 장면도 좌표표에서 만듭니다. 가구는 발자국(x, y, w, h) 안에 짓고, 높이는 스크립트 맨 위 `HEIGHT` 표에 있습니다.
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_rooms.py              # → art/blender/room_<방>.blend (4개)
+py tools/render.py room corridor                                                # → bg_room_corridor.png + fg_corridor_*.png, objects.csv fg_x·fg_y
+blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/preview/rooms.jpg
+```
+
+- 물건마다 만드는 함수가 `BUILDERS`(id별)와 `KIND_BUILDERS`(kind별)에 있습니다. 없으면 상자로 대신합니다.
+- 카메라는 물체의 **윗면과 앞면**만 봅니다. 옆면은 모서리로 보이므로 꾸미지 않습니다.
+- 뒤쪽 벽 너머는 어두운 뒷판으로 가렸습니다 (벽 위로 바깥이 보이지 않게).
+- `preview_room.py`는 앱의 그리는 순서(발자국 아래쪽 y 순)를 흉내 내어, fg 물체마다 바로 뒤에 시험용 사람(36×110px, 주황)을 세워 가려지는지 보여 줍니다.
