@@ -18,6 +18,8 @@ public final class CoreTest {
 
     public static void main(String[] args) {
         run("dialFilter", CoreTest::dialFilter);
+        run("dialSpeedSteady", CoreTest::dialSpeedSteady);
+        run("pullRateLimited", CoreTest::pullRateLimited);
         run("lightDetector", CoreTest::lightDetector);
         run("breathDetector", CoreTest::breathDetector);
         run("cycleGuard", CoreTest::cycleGuard);
@@ -149,6 +151,43 @@ public final class CoreTest {
         for (int i = 0; i < 20; i++) changed |= g.feed(mid + (i % 2 == 0 ? 3 : -3), 100 + i);
         check(!changed, "no flicker at boundary");
         eq(v, g.value(), "value stable");
+    }
+
+    /** #31: 일정한 속도로 돌릴 때 속도 값이 끊기지 않아 기준(40)이 의도대로 동작. VR 노이즈 표준편차 1.9 (실측). */
+    static void dialSpeedSteady() {
+        eq(0, noisyFraction(25), "25 cells/s never noise");
+        eq(0, noisyFraction(30), "30 cells/s never noise (was 35%)");
+        int f35 = noisyFraction(35);
+        check(f35 < 5, "35 cells/s almost never noise: " + f35 + "%");
+        int f60 = noisyFraction(60);
+        check(f60 > 90, "60 cells/s is noise: " + f60 + "%");
+    }
+
+    /** 일정 속도로 10초 돌릴 때 소음(속도 > NOISE_SPEED)으로 잡힌 숫자 변화의 % (처음 0.3초 제외). */
+    private static int noisyFraction(float cellsPerSec) {
+        java.util.Random r = new java.util.Random(5);
+        Sensors.DialFilter f = new Sensors.DialFilter();
+        float span = (GameConfig.VR_RAW_MAX - GameConfig.VR_RAW_MIN) / (float) GameConfig.DIAL_MAX;
+        int changes = 0, noisy = 0;
+        for (int t = 0; t <= 10000; t += GameConfig.DIAL_POLL_MS) {
+            float pos = 5 + cellsPerSec * t / 1000f;
+            if (pos > 94) pos = 94 - (pos - 94);   // 끝에서 되돌아옴
+            if (pos < 5) pos = 5;
+            int raw = Math.round(GameConfig.VR_RAW_MIN + pos * span + (float) r.nextGaussian() * 1.9f);
+            if (f.feed(raw, t) && t > 300) { changes++; if (f.speed() > GameConfig.NOISE_SPEED) noisy++; }
+        }
+        return changes == 0 ? 0 : noisy * 100 / changes;
+    }
+
+    /** #31: 금고만 버전에서 빠른 회전 이벤트가 몰려도 순찰 당김은 DIAL_NOISE_COOLDOWN_MS마다 1번. */
+    static void pullRateLimited() {
+        Rig r = new Rig();
+        r.startGame(Types.Difficulty.NORMAL);
+        r.calmGuard();
+        long before = r.eng.guardForTest().timeInCycle();
+        for (int i = 0; i < 20; i++) { r.t += 50; r.eng.handle(GameEvent.dial(r.t, 10 + i * 3, 60f)); }   // 1초 동안 20번
+        long pulled = r.eng.guardForTest().timeInCycle() - before;
+        check(pulled <= 2 * GameConfig.CYCLE_GUARD_PULL_MS && pulled > 0, "at most 2 pulls in 1 s: " + pulled);
     }
 
     static void lightDetector() {
