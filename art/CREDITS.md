@@ -24,15 +24,23 @@ https://polyhaven.com: Creative Commons Zero (CC0). 출처 표시 의무는 없�
 | Classic Console 01 | https://polyhaven.com/a/ClassicConsole_01 | Kirill Sannikov | 복도 사진 탁자 (`c_photo`) |
 | Standing Picture Frame 01 | https://polyhaven.com/a/standing_picture_frame_01 | James Ray Cock | 사진 탁자 위 액자 2개 |
 | Fancy Picture Frame 01 | https://polyhaven.com/a/fancy_picture_frame_01 | Rob Tuytel, Rico Cilliers | 복도 뒤쪽 벽 풍경화 |
+| Metal Tool Chest | https://polyhaven.com/a/metal_tool_chest | Yann Kervran, John Hutcheson | 작업실 공구함 (`w_toolchest`) |
+| Bench Vice 01 | https://polyhaven.com/a/bench_vice_01 | Yann Kervran, Antanas Kep | 작업대 위 바이스 |
+| Metal Toolbox | https://polyhaven.com/a/metal_toolbox | Mateusz Sadek | 작업대 위, 선반 위 |
+| Old Drill Press | https://polyhaven.com/a/old_drill_press | Harsh Vardhan Singh | 작업대 위 탁상 드릴 |
+| Steel Frame Shelves 01 | https://polyhaven.com/a/steel_frame_shelves_01 | James Ray Cock | 작업실 키 큰 선반 (`w_shelf`, 두 개 나란히) |
+| Cardboard Box 01 | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary | 작업실 선반 위 |
+| Wooden Crate 01 | https://polyhaven.com/a/wooden_crate_01 | James Ray Cock | 작업실 선반 위 |
 
 ### 텍스처
 
 | 에셋 | 주소 | 만든 사람 | 쓴 곳 |
 |---|---|---|---|
 | Herringbone Parquet | https://polyhaven.com/a/herringbone_parquet | Jenelle van Heerden, Sergej Majboroda | 복도 바닥 |
-| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽 |
+| Plastered Wall 04 | https://polyhaven.com/a/plastered_wall_04 | Rob Tuytel | 복도 벽, 작업실 벽 (회색으로) |
 | Grey Plaster 02 | https://polyhaven.com/a/grey_plaster_02 | Rob Tuytel | 벽 윗면 마감 |
 | Dark Wood | https://polyhaven.com/a/dark_wood | Dario Barresi, Dimitrios Savva, Rico Cilliers | 벽 아래 판자, 문틀, 직접 지은 나무 물건 |
-| Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼 등) |
+| Metal Plate 02 | https://polyhaven.com/a/metal_plate_02 | Rob Tuytel | 직접 지은 금속 물건 (무전기 다이얼, 작은 금고, 선반 기계 등) |
+| Concrete Floor Worn 001 | https://polyhaven.com/a/concrete_floor_worn_001 | Dimitrios Savva, Rico Cilliers | 작업실 바닥 |
 
 작업실·창고·금고 방을 다시 렌더하면 그 방에서 쓴 에셋을 이 표에 더합니다.

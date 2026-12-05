@@ -29,8 +29,8 @@ w_to_corr,door,workroom,760,600,40,160,,,,,,,,,corridor:c_from_work,복도로
 w_from_corr,spawn,workroom,710,680,,,,,,,,,,,,복도에서 들어온 자리
 safe_small,safe_small,workroom,340,275,120,70,1,0,,,,,,,,작은 금고 (다이얼 1)
 w_toolchest,inspect_dust,workroom,560,280,140,60,1,0,,,,w_toolchest,K,,,공구함 (키패드 순서 화살표)
-workbench,inspect_dust,workroom,60,520,240,100,1,0,fg_workroom_workbench.png,59,473,workbench,S1,,,작업대 (눈금 자국)
-w_shelf,hide,workroom,280,820,180,60,1,1,fg_workroom_shelf.png,279,715,,,,,키 큰 선반
+workbench,inspect_dust,workroom,60,520,240,100,1,0,fg_workroom_workbench.png,58,439,workbench,S1,,,작업대 (눈금 자국)
+w_shelf,hide,workroom,280,820,180,60,1,1,fg_workroom_shelf.png,279,718,,,,,키 큰 선반
 w_lathe,block,workroom,90,950,170,90,1,0,fg_workroom_lathe.png,89,897,,,,,선반 기계
 p2,patrol,workroom,450,640,,,,,,,,,,2,,
 p3,patrol,workroom,650,1050,,,,,,,,,,3,,
