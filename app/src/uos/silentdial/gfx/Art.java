@@ -21,12 +21,18 @@ import java.io.InputStream;
 final class Art {
     private Art() {}
 
-    static Bitmap load(AssetManager am, String name) {
+    static Bitmap load(AssetManager am, String name) { return load(am, name, false); }
+
+    /** small=true: 불투명 그림은 RGB_565로 (Canvas 렌더러의 메모리 절약용). */
+    static Bitmap load(AssetManager am, String name, boolean small) {
         try {
             InputStream in = am.open("art/" + name + ".png");
             try {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inScaled = false;
+                if (small && (name.startsWith("bg_") || name.startsWith("safe_") && !name.contains("knob")
+                        || name.startsWith("obj_") && !name.endsWith("_dust") || name.startsWith("ui_letter")))
+                    o.inPreferredConfig = Bitmap.Config.RGB_565;
                 return BitmapFactory.decodeStream(in, null, o);
             } finally { in.close(); }
         } catch (Exception e) {
@@ -143,6 +149,18 @@ final class Art {
         c.drawRect(0, 0, 800, 1280, p);
         p.setShader(new RadialGradient(400, 520, 420, 0x332f4a6b, 0x00000000, Shader.TileMode.CLAMP));
         c.drawRect(0, 0, 800, 1280, p);
+        return b;
+    }
+
+    /** 소음 원용 흰 고리 256×256 (지름 = 그리는 크기). */
+    static Bitmap ring() {
+        Bitmap b = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(7);
+        p.setColor(Color.WHITE);
+        c.drawCircle(128, 128, 122, p);
         return b;
     }
 

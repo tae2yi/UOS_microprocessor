@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.GameEngine;
 import uos.silentdial.core.GameEvent;
+import uos.silentdial.core.MapData;
 import uos.silentdial.core.OutputCmd;
 import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
@@ -44,14 +45,16 @@ public final class Hub implements GameEngine.Host {
     public final GameEngine engine;
     private volatile boolean calibrateBegin, calibrateEnd;
 
-    public Hub() {
+    public Hub(MapData map) {
         devices = Native.LOADED ? Native.open(GameConfig.VR_CHANNEL, GameConfig.CDS_CHANNEL, true) : 0;
         Log.i(TAG, "devices: " + Native.describe(devices));
         Ranking ranking = new Ranking();
         if (has(Native.D_EEPROM)) ranking = Ranking.decode(Native.eepromRead(0, Ranking.SIZE));
         engine = new GameEngine(new OutputCmd.Sink() {
             public void send(OutputCmd c) { outputs.offer(c); }
-        }, this, System.nanoTime(), ranking);
+        }, this, System.nanoTime(), ranking, map);
+        // 기존 피에조 드라이버(500ms 고정)면 무전 삑을 낼 수 없어 순찰 일지로 (§5.12). 장치가 없으면(에뮬레이터) 화면으로 진행.
+        if (has(Native.D_PIEZO) && Native.piezoKernel() != 1) engine.setRadioEnabled(false);
     }
 
     public boolean has(int dev) { return (devices & dev) != 0; }
@@ -178,7 +181,9 @@ public final class Hub implements GameEngine.Host {
             void exec(OutputCmd c) { Native.lcdShow(c.s1, c.s2); }
         };
         private final Worker piezo = new Worker("PiezoWorker", false) {
-            void exec(OutputCmd c) { Sounds.play(c.sound); }
+            void exec(OutputCmd c) {
+                if (c.type == OutputCmd.Type.PIEZO_TONE) Sounds.tone(c.a, c.b); else Sounds.play(c.sound);
+            }
         };
         private final Worker step = new Worker("StepWorker", false) {
             void exec(OutputCmd c) { Native.stepMove(c.a, c.b); }
@@ -206,7 +211,7 @@ public final class Hub implements GameEngine.Host {
                     case LED_SET: if (has(Native.D_LED)) Native.ledSet(c.a); break;
                     case FND_SHOW: if (has(Native.D_FND)) Native.fndShow(c.s1); break;
                     case LCD_SHOW: if (has(Native.D_LCD)) lcd.offer(c); break;
-                    case PIEZO: if (has(Native.D_PIEZO)) piezo.offer(c); break;
+                    case PIEZO: case PIEZO_TONE: if (has(Native.D_PIEZO)) piezo.offer(c); break;
                     case STEP_MOVE: if (has(Native.D_STEP)) step.offer(c); break;
                     case EEPROM_SAVE: if (has(Native.D_EEPROM)) eeprom.offer(c); break;
                 }
@@ -250,6 +255,11 @@ public final class Hub implements GameEngine.Host {
         private static final int[][] OPEN = { { 12, 100 }, { 16, 100 }, { 19, 220 } };
         private static final int[][] CLEAR = { { 12, 120 }, { 16, 120 }, { 19, 120 }, { 23, 360 } };
         private static final int[][] FAIL = { { 7, 150 }, { 0, 300 } };
+        private static final int[][] KEY = { { 14, 30 } };
+        private static final int[][] RADIO = { { 19, 60 }, { -1, 40 }, { 21, 60 }, { -1, 40 }, { 23, 120 } };
+
+        /** 무전 삑 하나 (수정 드라이버만, 바로 반환). */
+        static void tone(int note, int ms) { if (kernel) Native.piezoTone(note, ms); }
 
         static void play(Types.Sound s) {
             int[][] seq;
@@ -262,11 +272,13 @@ public final class Hub implements GameEngine.Host {
                 case SIREN: seq = SIREN; break;
                 case OPEN: seq = OPEN; break;
                 case CLEAR: seq = CLEAR; break;
+                case KEY: seq = KEY; break;
+                case RADIO: seq = RADIO; break;
                 default: seq = FAIL; break;
             }
             if (!kernel) {
                 // 기존 드라이버: 소리마다 500ms 블록이라 짧은 소리는 생략하고 첫 음만 낸다.
-                if (seq == TICK || seq == CLICK || seq == STEP) return;
+                if (seq == TICK || seq == CLICK || seq == STEP || seq == KEY) return;
                 Native.piezoTone(seq[0][0], 500);
                 return;
             }
