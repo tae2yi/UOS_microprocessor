@@ -408,6 +408,98 @@ def family_photo(px=512, samples=48):
     return img
 
 
+def portrait_image(pw=480, ph=780, samples=48):
+    """금고 방 초상화 그림: 어두운 바탕 앞 노인의 가슴 위 (맵처럼 얼굴 없이 어깨와 머리).
+    작은 장면을 렌더해 갈색 유화 색조로 바꾸고 .blend 에 담습니다."""
+    import bmesh
+    import tempfile
+    ps = bpy.data.scenes.new("portrait_src")
+    coll = ps.collection
+    coat = R.new_mat("pt_coat", (0.012, 0.011, 0.010), 0.9)
+    shirt = R.new_mat("pt_shirt", (0.55, 0.50, 0.42), 0.8)
+    skin = R.new_mat("pt_skin", (0.36, 0.25, 0.18), 0.6)
+    hair = R.new_mat("pt_hair", (0.50, 0.48, 0.45), 0.9)
+    back = R.textured("pt_back", (0.10, 0.065, 0.035), (0.20, 0.13, 0.07), 1.2)
+
+    def cone(name, x, r0, r1, z0, z1, m, y=0.0, sx=1.0):
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=r0, radius2=r1, depth=z1 - z0,
+                              matrix=Matrix.Translation((x, y, (z0 + z1) / 2)) @ Matrix.Diagonal((sx, 1, 1, 1)))
+        return _mesh_obj(name, bm, m, coll)
+
+    def ball(name, x, z, r, m, sx=1.0, sy=1.0, sz=1.0, y=0.0):
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=r,
+                                  matrix=Matrix.Translation((x, y, z)) @ Matrix.Diagonal((sx, sy, sz, 1)))
+        return _mesh_obj(name, bm, m, coll)
+
+    cone("torso", 0, 0.27, 0.25, 0.70, 1.36, coat, sx=1.25)
+    ball("shoulders", 0, 1.36, 0.25, coat, sx=1.25, sy=0.95, sz=0.55)
+    cone("collar", 0, 0.072, 0.062, 1.46, 1.53, shirt, y=-0.008)          # 흰 깃
+    cone("neck", 0, 0.055, 0.055, 1.40, 1.56, skin)
+    ball("head", 0, 1.625, 0.105, skin, sx=0.92, sz=1.18)
+    ball("hair", 0, 1.665, 0.108, hair, sx=0.95, sy=1.0, sz=0.95, y=0.012)
+    for side in (-1, 1):
+        ball("ear", side * 0.094, 1.615, 0.025, skin, sx=0.5, sz=1.4)
+    keep_coll, R.COLL[0] = R.COLL[0], coll               # R.box 가 그림 장면에 넣도록
+    R.box(-2, 0.6, 0.0, 2, 0.62, 3.0, back, 0, "backdrop")
+    R.COLL[0] = keep_coll
+    key = bpy.data.objects.new("pt_key", bpy.data.lights.new("pt_key", "AREA"))
+    key.data.size = 1.0
+    key.data.energy = 90
+    key.data.color = (1.0, 0.85, 0.65)
+    key.location = (-1.3, -1.4, 2.4)
+    key.rotation_euler = Vector((1.3, 1.4, -0.9)).to_track_quat("-Z", "Y").to_euler()
+    coll.objects.link(key)
+    cam = bpy.data.objects.new("pt_cam", bpy.data.cameras.new("pt_cam"))
+    cam.data.type = "ORTHO"
+    cam.data.sensor_fit = "VERTICAL"
+    cam.data.ortho_scale = 0.98
+    cam.location = (0.0, -4.0, 1.44)
+    cam.rotation_euler = (math.radians(90), 0, 0)
+    coll.objects.link(cam)
+    ps.camera = cam
+    w = bpy.data.worlds.new("pt_world")
+    if w.node_tree is None:
+        w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.15
+    ps.world = w
+    render.setup_gpu(ps)
+    render.apply_common(ps, pw, ph, alpha=False, samples=samples)
+    path = os.path.join(tempfile.gettempdir(), "sd_portrait.png")
+    render.render_to(ps, path)
+    bpy.data.scenes.remove(ps)
+    # 유화 색조: 따뜻한 갈색으로 모으고, 오래된 니스처럼 가장자리를 어둡게
+    img = bpy.data.images.load(path)
+    img.name = "portrait"
+    pix = list(img.pixels)
+    for i in range(0, len(pix), 4):
+        k = i // 4
+        u, v = (k % pw) / pw - 0.5, (k // pw) / ph - 0.5
+        r, g, b = pix[i], pix[i + 1], pix[i + 2]
+        lum = 0.30 * r + 0.59 * g + 0.11 * b
+        f = 1.0 - 1.1 * (u * u + v * v)
+        pix[i] = (0.55 * r + 0.45 * lum * 1.15) * f
+        pix[i + 1] = (0.55 * g + 0.45 * lum * 0.92) * f
+        pix[i + 2] = (0.55 * b + 0.45 * lum * 0.62) * f
+    img.pixels = pix
+    img.pack()
+    return img
+
+
+def image_mat(name, img, rough=0.5):
+    """Generated 좌표로 상자 앞면 전체에 그림을 붙이는 재질."""
+    m = R.new_mat(name, (1, 1, 1), rough)
+    nt = m.node_tree
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.extension = "EXTEND"
+    nt.links.new(tc.outputs["Generated"], tex.inputs["Vector"])
+    nt.links.new(tex.outputs["Color"], next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED").inputs["Base Color"])
+    return m
+
+
 def put_photo(meshes, img):
     """standing_picture_frame_01 의 그림(운하 사진)을 img 로 바꿈. 무늬가 남지 않게 노멀·거칠기 연결은 끊음."""
     for o in meshes:
@@ -487,14 +579,10 @@ def sc_s_calendar():
 
 def sc_v_portrait():
     M = R._M
-    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, R.textured("wall_green", (0.06, 0.08, 0.065), (0.08, 0.10, 0.08), 2.0), 0, "wall")
+    pbox(-20, -20, W + 20, H + 20, -0.04, 0.0, M["plaster"], 0, "wall")                 # 금고 방 벽과 같은 회벽
     pbox(110, 110, 690, 990, 0.0, 0.05, M["brass"], 0.012, "frame")
     pbox(140, 140, 660, 960, 0.05, 0.051, M["wood_dark"], 0.002, "frame_in")
-    pbox(160, 160, 640, 940, 0.051, 0.052, R.textured("umber", (0.13, 0.08, 0.05), (0.20, 0.13, 0.07), 1.5), 0, "canvas")
-    body = pcyl(400, 860, 190, 0.052, 0.053, R.new_mat("coat", (0.05, 0.045, 0.045), 0.9), 64, "body")
-    body.scale = (1, 80 / 190, 1)
-    body.location = (0, Y(860) * (1 - 80 / 190), 0)       # y 방향으로 눌러도 가운데 유지
-    pcyl(400, 600, 95, 0.052, 0.053, R.new_mat("face_p", (0.42, 0.30, 0.22), 0.9), 48, "head")
+    pbox(160, 160, 640, 940, 0.051, 0.052, image_mat("canvas_paint", portrait_image(), 0.45), 0, "canvas")
     pbox(250, 1030, 550, 1110, 0.0, 0.006, M["brass"], 0.003, "plate")
     for sx, sy in ((262, 1070), (538, 1070)):
         pcyl(sx, sy, 6, 0.006, 0.008, M["metal_dark"], 16, "plate_screw")
