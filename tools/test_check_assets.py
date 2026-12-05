@@ -107,11 +107,14 @@ for _o in OBJECT_ROWS:
         IMAGES["obj_%s_dust.png" % _o["inspect"]] = FULL + (True,)
 
 
-def write_png(path, w, h, alpha, depth=8, color=None):
-    """단색 PNG (내용은 비어 있음, 헤더 검사용)."""
+def write_png(path, w, h, alpha, depth=8, color=None, fill=None):
+    """단색 PNG. fill 이 없으면 모두 0 (헤더 검사용), 있으면 픽셀마다 그 값 (예: (128, 201, 232))."""
     color = color if color is not None else (6 if alpha else 2)
     ch = {2: 3, 6: 4, 0: 1, 3: 1}[color]
-    row = b"\x00" + b"\x00" * (w * ch * depth // 8)
+    if fill is not None:
+        row = b"\x00" + bytes(fill) * w
+    else:
+        row = b"\x00" + b"\x00" * (w * ch * depth // 8)
     raw = zlib.compress(row * h, 9)
 
     def chunk(t, data):
@@ -343,6 +346,56 @@ class CheckAssetsTest(unittest.TestCase):
         rooms = [r if r[0] != "vault" else ["vault", "bg_vault.png", "안쪽 방"] for r in ROOMS_ROWS]
         write_example(self.art, rooms=rooms)
         self.assertFails("bg 는 'bg_room_vault.png'")
+
+    # ---- 노멀맵 (§3.7)
+    FLOOR = (128, 201, 232)          # 55° 카메라에서 평평한 바닥
+
+    def write_normals(self, credits=True, fill=FLOOR, fg_alpha=255, n_alpha=255):
+        write_example(self.art)
+        r = os.path.join(self.art, "render")
+        for room in ("corridor", "workroom", "storage", "vault"):
+            write_png(os.path.join(r, "bg_room_%s_n.png" % room), 800, 1280, False, fill=fill)
+        write_png(os.path.join(r, "fg_corridor_crate.png"), 160, 220, True, fill=(90, 60, 40, fg_alpha))
+        write_png(os.path.join(r, "fg_corridor_crate_n.png"), 160, 220, True, fill=tuple(fill) + (n_alpha,))
+        if credits:
+            with open(os.path.join(self.art, "CREDITS.md"), "w", encoding="utf-8") as f:
+                f.write("# credits\n")
+
+    def test_normal_maps_pass(self):
+        """방 4장 + fg 노멀맵: 통과하고, 노멀맵은 전체화면 25장 상한에 세지 않음."""
+        self.write_normals()
+        rep = self.run_check(strict=True)
+        self.assertEqual(rep.errors, [])
+        self.assertEqual(rep.warnings, [])
+
+    def test_normal_without_base(self):
+        self.write_normals()
+        write_png(os.path.join(self.art, "render", "fg_vault_desk_n.png"), 50, 50, True, fill=self.FLOOR + (255,))
+        self.assertFails("짝이 되는 그림 fg_vault_desk.png 이 없음")
+
+    def test_normal_wrong_size(self):
+        self.write_normals()
+        write_png(os.path.join(self.art, "render", "fg_corridor_crate_n.png"), 160, 221, True,
+                  fill=self.FLOOR + (255,))
+        self.assertFails("fg_corridor_crate.png(160×220)와 다름")
+
+    def test_normal_alpha_differs(self):
+        self.write_normals(n_alpha=128)
+        self.assertFails("알파가 fg_corridor_crate.png 과 다름")
+
+    def test_normal_flipped_z(self):
+        """Vector Transform(World→Camera)을 그대로 쓰면 바닥이 (128, 201, 23)."""
+        self.write_normals(fill=(128, 201, 23))
+        self.assertFails("Z 가 뒤집힘")
+
+    def test_normal_color_managed(self):
+        """색 관리(sRGB 변환)를 거친 값은 벡터 길이가 1 에서 멀어짐."""
+        self.write_normals(fill=(188, 228, 242))
+        self.assertFails("디코드한 벡터 평균 길이")
+
+    def test_normal_needs_credits(self):
+        self.write_normals(credits=False)
+        self.assertFails("CREDITS.md 이 없음")
 
 
 if __name__ == "__main__":

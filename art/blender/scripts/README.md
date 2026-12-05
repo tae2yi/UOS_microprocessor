@@ -7,7 +7,7 @@
 ```
 python3 tools/check_assets.py                # art/ 검사 (에셋 PR 전에 꼭)
 python3 tools/check_assets.py --strict       # 표에서 가리키는 그림이 하나라도 없으면 실패 (최종 확인)
-python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 30여 개 실패)
+python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 30여 개 실패, 노멀맵 7개)
 
 python3 tools/render.py room workroom        # art/blender/room_workroom.blend → bg_room_workroom.png + fg_workroom_*.png
 python3 tools/render.py room workroom --sync-footprints   # objects.csv 의 x, y, w, h 도 블렌더 물체에서 다시 씀
@@ -123,11 +123,21 @@ blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/prev
 진짜 방 장면도 좌표표에서 만듭니다. 가구는 발자국(x, y, w, h) 안에 짓고, 높이는 스크립트 맨 위 `HEIGHT` 표에 있습니다.
 
 ```
+py tools/fetch_assets.py                                                        # 처음 한 번: Poly Haven CC0 에셋 (약 146MB, 저장소 밖)
 blender -b --factory-startup -P art/blender/scripts/build_rooms.py              # → art/blender/room_<방>.blend (4개)
-py tools/render.py room corridor                                                # → bg_room_corridor.png + fg_corridor_*.png, objects.csv fg_x·fg_y
+py tools/render.py room corridor                                                # → bg_room_corridor.png + fg_corridor_*.png + 각 _n.png, objects.csv fg_x·fg_y
+blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/preview/room_corridor_hq.jpg 2 art/render/bg_room_corridor.png art/render/bg_room_corridor_n.png
 blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/preview/rooms.jpg
 ```
 
+- **고품질 (contract §2, 12/05):** 바닥·벽은 Poly Haven 텍스처(`ROOM_SURF`, `pbr()`), 가구는 Poly Haven 모델(`HQ_BUILDERS`, `place_asset()`)입니다. 모델은 발자국 너비·깊이와 `HEIGHT` 중 가장 작은 비율로 고르게 줄이고, 뒤쪽(벽 쪽)에 붙입니다. 너비가 모자란 긴 의자 같은 것은 `stretch_x`로 x 방향만 늘립니다.
+  - 에셋은 저장소 밖에 둡니다: 환경 변수 `SD_ASSETS`, 없으면 저장소 옆 `../UOS_assets/polyhaven`. 출처는 [art/CREDITS.md](../../CREDITS.md).
+  - 에셋 폴더가 없거나 `-- --simple`을 주면 예전의 단순한 모델·노이즈 재질로 짓습니다.
+  - 조사 그림과 모양이 이어져야 하는 것(복도 책상의 무전기)은 직접 지은 모델을 둡니다.
+  - 빛은 넓은 천장 빛과 주변광뿐입니다. 방향이 보이는 그림자(예전의 해)는 뺐고, 물체 밑·구석의 은은한 어둠만 남습니다. 바닥·벽은 반사를 낮춰 천장 빛이 번들거리지 않게 했습니다.
+- **노멀맵 (contract §3.7):** `render.py room`이 같은 렌더의 Normal 패스(월드 공간, 텍스처 노멀맵 굴곡 포함)를 합성의 File Output으로 EXR에 쓰고, 카메라 오브젝트의 회전으로 카메라 공간으로 바꿔 `bg_room_<방>_n.png`, `fg_<방>_<물체>_n.png`(fg와 같은 자리·같은 알파)를 저장합니다. 색 관리 없이 `n × 0.5 + 0.5`. 평평한 바닥 (128, 201, 232), 뒤쪽 벽 (128, 23, 201). `--no-normals`로 끕니다.
+  - 블렌더 Vector Transform의 Camera 공간은 Z가 반대라 쓰지 않습니다. Geometry 노드의 Normal에는 노멀맵 굴곡이 없습니다.
+  - 바닥 텍스처는 노멀맵 세기를 `FLOOR_NORMAL`(2.5)로 올려 90px/m에서도 널 이음새·결이 남게 했습니다.
 - 물건마다 만드는 함수가 `BUILDERS`(id별)와 `KIND_BUILDERS`(kind별)에 있습니다. 없으면 상자로 대신합니다.
 - 카메라는 물체의 **윗면과 앞면**만 봅니다. 옆면은 모서리로 보이므로 꾸미지 않습니다.
 - 뒤쪽 벽 너머는 어두운 뒷판으로 가렸습니다 (벽 위로 바깥이 보이지 않게).

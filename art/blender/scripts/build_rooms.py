@@ -1,22 +1,27 @@
-"""방 배경 장면: art/map/objects.csv 의 발자국 안에 단순한 가구를 지어 room_<방>.blend 로 저장합니다.
+"""방 배경 장면: art/map/objects.csv 의 발자국 안에 가구를 지어 room_<방>.blend 로 저장합니다.
 
-    blender -b --factory-startup -P art/blender/scripts/build_rooms.py -- [방 ...]
+    py tools/fetch_assets.py                       (처음 한 번: Poly Haven CC0 에셋을 저장소 밖에 받기)
+    blender -b --factory-startup -P art/blender/scripts/build_rooms.py -- [방 ...] [--simple]
         → art/blender/room_<방>.blend
-    그다음 렌더 (bg_room_<방>.png + fg_<방>_*.png, objects.csv 의 fg_x·fg_y 채움):
+    그다음 렌더 (bg_room_<방>.png + fg_<방>_*.png + 각 _n.png 노멀맵, objects.csv 의 fg_x·fg_y 채움):
     py tools/render.py room <방>
 
-- 좌표표가 원본이고, 모델은 발자국(x, y, w, h) 안에 짓습니다. 높이는 HEIGHT 표.
-- 카메라는 정사영 55° 라 물체의 **윗면과 앞면(카메라 쪽, -y)** 만 보입니다. 옆면은 정확히 모서리로 보여서 꾸미지 않습니다.
-- 스타일: 단순한 형태, 무광 재질, 장식 최소. 배경은 밝게 (어둠·손전등은 앱).
+- 좌표표가 원본이고, 모델은 발자국(x, y, w, h) 안에 맞춰 넣습니다. 높이는 HEIGHT 표.
+- 카메라는 정사영 55° 라 물체의 **윗면과 앞면(카메라 쪽, -y)** 만 보입니다. 옆면은 정확히 모서리로 보입니다.
+- 스타일 (contract §2, 12/05): 사실적인 재질. 바닥·벽은 Poly Haven 텍스처, 가구는 Poly Haven 모델
+  (ASSET_MODELS). 에셋 폴더가 없거나 --simple 이면 예전의 단순한 모델·노이즈 재질로 짓습니다.
+- 조명: 넓은 천장 빛 + 주변광만. 방향이 보이는 그림자는 넣지 않고, 물체 밑·구석의 은은한 어둠만 남깁니다.
 - 좌표표 id 에 맞는 만드는 함수가 없으면 kind 에 맞는 상자로 대신합니다.
 """
 
+import glob
 import math
 import os
 import random
 import sys
 
 import bpy
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_map  # noqa: E402
@@ -26,10 +31,28 @@ REPO = render.REPO
 WALL_H = 3.2
 FRONT_WALL_H = 0.12
 
+# Poly Haven 에셋 (tools/fetch_assets.py 가 받는 곳과 같음). 원본은 저장소에 넣지 않습니다.
+ASSET_DIR = os.environ.get("SD_ASSETS") or os.path.join(os.path.dirname(REPO), "UOS_assets", "polyhaven")
+HQ = [os.path.isdir(ASSET_DIR)]
+# 텍스처 한 장이 덮는 실제 크기 (m, Poly Haven 'dimensions')
+TEX_SIZE = {"herringbone_parquet": 3.4, "plastered_wall_04": 3.2, "concrete_floor_worn_001": 3.0,
+            "grey_plaster_02": 1.0, "garage_floor": 1.89, "painted_brick": 1.8, "marble_01": 1.5,
+            "dark_wood": 2.0, "metal_plate_02": 2.0}
+# 방마다 바닥·벽·벽 아래 판자·벽 윗면
+ROOM_SURF = {
+    "corridor": {"floor": "herringbone_parquet", "wall": "plastered_wall_04", "wainscot": True},
+    "workroom": {"floor": "concrete_floor_worn_001", "wall": "grey_plaster_02", "wainscot": False},
+    "storage": {"floor": "garage_floor", "wall": "painted_brick", "wainscot": False},
+    "vault": {"floor": "marble_01", "wall": "plastered_wall_04", "wainscot": True},
+}
+
 HEIGHT = {"c_clock": 2.0, "c_guard_desk": 0.78, "c_cabinet": 2.1, "c_bench": 0.48, "c_photo": 0.75,
           "safe_small": 0.95, "w_toolchest": 1.05, "workbench": 0.9, "w_shelf": 2.0, "w_lathe": 1.15,
           "s_calendar": 1.75, "s_boxes": 1.5, "s_barrels": 1.0, "s_crate_note": 0.62,
           "safe_main": 1.6, "v_portrait": 2.0, "v_pillar": 3.2, "v_desk": 0.78, "s_keypad": 2.4}
+LIGHT_ENERGY = 900.0        # 천장 넓은 빛 (W)
+FLOOR_NORMAL = 2.5          # 바닥 노멀맵 세기: 90px/m 에서도 널 이음새·결이 노멀맵에 남게
+WORLD_STRENGTH = 0.35
 
 
 # ---------------------------------------------------------------- 재질
@@ -110,8 +133,90 @@ def planks(name, c1, c2, mortar):
     return m
 
 
-def make_materials():
+def tex_path(tex, kind):
+    return os.path.join(ASSET_DIR, "textures", tex, "%s_%s_1k.jpg" % (tex, kind))
+
+
+def pbr(name, tex, tint=(1.0, 1.0, 1.0), rough=1.0, normal=1.0, scale=1.0, metal=0.0, rot=0.0, spec=0.25,
+        sat=1.0, vary=0.0, hue=0.5):
+    """Poly Haven 텍스처 재질 (색·거칠기·노멀맵). 좌표는 box() 의 미터 단위 UV.
+    tint 는 색에 곱하고, rough 는 거칠기에 곱하고, scale 은 텍스처 한 장 크기에 곱합니다.
+    spec(반사 세기)은 기본보다 낮춰, 천장 빛이 바닥에 비쳐 번들거리지 않게 합니다.
+    sat 는 채도, vary 는 큰 얼룩(밝기 ±vary)으로 텍스처 반복이 덜 보이게 합니다."""
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    nt = m.node_tree
+    b = _bsdf(m)
+    b.inputs["Specular IOR Level"].default_value = spec
+    uv = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    s = 1.0 / (TEX_SIZE.get(tex, 2.0) * scale)
+    mp.inputs["Scale"].default_value = (s, s, s)
+    mp.inputs["Rotation"].default_value = (0, 0, math.radians(rot))
+    nt.links.new(uv.outputs["UV"], mp.inputs["Vector"])
+
+    def img(kind, color):
+        n = nt.nodes.new("ShaderNodeTexImage")
+        n.image = bpy.data.images.load(tex_path(tex, kind), check_existing=True)
+        n.image.colorspace_settings.name = "sRGB" if color else "Non-Color"
+        nt.links.new(mp.outputs["Vector"], n.inputs["Vector"])
+        return n
+
+    diff = img("diff", True)
+    mul = nt.nodes.new("ShaderNodeMix")
+    mul.data_type = "RGBA"
+    mul.blend_type = "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1.0
+    mul.inputs["B"].default_value = tuple(tint) + (1.0,)
+    nt.links.new(diff.outputs["Color"], mul.inputs["A"])
+    col = mul.outputs["Result"]
+    if sat != 1.0 or hue != 0.5:
+        hs = nt.nodes.new("ShaderNodeHueSaturation")
+        hs.inputs["Saturation"].default_value = sat
+        hs.inputs["Hue"].default_value = hue
+        nt.links.new(col, hs.inputs["Color"])
+        col = hs.outputs["Color"]
+    if vary:
+        nz = nt.nodes.new("ShaderNodeTexNoise")
+        nz.inputs["Scale"].default_value = 0.35
+        nz.inputs["Detail"].default_value = 2.0
+        rng = nt.nodes.new("ShaderNodeMapRange")
+        rng.inputs["To Min"].default_value = 1.0 - vary
+        rng.inputs["To Max"].default_value = 1.0 + vary
+        rng.inputs["From Min"].default_value = 0.3
+        rng.inputs["From Max"].default_value = 0.7
+        nt.links.new(uv.outputs["UV"], nz.inputs["Vector"])
+        nt.links.new(nz.outputs["Fac"], rng.inputs["Value"])
+        vm = nt.nodes.new("ShaderNodeMix")
+        vm.data_type = "RGBA"
+        vm.blend_type = "MULTIPLY"
+        vm.inputs["Factor"].default_value = 1.0
+        nt.links.new(col, vm.inputs["A"])
+        nt.links.new(rng.outputs["Result"], vm.inputs["B"])
+        col = vm.outputs["Result"]
+    nt.links.new(col, b.inputs["Base Color"])
+    rg = img("rough", False)
+    rm = nt.nodes.new("ShaderNodeMath")
+    rm.operation = "MULTIPLY"
+    rm.inputs[1].default_value = rough
+    rm.use_clamp = True
+    nt.links.new(rg.outputs["Color"], rm.inputs[0])
+    nt.links.new(rm.outputs["Value"], b.inputs["Roughness"])
+    b.inputs["Metallic"].default_value = metal
+    nm = img("nor_gl", False)
+    nmap = nt.nodes.new("ShaderNodeNormalMap")
+    nmap.inputs["Strength"].default_value = normal
+    nt.links.new(nm.outputs["Color"], nmap.inputs["Color"])
+    nt.links.new(nmap.outputs["Normal"], b.inputs["Normal"])
+    return m
+
+
+def make_materials(room=None):
     _M.clear()
+    if HQ[0]:
+        make_materials_hq(room)
+        return
     _M.update(
         floor=planks("floor", (0.22, 0.14, 0.08), (0.27, 0.17, 0.10), (0.07, 0.05, 0.03)),
         floor_stone=textured("floor_stone", (0.11, 0.095, 0.08), (0.15, 0.13, 0.11), 2.5, bump=0.1),
@@ -138,14 +243,151 @@ def make_materials():
     )
 
 
+def woven(name, c1, c2):
+    """양탄자: 얼룩진 두 색 + 촘촘한 올(벽돌 무늬를 아주 작게 써서 범프로)."""
+    m = textured(name, c1, c2, 6.0)
+    nt = m.node_tree
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    br = nt.nodes.new("ShaderNodeTexBrick")
+    br.inputs["Scale"].default_value = 160.0
+    br.inputs["Mortar Size"].default_value = 0.08
+    br.inputs["Brick Width"].default_value = 0.5
+    br.inputs["Row Height"].default_value = 0.25
+    bp = nt.nodes.new("ShaderNodeBump")
+    bp.inputs["Strength"].default_value = 0.35
+    bp.inputs["Distance"].default_value = 0.001
+    nt.links.new(tc.outputs["Object"], br.inputs["Vector"])
+    nt.links.new(br.outputs["Fac"], bp.inputs["Height"])
+    nt.links.new(bp.outputs["Normal"], _bsdf(m).inputs["Normal"])
+    _bsdf(m).inputs["Roughness"].default_value = 0.95
+    _bsdf(m).inputs["Specular IOR Level"].default_value = 0.2
+    return m
+
+
+def make_materials_hq(room):
+    """사실적인 재질 (contract §2, 12/05). 이름은 단순 재질과 같아서 만드는 함수를 그대로 씁니다."""
+    surf = ROOM_SURF.get(room, ROOM_SURF["corridor"])
+    _M.update(
+        floor=pbr("floor", surf["floor"], rot=90 if surf["floor"] == "herringbone_parquet" else 0,
+                  rough=1.4, spec=0.15, vary=0.12, normal=FLOOR_NORMAL),
+        plaster=pbr("plaster", surf["wall"], tint=(0.92, 0.88, 0.80), normal=1.5, vary=0.06),
+        desk_top=textured("desk_top", (0.34, 0.22, 0.13), (0.44, 0.30, 0.18), 5, (1, 12, 1), rough=0.6, bump=0.2),
+        wall_top=pbr("wall_top", "grey_plaster_02", tint=(0.42, 0.40, 0.38), normal=0.8),
+        wainscot=pbr("wainscot", "dark_wood", tint=(0.85, 0.80, 0.75), rot=90),
+        wood=pbr("wood", "dark_wood", tint=(1.35, 1.15, 1.0), rot=90),
+        wood_dark=pbr("wood_dark", "dark_wood", tint=(0.6, 0.55, 0.5), rot=90),
+        wood_light=pbr("wood_light", "dark_wood", tint=(2.2, 1.85, 1.5), rot=90),
+        metal=pbr("metal", "metal_plate_02", tint=(0.8, 0.8, 0.8), metal=1.0, rough=0.8),
+        metal_dark=pbr("metal_dark", "metal_plate_02", tint=(0.25, 0.26, 0.27), metal=0.7),
+        machine=pbr("machine", "metal_plate_02", tint=(0.35, 0.5, 0.42), metal=0.3),
+        brass=new_mat("brass", (0.62, 0.44, 0.20), 0.38, 1.0),
+        safe=pbr("safe", "metal_plate_02", tint=(0.07, 0.15, 0.10), metal=0.4, rough=0.9),
+        red=pbr("red", "metal_plate_02", tint=(0.7, 0.12, 0.08), metal=0.2),
+        paper=new_mat("paper", (0.80, 0.76, 0.66), 0.9),
+        cloth=woven("cloth", (0.16, 0.05, 0.035), (0.24, 0.09, 0.05)),
+        canvas=textured("canvas", (0.12, 0.10, 0.08), (0.30, 0.22, 0.14), 2.0),
+        stone=pbr("stone", "marble_01", tint=(0.75, 0.72, 0.68)),
+        glass=new_mat("glass", (0.05, 0.06, 0.07), 0.15),
+        white=new_mat("white", (0.78, 0.76, 0.70), 0.7),
+        lamp=new_mat("lamp", (0.20, 0.28, 0.18), 0.5),
+        dark=new_mat("dark", (0.03, 0.03, 0.03), 0.6),
+    )
+
+
+# ---------------------------------------------------------------- Poly Haven 모델
+
+def asset_blend(name):
+    found = glob.glob(os.path.join(ASSET_DIR, "models", name, "*.blend"))
+    return found[0] if found else None
+
+
+def place_asset(name, x0, y0, x1, y1, h=None, rot=0.0, stretch_x=1.0, back=True, z0=0.0, keep=None,
+                scale=None):
+    """Poly Haven 모델을 붙여 넣어 발자국 (x0..x1, y0..y1) 안에 세웁니다.
+    rot: z 축으로 돌려 앞면이 카메라(-y)를 보게 하는 각도(°).
+    크기: 발자국 너비·깊이와 높이 h 중 가장 작은 비율로 고르게 (scale 을 주면 그 값).
+    stretch_x: 너비가 모자라면 x 방향만 이 배율까지 늘려 발자국을 채움 (나뭇결 방향 늘림).
+    back: 뒤쪽(벽 쪽, y1)에 붙임. keep: 이 이름으로 시작하는 물체만 남김.
+    반환: 놓인 모습의 월드 경계 (x0, y0, z0, x1, y1, z1)."""
+    path = asset_blend(name)
+    if path is None:
+        raise FileNotFoundError(name)
+    with bpy.data.libraries.load(path, link=False) as (src, dst):
+        dst.collections = [c for c in src.collections if c == name]
+    coll = dst.collections[0]
+    for child in list(coll.children):            # 리그 위젯 모음은 렌더에서 뺌
+        if child.name.startswith("wdg"):
+            coll.children.unlink(child)
+    objs = [o for o in coll.all_objects if o is not None]
+    if keep:
+        for o in objs:
+            if o.type == "MESH" and not o.name.startswith(tuple(keep)):
+                bpy.data.objects.remove(o)
+        objs = [o for o in coll.all_objects if o is not None]
+    COLL[0].children.link(coll)
+    bpy.context.view_layer.update()
+    meshes = [o for o in objs if o.type == "MESH" and not o.hide_render]
+    for o in objs:
+        if o.type not in ("MESH", "ARMATURE", "EMPTY"):
+            o.hide_render = True                 # 글자·곡선 같은 보조 물체
+    pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+    c = Vector((sum(p.x for p in pts) / len(pts), sum(p.y for p in pts) / len(pts), 0.0))
+    rz = Matrix.Rotation(math.radians(rot), 4, "Z")
+    rp = [rz @ (p - c) for p in pts]
+    lo = Vector((min(p.x for p in rp), min(p.y for p in rp), min(p.z for p in rp)))
+    hi = Vector((max(p.x for p in rp), max(p.y for p in rp), max(p.z for p in rp)))
+    size = hi - lo
+    fw, fd = x1 - x0, y1 - y0
+    if scale is None:
+        scale = min(fw / size.x, fd / size.y, (h / size.z) if h else 1e9)
+    sx = min(max(1.0, fw / (size.x * scale)), stretch_x)
+    # 바깥(위치·늘림) → 안쪽(회전) → 모델. 늘림이 월드 x 축을 따르게
+    outer = bpy.data.objects.new("asset_" + name, None)
+    inner = bpy.data.objects.new("asset_" + name + "_rot", None)
+    COLL[0].objects.link(outer)
+    COLL[0].objects.link(inner)
+    inner.parent = outer
+    inner.rotation_euler = (0, 0, math.radians(rot))
+    cx = (x0 + x1) / 2 - (lo.x + hi.x) / 2 * scale * sx
+    cy = (y1 - hi.y * scale) if back else ((y0 + y1) / 2 - (lo.y + hi.y) / 2 * scale)
+    outer.location = (cx, cy, z0 - lo.z * scale)
+    outer.scale = (scale * sx, scale, scale)
+    for o in objs:
+        if o.parent is None:
+            o.parent = inner
+            o.matrix_parent_inverse = Matrix.Translation(-c)
+    bpy.context.view_layer.update()
+    wp = [o.matrix_world @ Vector(cc) for o in meshes for cc in o.bound_box]
+    return (min(p.x for p in wp), min(p.y for p in wp), min(p.z for p in wp),
+            max(p.x for p in wp), max(p.y for p in wp), max(p.z for p in wp))
+
+
 # ---------------------------------------------------------------- 도형
 
 COLL = [None]
 
 
+def _uv_box(me):
+    """면마다 가장 가까운 축으로 투영한 미터 단위 UV (텍스처 재질과 노멀맵의 접선 방향용)."""
+    uv = me.uv_layers.new(name="UVMap")
+    for p in me.polygons:
+        n = p.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        for li in p.loop_indices:
+            v = me.vertices[me.loops[li].vertex_index].co
+            if ax == 2:
+                u, w = (v.x if n.z > 0 else -v.x), v.y
+            elif ax == 1:
+                u, w = (v.x if n.y < 0 else -v.x), v.z
+            else:
+                u, w = (v.y if n.x > 0 else -v.y), v.z
+            uv.data[li].uv = (u, w)
+
+
 def _obj(name, verts, faces, m, bevel):
     me = bpy.data.meshes.new(name)
     me.from_pydata(verts, [], faces)
+    _uv_box(me)
     me.materials.append(m)
     ob = bpy.data.objects.new(name, me)
     COLL[0].objects.link(ob)
@@ -204,8 +446,11 @@ def m_wall(x0, y0, x1, y1, h, r):
         box(x0, y0, 0, x1, y1, FRONT_WALL_H, _M["wall_top"], 0.005)
         return
     box(x0, y0, 0, x1, y1, h, _M["plaster"], 0.0)
-    box(x0, y1 - 0.004, h - 0.03, x1, y1, h, _M["wall_top"], 0)        # 윗면 띠
-    box(x0, y0, h - 0.002, x1, y1, h + 0.001, _M["wall_top"], 0)
+    if HQ[0]:                               # 두꺼운 윗면 마감(갓): 벽 두께가 보이게 (ref_10)
+        box(x0 - 0.03, y0 - 0.03, h - 0.12, x1 + 0.03, y1, h + 0.03, _M["wall_top"], 0.01)
+    else:
+        box(x0, y1 - 0.004, h - 0.03, x1, y1, h, _M["wall_top"], 0)        # 윗면 띠
+        box(x0, y0, h - 0.002, x1, y1, h + 0.001, _M["wall_top"], 0)
     if r["_y"] + r["_h"] >= 1240 and (y1 - y0) > (x1 - x0):
         box(x0, y0 - 0.004, 0, x1, y0 + 0.004, h, _M["wall_top"], 0)       # 앞쪽에서 잘린 옆 벽 끝면은 어둡게
     if (x1 - x0) > (y1 - y0):               # 뒤쪽 벽: 아래 판자벽 + 걸레받이
@@ -281,11 +526,7 @@ def m_desk(x0, y0, x1, y1, h, r, items=True):
         return
     if r["id"] == "c_guard_desk":            # 무전기(무전 도청, 이슈 #33) + 작은 순찰 일지 + 스탠드
         box(x0 + 0.08, y0 + 0.14, h, x0 + 0.36, y0 + 0.50, h + 0.012, _M["paper"], 0.003)
-        bx0, by0 = x0 + 0.50, y0 + 0.16           # 누운 무전기: 몸통, 빈 표시창, 다이얼, 안테나
-        box(bx0, by0, h, bx0 + 0.17, by0 + 0.34, h + 0.06, _M["dark"], 0.015)
-        box(bx0 + 0.03, by0 + 0.22, h + 0.06, bx0 + 0.14, by0 + 0.30, h + 0.064, _M["lamp"], 0.003)
-        cyl(bx0 + 0.085, by0 + 0.10, 0.045, h + 0.06, h + 0.085, _M["metal_dark"], 20)
-        box(bx0 + 0.02, by0 + 0.34, h + 0.01, bx0 + 0.06, by0 + 0.56, h + 0.045, _M["dark"], 0.015)
+        radio(x0 + 0.50, y0 + 0.16, h)
         cyl(x1 - 0.35, y1 - 0.25, 0.08, h, h + 0.03, _M["lamp"])
         cyl(x1 - 0.35, y1 - 0.25, 0.012, h + 0.03, h + 0.38, _M["metal"], 12)
         cyl(x1 - 0.35, y1 - 0.25, 0.16, h + 0.32, h + 0.48, _M["lamp"], 32, r1=0.07)
@@ -295,6 +536,14 @@ def m_desk(x0, y0, x1, y1, h, r, items=True):
             px = x0 + 0.2 + rnd.random() * (x1 - x0 - 0.7)
             py = y0 + 0.1 + rnd.random() * (y1 - y0 - 0.5)
             box(px, py, h, px + 0.30, py + 0.22, h + 0.004 * (i + 1), _M["paper"], 0)
+
+
+def radio(bx0, by0, h):
+    """책상 위에 누운 무전기 (조사 그림 obj_c_guard_desk 와 같은 모양): 몸통, 빈 표시창, 다이얼, 안테나."""
+    box(bx0, by0, h, bx0 + 0.17, by0 + 0.34, h + 0.06, _M["dark"], 0.015)
+    box(bx0 + 0.03, by0 + 0.22, h + 0.06, bx0 + 0.14, by0 + 0.30, h + 0.064, _M["lamp"], 0.003)
+    cyl(bx0 + 0.085, by0 + 0.10, 0.045, h + 0.06, h + 0.085, _M["metal_dark"], 20)
+    box(bx0 + 0.02, by0 + 0.34, h + 0.01, bx0 + 0.06, by0 + 0.56, h + 0.045, _M["dark"], 0.015)
 
 
 def m_cabinet(x0, y0, x1, y1, h, r):
@@ -462,6 +711,44 @@ BUILDERS = {
 KIND_BUILDERS = {"wall": m_wall, "door": m_door, "exit": m_exit, "keypad_door": m_keypad_door}
 
 
+# ---------------------------------------------------------------- 고품질: Poly Haven 모델로 (contract §2, 12/05)
+# 모델은 발자국 안에 맞춰 넣고, 조사 그림과 모양이 이어져야 하는 것(무전기)은 직접 지은 모델을 둡니다.
+
+def hq_clock(x0, y0, x1, y1, h, r):
+    place_asset("vintage_grandfather_clock_01", x0, y0, x1, y1, h)
+
+
+def hq_guard_desk(x0, y0, x1, y1, h, r):
+    b = place_asset("metal_office_desk", x0, y0, x1, y1, h)
+    # 철제 책상에 나무 상판 (조사 그림 obj_c_guard_desk 의 갈색 책상면과 맞춤)
+    box(b[0] + 0.01, b[1] + 0.01, b[5], b[3] - 0.01, b[4] - 0.01, b[5] + 0.025, _M["desk_top"], 0.008, "desk_top")
+    top = b[5] + 0.025
+    place_asset("clipboard", x0 + 0.10, b[1] + 0.10, x0 + 0.45, b[1] + 0.55, z0=top, scale=1.0, rot=-8, back=False)
+    radio(x0 + 0.62, b[1] + 0.14, top)
+
+
+def hq_cabinet(x0, y0, x1, y1, h, r):
+    place_asset("vintage_cabinet_01", x0, y0, x1, y1, h)
+
+
+def hq_bench(x0, y0, x1, y1, h, r):
+    place_asset("painted_wooden_bench", x0, y0, x1, y1, 0.95, stretch_x=1.7)
+
+
+def hq_photo(x0, y0, x1, y1, h, r):
+    b = place_asset("ClassicConsole_01", x0, y0, x1, y1, 0.8, stretch_x=1.25)
+    top, yb = b[5], b[4]
+    cx = x0 + (x1 - x0) * 0.35
+    place_asset("standing_picture_frame_01", cx - 0.2, yb - 0.30, cx + 0.2, yb - 0.08, z0=top, scale=1.6,
+                rot=10, back=False)
+    place_asset("standing_picture_frame_01", cx + 0.25, yb - 0.32, cx + 0.55, yb - 0.12, z0=top, scale=1.2,
+                rot=-15, back=False)
+
+
+HQ_BUILDERS = {"c_clock": hq_clock, "c_guard_desk": hq_guard_desk, "c_cabinet": hq_cabinet,
+               "c_bench": hq_bench, "c_photo": hq_photo}
+
+
 # ---------------------------------------------------------------- 방 장식 (충돌 없는 것만)
 
 def decorate(room, scene, coll):
@@ -473,6 +760,14 @@ def decorate(room, scene, coll):
         box(x0, y0, 0, x1, y1, 0.01, _M["cloth"], 0.004, "rug")
         box(x0 + 0.08, y0 + 0.08, 0.01, x1 - 0.08, y1 - 0.08, 0.012, _M["wood_dark"], 0, "rug_line")
         box(x0 + 0.11, y0 + 0.11, 0.012, x1 - 0.11, y1 - 0.11, 0.013, _M["cloth"], 0, "rug_in")
+        if HQ[0]:                            # 뒤쪽 벽 풍경화 (책상 위)
+            _, yb = render.px_to_floor(0, 270)
+            xa, _ = render.px_to_floor(105, 0)
+            xb, _ = render.px_to_floor(265, 0)
+            try:
+                place_asset("fancy_picture_frame_01", xa, yb - 0.06, xb, yb - 0.025, z0=1.45, scale=1.6)
+            except FileNotFoundError:
+                pass
     if room == "workroom":                   # 뒤쪽 벽 공구판
         _, yb = render.px_to_floor(0, 270)
         x0, _ = render.px_to_floor(80, 0)
@@ -506,14 +801,15 @@ def build_room(room, rows):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.name = "room_%s" % room
-    make_materials()
+    make_materials(room)
     base = bpy.data.collections.new("room")
     scene.collection.children.link(base)
     COLL[0] = base
     # 바닥 (화면 전체를 덮게 조금 넓게)
     fx0, fy0 = render.px_to_floor(-20, 1300)
     fx1, fy1 = render.px_to_floor(820, 240)
-    box(fx0, fy0, -0.03, fx1, fy1 + 0.4, 0.0, _M["floor_stone" if room == "vault" else "floor"], 0, "floor")
+    floor = _M["floor_stone"] if room == "vault" and "floor_stone" in _M else _M["floor"]
+    box(fx0, fy0, -0.03, fx1, fy1 + 0.4, 0.0, floor, 0, "floor")
 
     fg_colls = {}
     for r in rows:
@@ -532,7 +828,15 @@ def build_room(room, rows):
         if r["kind"] == "wall":
             h = WALL_H
         fn = BUILDERS.get(r["id"]) or KIND_BUILDERS.get(r["kind"]) or m_generic
-        fn(x0, y0, x1, y1, h, r)
+        hq = HQ_BUILDERS.get(r["id"]) if HQ[0] else None
+        if hq:
+            try:
+                hq(x0, y0, x1, y1, h, r)
+                fn = None
+            except FileNotFoundError as e:
+                print("[build_rooms] %s: 에셋 %s 없음 → 단순 모델" % (r["id"], e))
+        if fn:
+            fn(x0, y0, x1, y1, h, r)
     # 점(spawn·patrol)은 빈 물체로 (발자국 맞추기용)
     for r in rows:
         if r["room"] == room and r["kind"] in ("spawn", "patrol"):
@@ -546,26 +850,21 @@ def build_room(room, rows):
     back = box(fx0 - 1, fy1 + 0.5, -1.0, fx1 + 1, fy1 + 0.6, 12.0, _M["dark"], 0, "backdrop")
     back.visible_shadow = False
 
-    # 빛: 천장의 넓은 빛 + 왼쪽 앞 위에서 오는 해(그림자로 높이감) + 약한 주변광
+    # 빛 (contract §2): 방 전체를 덮는 넓은 천장 빛 + 주변광. 방향이 보이는 그림자(해)는 넣지 않고,
+    # 넓은 빛이 만드는 물체 밑·구석의 은은한 어둠만 남깁니다.
     ceil = bpy.data.objects.new("ceiling_light", bpy.data.lights.new("ceiling_light", "AREA"))
     ceil.data.shape = "RECTANGLE"
-    ceil.data.size, ceil.data.size_y = 7.0, 10.0
-    ceil.data.energy = 420.0
-    ceil.data.color = (1.0, 0.95, 0.86)
+    ceil.data.size, ceil.data.size_y = 9.0, 12.0
+    ceil.data.energy = LIGHT_ENERGY
+    ceil.data.color = (1.0, 0.95, 0.88)
     cx, cy = render.px_to_floor(400, 760)
-    ceil.location = (cx, cy, 5.5)
+    ceil.location = (cx, cy, 6.0)
     scene.collection.objects.link(ceil)
-    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 1.2
-    sun.data.angle = math.radians(6)
-    sun.data.color = (1.0, 0.93, 0.82)
-    sun.rotation_euler = (math.radians(38), math.radians(-28), math.radians(-10))
-    scene.collection.objects.link(sun)
     w = bpy.data.worlds.new("world")
     if w.node_tree is None:
         w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.75, 0.78, 0.85, 1)
-    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.25
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.80, 0.80, 0.82, 1)
+    w.node_tree.nodes["Background"].inputs["Strength"].default_value = WORLD_STRENGTH
     scene.world = w
     render.setup_map_camera(scene)
     return scene
@@ -573,6 +872,10 @@ def build_room(room, rows):
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--simple" in argv:
+        argv.remove("--simple")
+        HQ[0] = False
+    print("[build_rooms] %s" % ("고품질: 에셋 %s" % ASSET_DIR if HQ[0] else "단순 모델 (에셋 없음 또는 --simple)"))
     rows = build_map.read_objects()
     rooms = argv or build_map.read_rooms()
     for room in rooms:
