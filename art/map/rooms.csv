@@ -1,0 +1,5 @@
+id,bg,name_ko
+corridor,bg_room_corridor.png,복도
+workroom,bg_room_workroom.png,작업실
+storage,bg_room_storage.png,창고
+vault,bg_room_vault.png,안쪽 방
