@@ -58,16 +58,18 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV, vScr;\n" +
             "void main(){ vUV=aUV; vScr=aPos; vec2 p=aPos/uScreen*2.0-1.0; gl_Position=vec4(p.x,-p.y,0.0,1.0); }\n";
     /**
-     * 사람 (contract §3.8): 발(화면 y = uFootV, 깊이 uFootD)에 선 세로 판. 화면에서 1px 위로 갈수록 깊이가 uKz씩 줄어든다.
-     * 방 깊이 그림(uZ)의 그 화소가 사람보다 0.2m 넘게 가까우면 버린다 (물건 뒤로 가려짐). uMode 0 색, 1 노멀, 2 깊이 (16bit RG).
+     * 사람 (contract §3.8): 발(화면 y = uFootV, 깊이 uFootD)에 선 세로 판. 화면에서 1px 위로 갈수록 깊이가 uKz씩 줄어든다
+     * (발 아래로 나온 발끝은 발 깊이 그대로). 방 깊이 그림(uZ)의 그 화소가 사람보다 0.2m 넘게 가깝고 바닥보다 3cm 넘게 높으면
+     * 버린다 (물건 뒤로 가려짐. 바닥·깔개는 가리지 않음, 데스크탑 PR #50). uMode 0 색, 1 노멀, 2 깊이 (16bit RG).
      */
     private static final String FS_PERSON =
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
             "varying vec2 vUV, vScr; uniform sampler2D uTex, uZ;\n" +
-            "uniform float uAlpha, uFlat, uMode, uHasZ, uFootV, uFootD, uKz, uZMin, uZMax; uniform vec3 uTint, uFlatCol; uniform vec2 uScroll, uImg;\n" +
+            "uniform float uAlpha, uFlat, uMode, uHasZ, uFootV, uFootD, uKz, uZMin, uZMax, uV0, uPpm, uUz, uFz; uniform vec3 uTint, uFlatCol; uniform vec2 uScroll, uImg;\n" +
             "float dec(vec4 z){ return (z.r*65280.0+z.g*255.0)/65535.0; }\n" +
-            "void main(){ vec4 c=texture2D(uTex,vUV); float d=uFootD-(uFootV-vScr.y)*uKz;\n" +
-            " if(uHasZ>0.5){ vec4 z=texture2D(uZ,(vScr+uScroll)/uImg); if(z.b<0.5 && uZMin+dec(z)*(uZMax-uZMin)<d-0.2) discard; }\n" +
+            "void main(){ vec4 c=texture2D(uTex,vUV); float d=uFootD-max(uFootV-vScr.y,0.0)*uKz;\n" +
+            " if(uHasZ>0.5){ vec2 im=vScr+uScroll; vec4 z=texture2D(uZ,im/uImg); float sd=uZMin+dec(z)*(uZMax-uZMin);\n" +
+            "  float h=uUz*(uV0-im.y)/uPpm+uFz*sd; if(z.b<0.5 && h>0.03 && sd<d-0.2) discard; }\n" +
             " if(uMode<0.5){ gl_FragColor=vec4(c.rgb*uTint,c.a*uAlpha); }\n" +
             " else if(uMode<1.5){ gl_FragColor=vec4(mix(c.rgb,uFlatCol,uFlat),c.a); }\n" +
             " else { if(c.a<0.5) discard; float q=floor(clamp((d-uZMin)/(uZMax-uZMin),0.0,1.0)*65535.0+0.5); float hi=floor(q/256.0);\n" +
@@ -420,6 +422,10 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uZMax"), cam.zmax);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uScroll"), scrollX, scrollY);
             GLES20.glUniform2f(GLES20.glGetUniformLocation(pr, "uImg"), cam.width, cam.height);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uV0"), cam.v0);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uPpm"), cam.ppm);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uUz"), cam.u[2]);
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uFz"), cam.f[2]);
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uAlpha"), alpha(argb));
             GLES20.glUniform3f(GLES20.glGetUniformLocation(pr, "uTint"), r(argb), gr(argb), b(argb));
             GLES20.glUniform1f(GLES20.glGetUniformLocation(pr, "uFlat"), flat ? 1 : 0);
