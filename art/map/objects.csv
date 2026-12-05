@@ -14,10 +14,10 @@ c_exit,exit,corridor,330,1200,140,80,,,,,,,,,,입구이자 탈출 출구
 player_start,spawn,corridor,400,1150,,,,,,,,,,,,시작 위치 (출구 앞)
 guard_start,spawn,corridor,400,560,,,,,,,,,,,,경비원 시작 위치
 c_clock,inspect_dust,corridor,330,275,80,40,1,0,,,,c_clock,M,,,괘종시계
-c_guard_desk,inspect_clean,corridor,90,330,170,70,1,0,,,,c_guard_desk,PATROL,,,경비원 책상의 순찰 일지
-c_cabinet,hide,corridor,560,330,160,70,1,1,fg_corridor_cabinet.png,,,,,,,키 큰 장식장
-c_bench,block,corridor,90,900,170,60,1,0,,,,,,,,긴 의자
-c_photo,inspect_dust,corridor,590,900,130,60,1,0,,,,c_photo,S1,,,가족사진이 놓인 탁자
+c_guard_desk,inspect_clean,corridor,90,330,170,70,1,0,fg_corridor_guard_desk.png,89,277,c_guard_desk,PATROL,,,경비원 책상의 순찰 일지
+c_cabinet,hide,corridor,560,330,160,70,1,1,fg_corridor_cabinet.png,557,219,,,,,키 큰 장식장
+c_bench,block,corridor,90,900,170,60,1,0,fg_corridor_bench.png,89,851,,,,,긴 의자
+c_photo,inspect_dust,corridor,590,900,130,60,1,0,fg_corridor_photo.png,589,860,c_photo,S1,,,가족사진이 놓인 탁자
 p1,patrol,corridor,400,620,,,,,,,,,,1,,
 p4,patrol,corridor,400,860,,,,,,,,,,4,,
 w_wall_back,wall,workroom,0,240,800,30,1,1,,,,,,,,뒤쪽 벽
@@ -29,9 +29,9 @@ w_to_corr,door,workroom,760,600,40,160,,,,,,,,,corridor:c_from_work,복도로
 w_from_corr,spawn,workroom,710,680,,,,,,,,,,,,복도에서 들어온 자리
 safe_small,safe_small,workroom,340,275,120,70,1,0,,,,,,,,작은 금고 (다이얼 1)
 w_toolchest,inspect_dust,workroom,560,280,140,60,1,0,,,,w_toolchest,K,,,공구함 (키패드 순서 화살표)
-workbench,inspect_dust,workroom,60,520,240,100,1,0,,,,workbench,S1,,,작업대 (눈금 자국)
-w_shelf,hide,workroom,280,820,180,60,1,1,fg_workroom_shelf.png,,,,,,,키 큰 선반
-w_lathe,block,workroom,90,950,170,90,1,0,,,,,,,,선반 기계
+workbench,inspect_dust,workroom,60,520,240,100,1,0,fg_workroom_workbench.png,59,473,workbench,S1,,,작업대 (눈금 자국)
+w_shelf,hide,workroom,280,820,180,60,1,1,fg_workroom_shelf.png,279,715,,,,,키 큰 선반
+w_lathe,block,workroom,90,950,170,90,1,0,fg_workroom_lathe.png,89,897,,,,,선반 기계
 p2,patrol,workroom,450,640,,,,,,,,,,2,,
 p3,patrol,workroom,650,1050,,,,,,,,,,3,,
 s_wall_b1,wall,storage,0,240,340,30,1,1,,,,,,,,뒤쪽 벽 (키패드 문 왼쪽)
@@ -45,9 +45,9 @@ s_from_vault,spawn,storage,400,340,,,,,,,,,,,,안쪽 방에서 나온 자리
 s_to_corr,door,storage,0,600,40,160,,,,,,,,,corridor:c_from_store,복도로
 s_from_corr,spawn,storage,90,680,,,,,,,,,,,,복도에서 들어온 자리
 s_calendar,inspect_dust,storage,110,270,100,20,0,0,,,,s_calendar,M,,,벽에 걸린 달력
-s_boxes,hide,storage,520,560,180,120,1,1,fg_storage_boxes.png,,,,,,,상자 더미
-s_barrels,hide,storage,100,1080,140,90,1,1,fg_storage_barrels.png,,,,,,,통 더미
-s_crate_note,inspect_clean,storage,600,960,110,70,1,0,,,,s_crate_note,DECOY,,,나무 상자 위 메모
+s_boxes,hide,storage,520,560,180,120,1,1,fg_storage_boxes.png,521,507,,,,,상자 더미
+s_barrels,hide,storage,100,1080,140,90,1,1,fg_storage_barrels.png,100,1046,,,,,통 더미
+s_crate_note,inspect_clean,storage,600,960,110,70,1,0,fg_storage_crate_note.png,598,927,s_crate_note,DECOY,,,나무 상자 위 메모
 p5,patrol,storage,300,720,,,,,,,,,,5,,
 p6,patrol,storage,420,1080,,,,,,,,,,6,,
 v_wall_back,wall,vault,0,240,800,30,1,1,,,,,,,,뒤쪽 벽
@@ -59,5 +59,5 @@ v_keypad,keypad_door,vault,340,1240,120,40,1,1,,,,,,,storage:s_from_vault,창고
 v_from_store,spawn,vault,400,1150,,,,,,,,,,,,창고에서 들어온 자리
 safe_main,safe_main,vault,300,275,200,90,1,0,,,,,,,,메인 금고
 v_portrait,inspect_dust,vault,90,275,120,25,0,0,,,,v_portrait,DECOY,,,할아버지 초상화
-v_pillar,hide,vault,590,700,80,80,1,1,fg_vault_pillar.png,,,,,,,기둥
-v_desk,block,vault,100,820,170,80,1,0,,,,,,,,책상
+v_pillar,hide,vault,590,700,80,80,1,1,fg_vault_pillar.png,585,531,,,,,기둥
+v_desk,block,vault,100,820,170,80,1,0,fg_vault_desk.png,99,779,,,,,책상
