@@ -64,6 +64,16 @@ public final class CoreTest {
         run("breathWait", MapTest::breathWait);
         run("presentationFields", MapTest::presentationFields);
         run("introShots", MapTest::introShots);
+        run("audioHelpers", AudioTest::audioHelpers);
+        run("audioMenu", AudioTest::audioMenu);
+        run("audioSafesOnly", AudioTest::audioSafesOnly);
+        run("audioResults", AudioTest::audioResults);
+        run("audioWalk", AudioTest::audioWalk);
+        run("audioGuard", AudioTest::audioGuard);
+        run("audioInspect", AudioTest::audioInspect);
+        run("audioKeypad", AudioTest::audioKeypad);
+        run("audioRadio", AudioTest::audioRadio);
+        run("audioEscape", AudioTest::audioEscape);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
