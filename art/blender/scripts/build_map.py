@@ -1,11 +1,11 @@
 """맵 블록아웃: art/map/objects.csv 를 읽어 방마다 단순 상자 장면을 만들고 배치도를 렌더합니다.
 
     blender -b --factory-startup -P art/blender/scripts/build_map.py -- [방 ...] [--samples 32] [--no-save]
-        → art/blender/room_<방>.blend   (좌표표 그대로의 상자. fg 물체는 fg_<방>_<물체> 컬렉션)
+        → art/blender/room_<방>_blockout.blend   (좌표표 그대로의 상자. fg 물체는 fg_<방>_<물체> 컬렉션)
         → art/map/layout_<방>.png       (배치도: 상자 + 발자국 테두리 + id 글씨 + 순찰 경로)
 
 좌표표가 원본입니다. 배치를 바꾸려면 objects.csv 를 고치고 이 스크립트를 다시 돌립니다.
-#12 에서 진짜 모델로 바꿀 때도 이 장면의 위치를 기준으로 삼습니다.
+진짜 모델 장면(room_<방>.blend)은 build_rooms.py 가 같은 좌표표로 만듭니다.
 카메라·축척은 render.py 의 맵 공통 설정(정사영 55°, 1m = 90px)을 그대로 씁니다.
 """
 
@@ -265,10 +265,11 @@ def main():
         render.setup_gpu(scene)
         render_layout(scene, overlay, room, a.samples)
         if not a.no_save:
-            path = os.path.join(REPO, "art", "blender", "room_%s.blend" % room)
+            path = os.path.join(REPO, "art", "blender", "room_%s_blockout.blend" % room)
             bpy.context.preferences.filepaths.save_version = 0
             bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
             print("[build_map] %s 저장" % path)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,583 @@
+"""방 배경 장면: art/map/objects.csv 의 발자국 안에 단순한 가구를 지어 room_<방>.blend 로 저장합니다.
+
+    blender -b --factory-startup -P art/blender/scripts/build_rooms.py -- [방 ...]
+        → art/blender/room_<방>.blend
+    그다음 렌더 (bg_room_<방>.png + fg_<방>_*.png, objects.csv 의 fg_x·fg_y 채움):
+    py tools/render.py room <방>
+
+- 좌표표가 원본이고, 모델은 발자국(x, y, w, h) 안에 짓습니다. 높이는 HEIGHT 표.
+- 카메라는 정사영 55° 라 물체의 **윗면과 앞면(카메라 쪽, -y)** 만 보입니다. 옆면은 정확히 모서리로 보여서 꾸미지 않습니다.
+- 스타일: 단순한 형태, 무광 재질, 장식 최소. 배경은 밝게 (어둠·손전등은 앱).
+- 좌표표 id 에 맞는 만드는 함수가 없으면 kind 에 맞는 상자로 대신합니다.
+"""
+
+import math
+import os
+import random
+import sys
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_map  # noqa: E402
+import render  # noqa: E402
+
+REPO = render.REPO
+WALL_H = 3.2
+FRONT_WALL_H = 0.12
+
+HEIGHT = {"c_clock": 2.0, "c_guard_desk": 0.78, "c_cabinet": 2.1, "c_bench": 0.48, "c_photo": 0.75,
+          "safe_small": 0.95, "w_toolchest": 1.05, "workbench": 0.9, "w_shelf": 2.0, "w_lathe": 1.15,
+          "s_calendar": 1.75, "s_boxes": 1.5, "s_barrels": 1.0, "s_crate_note": 0.62,
+          "safe_main": 1.6, "v_portrait": 2.0, "v_pillar": 3.2, "v_desk": 0.78, "s_keypad": 2.4}
+
+
+# ---------------------------------------------------------------- 재질
+
+_M = {}
+
+
+def _bsdf(m):
+    return m.node_tree.nodes["Principled BSDF"]
+
+
+def new_mat(name, color, rough=0.75, metal=0.0):
+    m = bpy.data.materials.new(name)
+    if m.node_tree is None:
+        m.use_nodes = True
+    b = _bsdf(m)
+    b.inputs["Base Color"].default_value = tuple(color) + (1.0,)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Metallic"].default_value = metal
+    return m
+
+
+def textured(name, c1, c2, scale, stretch=(1, 1, 1), rough=0.75, metal=0.0, bump=0.0):
+    """노이즈로 두 색을 섞은 재질. stretch 로 결 방향(나뭇결) 표현."""
+    m = new_mat(name, c1, rough, metal)
+    nt = m.node_tree
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Scale"].default_value = stretch
+    nz = nt.nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = scale
+    nz.inputs["Detail"].default_value = 6.0
+    ramp = nt.nodes.new("ShaderNodeMix")
+    ramp.data_type = "RGBA"
+    ramp.inputs["A"].default_value = tuple(c1) + (1.0,)
+    ramp.inputs["B"].default_value = tuple(c2) + (1.0,)
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], nz.inputs["Vector"])
+    nt.links.new(nz.outputs["Fac"], ramp.inputs["Factor"])
+    nt.links.new(ramp.outputs["Result"], _bsdf(m).inputs["Base Color"])
+    if bump:
+        bp = nt.nodes.new("ShaderNodeBump")
+        bp.inputs["Strength"].default_value = bump
+        bp.inputs["Distance"].default_value = 0.002
+        nt.links.new(nz.outputs["Fac"], bp.inputs["Height"])
+        nt.links.new(bp.outputs["Normal"], _bsdf(m).inputs["Normal"])
+    return m
+
+
+def planks(name, c1, c2, mortar):
+    """바닥 널빤지: 세로(y) 방향으로 긴 판."""
+    m = new_mat(name, c1, 0.7)
+    nt = m.node_tree
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    mp = nt.nodes.new("ShaderNodeMapping")
+    mp.inputs["Rotation"].default_value = (0, 0, math.radians(90))
+    br = nt.nodes.new("ShaderNodeTexBrick")
+    br.inputs["Scale"].default_value = 1.0
+    br.inputs["Brick Width"].default_value = 2.4
+    br.inputs["Row Height"].default_value = 0.22
+    br.inputs["Mortar Size"].default_value = 0.006
+    br.inputs["Color1"].default_value = tuple(c1) + (1.0,)
+    br.inputs["Color2"].default_value = tuple(c2) + (1.0,)
+    br.inputs["Mortar"].default_value = tuple(mortar) + (1.0,)
+    br.offset = 0.37
+    nz = nt.nodes.new("ShaderNodeTexNoise")
+    nz.inputs["Scale"].default_value = 3.0
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 0.25
+    nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+    nt.links.new(mp.outputs["Vector"], br.inputs["Vector"])
+    nt.links.new(tc.outputs["Object"], nz.inputs["Vector"])
+    nt.links.new(br.outputs["Color"], mix.inputs["A"])
+    nt.links.new(nz.outputs["Color"], mix.inputs["B"])
+    nt.links.new(mix.outputs["Result"], _bsdf(m).inputs["Base Color"])
+    return m
+
+
+def make_materials():
+    _M.clear()
+    _M.update(
+        floor=planks("floor", (0.22, 0.14, 0.08), (0.27, 0.17, 0.10), (0.07, 0.05, 0.03)),
+        floor_stone=textured("floor_stone", (0.11, 0.095, 0.08), (0.15, 0.13, 0.11), 2.5, bump=0.1),
+        plaster=textured("plaster", (0.42, 0.38, 0.31), (0.48, 0.43, 0.35), 1.5, bump=0.05),
+        wall_top=new_mat("wall_top", (0.14, 0.12, 0.10), 0.9),
+        wainscot=textured("wainscot", (0.22, 0.13, 0.07), (0.28, 0.17, 0.09), 4, (1, 1, 10)),
+        wood=textured("wood", (0.33, 0.20, 0.10), (0.42, 0.27, 0.14), 5, (1, 1, 12)),
+        wood_dark=textured("wood_dark", (0.16, 0.09, 0.05), (0.22, 0.13, 0.07), 5, (1, 1, 12)),
+        wood_light=textured("wood_light", (0.52, 0.38, 0.22), (0.60, 0.45, 0.27), 5, (1, 8, 1)),
+        metal=new_mat("metal", (0.45, 0.45, 0.44), 0.4, 1.0),
+        metal_dark=new_mat("metal_dark", (0.12, 0.13, 0.13), 0.5, 0.8),
+        machine=new_mat("machine", (0.20, 0.28, 0.24), 0.6),
+        brass=new_mat("brass", (0.62, 0.44, 0.20), 0.42, 1.0),
+        safe=textured("safe", (0.035, 0.075, 0.048), (0.045, 0.09, 0.06), 6, rough=0.62),
+        red=new_mat("red", (0.42, 0.06, 0.04), 0.55),
+        paper=new_mat("paper", (0.80, 0.76, 0.66), 0.9),
+        cloth=textured("cloth", (0.17, 0.06, 0.04), (0.21, 0.08, 0.05), 20),
+        canvas=textured("canvas", (0.12, 0.10, 0.08), (0.30, 0.22, 0.14), 2.0),
+        stone=textured("stone", (0.20, 0.18, 0.15), (0.25, 0.22, 0.18), 3, bump=0.15),
+        glass=new_mat("glass", (0.05, 0.06, 0.07), 0.15),
+        white=new_mat("white", (0.78, 0.76, 0.70), 0.7),
+        lamp=new_mat("lamp", (0.20, 0.28, 0.18), 0.5),
+        dark=new_mat("dark", (0.03, 0.03, 0.03), 0.9),
+    )
+
+
+# ---------------------------------------------------------------- 도형
+
+COLL = [None]
+
+
+def _obj(name, verts, faces, m, bevel):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.materials.append(m)
+    ob = bpy.data.objects.new(name, me)
+    COLL[0].objects.link(ob)
+    if bevel:
+        md = ob.modifiers.new("bevel", "BEVEL")
+        md.width = bevel
+        md.segments = 2
+        md.limit_method = "ANGLE"
+        md.harden_normals = True
+        for p in me.polygons:
+            p.use_smooth = True
+    return ob
+
+
+def box(x0, y0, z0, x1, y1, z1, m, bevel=0.008, name="box"):
+    x0, x1 = min(x0, x1), max(x0, x1)
+    y0, y1 = min(y0, y1), max(y0, y1)
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+         (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    f = [(3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    bev = min(bevel, (x1 - x0) / 3, (y1 - y0) / 3, (z1 - z0) / 3) if bevel else 0
+    return _obj(name, v, f, m, bev)
+
+
+def cyl(cx, cy, r0, z0, z1, m, n=32, r1=None, bevel=0.0, name="cyl"):
+    """세로 원기둥 (r1 을 주면 원뿔대)."""
+    r1 = r0 if r1 is None else r1
+    v = [(cx + r0 * math.cos(2 * math.pi * i / n), cy + r0 * math.sin(2 * math.pi * i / n), z0) for i in range(n)]
+    v += [(cx + r1 * math.cos(2 * math.pi * i / n), cy + r1 * math.sin(2 * math.pi * i / n), z1) for i in range(n)]
+    f = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
+    f += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    return _obj(name, v, f, m, bevel)
+
+
+def disc_front(cx, cz, r, y_front, depth, m, n=40, name="disc"):
+    """앞(-y)을 보는 원판: 축이 y."""
+    y0, y1 = y_front, y_front + depth
+    v = [(cx + r * math.cos(2 * math.pi * i / n), y0, cz + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    v += [(cx + r * math.cos(2 * math.pi * i / n), y1, cz + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    f = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+    f += [(i, n + i, n + (i + 1) % n, (i + 1) % n) for i in range(n)]
+    return _obj(name, v, f, m, 0)
+
+
+def legs(x0, y0, x1, y1, z1, m, t=0.05, inset=0.02):
+    for lx, ly in ((x0 + inset, y0 + inset), (x1 - inset - t, y0 + inset),
+                   (x0 + inset, y1 - inset - t), (x1 - inset - t, y1 - inset - t)):
+        box(lx, ly, 0, lx + t, ly + t, z1, m, 0.004)
+
+
+# ---------------------------------------------------------------- 물건별 모델
+# 인자: (x0, y0, x1, y1) 바닥 발자국(월드 m, y0 이 카메라 쪽), h 높이, r 좌표표 행
+
+def m_wall(x0, y0, x1, y1, h, r):
+    if r["_y"] >= 1200:                      # 앞쪽 벽: 잘라 낸 단면만 낮게
+        box(x0, y0, 0, x1, y1, FRONT_WALL_H, _M["wall_top"], 0.005)
+        return
+    box(x0, y0, 0, x1, y1, h, _M["plaster"], 0.0)
+    box(x0, y1 - 0.004, h - 0.03, x1, y1, h, _M["wall_top"], 0)        # 윗면 띠
+    box(x0, y0, h - 0.002, x1, y1, h + 0.001, _M["wall_top"], 0)
+    if r["_y"] + r["_h"] >= 1240 and (y1 - y0) > (x1 - x0):
+        box(x0, y0 - 0.004, 0, x1, y0 + 0.004, h, _M["wall_top"], 0)       # 앞쪽에서 잘린 옆 벽 끝면은 어둡게
+    if (x1 - x0) > (y1 - y0):               # 뒤쪽 벽: 아래 판자벽 + 걸레받이
+        box(x0, y0 - 0.025, 0, x1, y0 + 0.01, 1.0, _M["wainscot"], 0.006)
+        box(x0, y0 - 0.035, 0.98, x1, y0 + 0.01, 1.04, _M["wood_dark"], 0.006)
+        box(x0, y0 - 0.035, 0, x1, y0, 0.12, _M["wood_dark"], 0.004)
+
+
+def m_door(x0, y0, x1, y1, h, r):
+    # 옆 벽 문: 벽 두께 안의 문턱 + 벽 끝의 진한 나무 문틀 기둥
+    wt = 30.0 / render.PX_PER_M
+    a, b = (x0, x0 + wt) if r["_x"] < 400 else (x1 - wt, x1)
+    box(a, y0, -0.005, b, y1, 0.012, _M["wood_dark"], 0.004)
+    t = 0.10
+    for yy in (y0 - t, y1):
+        box(a - 0.02, yy, 0, b + 0.02, yy + t, 2.3, _M["wood_dark"], 0.006)
+
+
+def m_exit(x0, y0, x1, y1, h, r):
+    box(x0 + 0.05, y0 + 0.05, 0, x1 - 0.05, y1 - 0.03, 0.012, _M["cloth"], 0.004)
+
+
+def m_keypad_door(x0, y0, x1, y1, h, r):
+    if r["_y"] >= 1200:                      # 안쪽 방 앞쪽(잘라 낸 벽): 문턱 철판과 낮은 문틀
+        box(x0, y0, 0, x1, y1, 0.02, _M["metal_dark"], 0.004)
+        box(x0 - 0.12, y0, 0, x0, y1, FRONT_WALL_H + 0.05, _M["metal_dark"], 0.004)
+        box(x1, y0, 0, x1 + 0.12, y1, FRONT_WALL_H + 0.05, _M["metal_dark"], 0.004)
+        return
+    # 창고 뒤쪽 벽: 철문 + 문틀 + 키패드
+    box(x0 - 0.10, y0 - 0.02, 0, x1 + 0.10, y1, h + 0.12, _M["metal_dark"], 0.01)
+    box(x0, y0 - 0.04, 0, x1, y1, h, _M["metal"], 0.01)
+    for zz in (0.5, 1.2, 1.9):
+        box(x0 + 0.06, y0 - 0.05, zz, x1 - 0.06, y0 - 0.03, zz + 0.04, _M["metal_dark"], 0.004)
+    kx = x1 + 0.16
+    box(kx, y1 - 0.08, 1.15, kx + 0.24, y1 + 0.0, 1.55, _M["metal_dark"], 0.01)
+    box(kx + 0.03, y1 - 0.09, 1.20, kx + 0.21, y1 - 0.07, 1.50, _M["dark"], 0.004)
+
+
+def m_safe(x0, y0, x1, y1, h, r, big=False):
+    box(x0, y0, 0, x1, y1, h, _M["safe"], 0.02)
+    inset = 0.08 if big else 0.06
+    box(x0 + inset, y0 - 0.015, inset + 0.06, x1 - inset, y0 + 0.01, h - inset, _M["safe"], 0.012)
+    cx = (x0 + x1) / 2
+    cz = h * 0.58
+    disc_front(cx, cz, 0.15 if big else 0.10, y0 - 0.03, 0.03, _M["brass"])
+    disc_front(cx, cz, 0.06 if big else 0.04, y0 - 0.06, 0.04, _M["brass"])
+    hx = x1 - inset - 0.10
+    box(hx - 0.02, y0 - 0.06, cz - 0.20, hx + 0.02, y0 - 0.015, cz + 0.02, _M["metal"], 0.008)
+    if big:
+        for zz in (0.25, h - 0.35):
+            box(x0 - 0.03, y0 - 0.02, zz, x0 + 0.05, y0 + 0.06, zz + 0.12, _M["metal_dark"], 0.008)
+        box(x0, y0, 0, x1, y1, 0.08, _M["metal_dark"], 0.006)
+
+
+def m_clock(x0, y0, x1, y1, h, r):
+    cx = (x0 + x1) / 2
+    w = x1 - x0
+    box(x0, y0, 0, x1, y1, 0.35, _M["wood_dark"], 0.01)
+    box(x0 + w * 0.12, y0 + 0.02, 0.35, x1 - w * 0.12, y1 - 0.02, 1.45, _M["wood"], 0.01)
+    box(cx - w * 0.18, y0 + 0.01, 0.55, cx + w * 0.18, y0 + 0.03, 1.30, _M["glass"], 0.004)
+    disc_front(cx, 0.75, w * 0.12, y0 + 0.0, 0.01, _M["brass"])
+    box(x0, y0, 1.45, x1, y1, h, _M["wood_dark"], 0.012)
+    disc_front(cx, 1.72, w * 0.32, y0 - 0.01, 0.012, _M["white"])
+    box(cx - 0.004, y0 - 0.02, 1.72, cx + 0.004, y0 - 0.012, 1.86, _M["dark"], 0)
+    box(cx, y0 - 0.02, 1.716, cx + 0.10, y0 - 0.012, 1.724, _M["dark"], 0)
+
+
+def m_desk(x0, y0, x1, y1, h, r, items=True):
+    box(x0, y0, h - 0.05, x1, y1, h, _M["wood"], 0.012)
+    legs(x0, y0, x1, y1, h - 0.05, _M["wood_dark"])
+    box(x1 - 0.45, y0 + 0.05, h - 0.30, x1 - 0.05, y1 - 0.05, h - 0.05, _M["wood_dark"], 0.008)
+    if not items:
+        return
+    if r["id"] == "c_guard_desk":            # 순찰 일지 + 스탠드
+        box(x0 + 0.25, y0 + 0.15, h, x0 + 0.75, y0 + 0.50, h + 0.03, _M["paper"], 0.004)
+        box(x0 + 0.495, y0 + 0.15, h + 0.03, x0 + 0.505, y0 + 0.50, h + 0.035, _M["dark"], 0)
+        cyl(x1 - 0.35, y1 - 0.25, 0.08, h, h + 0.03, _M["lamp"])
+        cyl(x1 - 0.35, y1 - 0.25, 0.012, h + 0.03, h + 0.38, _M["metal"], 12)
+        cyl(x1 - 0.35, y1 - 0.25, 0.16, h + 0.32, h + 0.48, _M["lamp"], 32, r1=0.07)
+    else:                                    # 서류 몇 장
+        rnd = random.Random(r["id"])
+        for i in range(3):
+            px = x0 + 0.2 + rnd.random() * (x1 - x0 - 0.7)
+            py = y0 + 0.1 + rnd.random() * (y1 - y0 - 0.5)
+            box(px, py, h, px + 0.30, py + 0.22, h + 0.004 * (i + 1), _M["paper"], 0)
+
+
+def m_cabinet(x0, y0, x1, y1, h, r):
+    box(x0, y0, 0.08, x1, y1, h, _M["wood"], 0.012)
+    box(x0 - 0.02, y0 - 0.02, h - 0.08, x1 + 0.02, y1, h + 0.02, _M["wood_dark"], 0.01)
+    box(x0, y0, 0, x1, y1, 0.10, _M["wood_dark"], 0.006)
+    mid = (x0 + x1) / 2
+    for a, b in ((x0 + 0.06, mid - 0.02), (mid + 0.02, x1 - 0.06)):
+        box(a, y0 - 0.02, 0.2, b, y0 + 0.01, h - 0.15, _M["wood_dark"], 0.008)
+        box(a + 0.04, y0 - 0.03, 0.26, b - 0.04, y0 - 0.01, h - 0.21, _M["wood"], 0.006)
+    for kx in (mid - 0.07, mid + 0.05):
+        box(kx, y0 - 0.06, 1.05, kx + 0.02, y0 - 0.02, 1.12, _M["brass"], 0.004)
+
+
+def m_bench(x0, y0, x1, y1, h, r):
+    box(x0, y0, h - 0.05, x1, y1, h, _M["wood"], 0.01)
+    legs(x0, y0, x1, y1, h - 0.05, _M["wood_dark"], 0.06, 0.08)
+    box(x0, y1 - 0.06, h, x1, y1, h + 0.45, _M["wood"], 0.01)
+
+
+def m_photo(x0, y0, x1, y1, h, r):
+    box(x0, y0, h - 0.04, x1, y1, h, _M["wood_dark"], 0.01)
+    legs(x0, y0, x1, y1, h - 0.04, _M["wood_dark"], 0.045, 0.05)
+    box(x0 + 0.08, y0 + 0.08, 0.15, x1 - 0.08, y1 - 0.08, 0.18, _M["wood_dark"], 0.004)
+    cx = x0 + (x1 - x0) * 0.35
+    box(cx - 0.16, y1 - 0.22, h, cx + 0.16, y1 - 0.18, h + 0.26, _M["brass"], 0.004)
+    box(cx - 0.13, y1 - 0.225, h + 0.03, cx + 0.13, y1 - 0.215, h + 0.23, _M["canvas"], 0)
+    cyl(x1 - 0.30, (y0 + y1) / 2, 0.07, h, h + 0.22, _M["white"], 24, r1=0.05)
+
+
+def m_workbench(x0, y0, x1, y1, h, r):
+    box(x0, y0, h - 0.08, x1, y1, h, _M["wood_light"], 0.012)
+    legs(x0, y0, x1, y1, h - 0.08, _M["wood"], 0.09, 0.05)
+    box(x0 + 0.08, y0 + 0.08, 0.18, x1 - 0.08, y1 - 0.08, 0.22, _M["wood"], 0.006)
+    # 바이스와 공구
+    box(x0 + 0.10, y0 - 0.08, h - 0.05, x0 + 0.40, y0 + 0.20, h + 0.14, _M["machine"], 0.01)
+    box(x0 + 0.20, y0 - 0.14, h + 0.02, x0 + 0.30, y0 - 0.08, h + 0.06, _M["metal"], 0.004)
+    rnd = random.Random("workbench")
+    for i in range(4):
+        px = x0 + 0.8 + i * 0.35
+        box(px, y0 + 0.2 + rnd.random() * 0.3, h, px + 0.05, y0 + 0.5 + rnd.random() * 0.3, h + 0.03,
+            _M["metal"] if i % 2 else _M["wood_dark"], 0.004)
+    box(x1 - 0.55, y1 - 0.45, h, x1 - 0.15, y1 - 0.15, h + 0.18, _M["wood"], 0.008)
+
+
+def m_toolchest(x0, y0, x1, y1, h, r):
+    box(x0, y0, 0, x1, y1, h, _M["red"], 0.015)
+    n = 5
+    for i in range(n):
+        z = 0.08 + i * (h - 0.25) / n
+        box(x0 + 0.05, y0 - 0.015, z, x1 - 0.05, y0 + 0.01, z + (h - 0.25) / n - 0.03, _M["red"], 0.008)
+        box((x0 + x1) / 2 - 0.12, y0 - 0.035, z + 0.05, (x0 + x1) / 2 + 0.12, y0 - 0.015, z + 0.07,
+            _M["metal"], 0.003)
+    box(x0 - 0.01, y0 - 0.01, h - 0.12, x1 + 0.01, y1 + 0.01, h, _M["metal_dark"], 0.01)
+
+
+def m_shelf(x0, y0, x1, y1, h, r):
+    t = 0.04
+    box(x0, y0, 0, x0 + t, y1, h, _M["wood_dark"], 0.004)
+    box(x1 - t, y0, 0, x1, y1, h, _M["wood_dark"], 0.004)
+    box(x0, y1 - 0.02, 0, x1, y1, h, _M["wood"], 0)
+    rnd = random.Random(r["id"])
+    for i in range(5):
+        z = 0.05 + i * (h - 0.1) / 4
+        box(x0, y0, z, x1, y1, z + 0.03, _M["wood"], 0.004)
+        if i == 4:
+            break
+        px = x0 + t + 0.02
+        while px < x1 - t - 0.15:
+            w = 0.10 + rnd.random() * 0.22
+            hh = 0.12 + rnd.random() * 0.25
+            mm = rnd.choice([_M["wood_light"], _M["paper"], _M["metal"], _M["red"], _M["machine"]])
+            if rnd.random() < 0.3:
+                cyl(px + w / 2, (y0 + y1) / 2, min(w, y1 - y0) / 2.4, z + 0.03, z + 0.03 + hh, _M["glass"], 16)
+            else:
+                box(px, y0 + 0.04, z + 0.03, min(px + w, x1 - t - 0.02), y1 - 0.06, z + 0.03 + hh, mm, 0.004)
+            px += w + 0.04
+
+
+def m_lathe(x0, y0, x1, y1, h, r):
+    box(x0 + 0.05, y0 + 0.05, 0, x0 + 0.45, y1 - 0.05, h - 0.35, _M["machine"], 0.012)
+    box(x1 - 0.45, y0 + 0.05, 0, x1 - 0.05, y1 - 0.05, h - 0.35, _M["machine"], 0.012)
+    box(x0, y0 + 0.15, h - 0.35, x1, y1 - 0.15, h - 0.25, _M["metal_dark"], 0.008)
+    box(x0, y0 + 0.1, h - 0.25, x0 + 0.45, y1 - 0.1, h, _M["machine"], 0.015)
+    disc_front(x0 + 0.62, h - 0.12, 0.10, y0 + 0.30, 0.20, _M["metal"])
+    box(x1 - 0.40, y0 + 0.2, h - 0.25, x1 - 0.12, y1 - 0.2, h - 0.08, _M["machine"], 0.01)
+
+
+def m_calendar(x0, y0, x1, y1, h, r):
+    yb = y1 - 0.02                      # 벽에 붙임 (발자국의 뒤쪽 끝 = 벽 앞면)
+    box(x0 + 0.05, yb, h - 0.65, x1 - 0.05, yb + 0.015, h, _M["paper"], 0.003)
+    box(x0 + 0.05, yb - 0.005, h - 0.12, x1 - 0.05, yb + 0.012, h - 0.02, _M["red"], 0.002)
+    for i in range(4):
+        for j in range(5):
+            gx = x0 + 0.12 + j * (x1 - x0 - 0.24) / 5
+            gz = h - 0.22 - i * 0.11
+            box(gx, yb - 0.004, gz, gx + 0.06, yb, gz + 0.06, _M["canvas"], 0)
+
+
+def m_boxes(x0, y0, x1, y1, h, r):
+    rnd = random.Random(r["id"])
+    w, d = x1 - x0, y1 - y0
+    layers = [[(0, 0, 0.5, 1), (0.5, 0, 1, 1)], [(0.08, 0.1, 0.55, 0.9), (0.55, 0.15, 0.95, 0.85)], [(0.25, 0.2, 0.7, 0.8)]]
+    z = 0
+    lh = h / 3
+    for layer in layers:
+        for a, b, c, e in layer:
+            j = rnd.uniform(-0.03, 0.03)
+            bx0, by0, bx1, by1 = x0 + a * w + 0.01 + j, y0 + b * d + 0.01, x0 + c * w - 0.01 + j, y0 + e * d - 0.01
+            box(bx0, by0, z, bx1, by1, z + lh - 0.01, _M["wood_light"], 0.012)
+            for zz in (z + 0.03, z + lh - 0.07):
+                box(bx0 - 0.005, by0 - 0.012, zz, bx1 + 0.005, by0, zz + 0.04, _M["wood"], 0.003)
+        z += lh
+
+
+def m_barrels(x0, y0, x1, y1, h, r):
+    d = y1 - y0
+    rr = min(d / 2, (x1 - x0) / 4.0)
+    n = max(2, int((x1 - x0) // (2 * rr)))
+    for i in range(n):
+        cx = x0 + rr + i * (x1 - x0 - 2 * rr) / max(1, n - 1) if n > 1 else (x0 + x1) / 2
+        cy = (y0 + y1) / 2
+        cyl(cx, cy, rr * 0.92, 0, h, _M["wood"], 36)
+        for zz in (0.12, h / 2 - 0.03, h - 0.15):
+            cyl(cx, cy, rr * 0.95, zz, zz + 0.05, _M["metal_dark"], 36)
+        cyl(cx, cy, rr * 0.85, h, h + 0.01, _M["wood_dark"], 36)
+
+
+def m_crate(x0, y0, x1, y1, h, r):
+    box(x0, y0, 0, x1, y1, h, _M["wood_light"], 0.012)
+    for zz in (0.04, h - 0.10):
+        box(x0 - 0.005, y0 - 0.015, zz, x1 + 0.005, y0, zz + 0.06, _M["wood"], 0.004)
+    box(x0 - 0.005, y0 - 0.015, 0.04, x0 + 0.06, y0, h - 0.04, _M["wood"], 0.004)
+    box(x1 - 0.06, y0 - 0.015, 0.04, x1 + 0.005, y0, h - 0.04, _M["wood"], 0.004)
+    box(x0 + 0.25, y0 + 0.2, h, x0 + 0.55, y0 + 0.45, h + 0.004, _M["paper"], 0)
+
+
+def m_portrait(x0, y0, x1, y1, h, r):
+    yb = y1 - 0.02
+    box(x0, yb - 0.04, h - 1.0, x1, yb, h, _M["brass"], 0.01)
+    box(x0 + 0.08, yb - 0.045, h - 0.92, x1 - 0.08, yb - 0.04, h - 0.08, _M["canvas"], 0)
+    # 단순한 실루엣 (얼굴 없이 어깨와 머리)
+    cx = (x0 + x1) / 2
+    box(cx - 0.32, yb - 0.05, h - 0.92, cx + 0.32, yb - 0.045, h - 0.62, _M["wood_dark"], 0)
+    disc_front(cx, h - 0.47, 0.14, yb - 0.052, 0.004, _M["wood"])
+
+
+def m_pillar(x0, y0, x1, y1, h, r):
+    box(x0 - 0.04, y0 - 0.04, 0, x1 + 0.04, y1 + 0.04, 0.18, _M["stone"], 0.01)
+    box(x0 + 0.03, y0 + 0.03, 0.18, x1 - 0.03, y1 - 0.03, h - 0.20, _M["stone"], 0.01)
+    box(x0 - 0.04, y0 - 0.04, h - 0.20, x1 + 0.04, y1 + 0.04, h, _M["stone"], 0.01)
+
+
+def m_generic(x0, y0, x1, y1, h, r):
+    box(x0, y0, 0, x1, y1, h, _M["wood"], 0.01)
+
+
+BUILDERS = {
+    "c_clock": m_clock, "c_guard_desk": m_desk, "c_cabinet": m_cabinet, "c_bench": m_bench,
+    "c_photo": m_photo, "workbench": m_workbench, "w_toolchest": m_toolchest, "w_shelf": m_shelf,
+    "w_lathe": m_lathe, "s_calendar": m_calendar, "s_boxes": m_boxes, "s_barrels": m_barrels,
+    "s_crate_note": m_crate, "v_portrait": m_portrait, "v_pillar": m_pillar, "v_desk": m_desk,
+    "safe_small": m_safe, "safe_main": lambda *a: m_safe(*a, big=True),
+}
+KIND_BUILDERS = {"wall": m_wall, "door": m_door, "exit": m_exit, "keypad_door": m_keypad_door}
+
+
+# ---------------------------------------------------------------- 방 장식 (충돌 없는 것만)
+
+def decorate(room, scene, coll):
+    COLL[0] = coll
+    S = render.PX_PER_M
+    if room == "corridor":                   # 가운데 긴 양탄자
+        x0, y0 = render.px_to_floor(300, 1180)
+        x1, y1 = render.px_to_floor(500, 450)
+        box(x0, y0, 0, x1, y1, 0.01, _M["cloth"], 0.004, "rug")
+        box(x0 + 0.08, y0 + 0.08, 0.01, x1 - 0.08, y1 - 0.08, 0.012, _M["wood_dark"], 0, "rug_line")
+        box(x0 + 0.11, y0 + 0.11, 0.012, x1 - 0.11, y1 - 0.11, 0.013, _M["cloth"], 0, "rug_in")
+    if room == "workroom":                   # 뒤쪽 벽 공구판
+        _, yb = render.px_to_floor(0, 270)
+        x0, _ = render.px_to_floor(80, 0)
+        x1, _ = render.px_to_floor(300, 0)
+        box(x0, yb - 0.02, 1.25, x1, yb, 2.3, _M["wood_light"], 0.006, "pegboard")
+        rnd = random.Random("pegboard")
+        for i in range(7):
+            px = x0 + 0.15 + i * (x1 - x0 - 0.3) / 7
+            ln = 0.15 + rnd.random() * 0.35
+            box(px, yb - 0.04, 2.15 - ln, px + 0.04, yb - 0.02, 2.15, _M["metal"] if i % 2 else _M["wood_dark"], 0.003)
+    if room == "storage":                    # 뒤쪽 벽 높은 선반
+        _, yb = render.px_to_floor(0, 270)
+        for a, b in ((560, 760), (40, 100)):
+            x0, _ = render.px_to_floor(a, 0)
+            x1, _ = render.px_to_floor(b, 0)
+            box(x0, yb - 0.35, 2.0, x1, yb, 2.04, _M["wood"], 0.004, "wall_shelf")
+            px = x0 + 0.05
+            while px < x1 - 0.3:
+                box(px, yb - 0.30, 2.04, px + 0.25, yb - 0.05, 2.30, _M["wood_light"], 0.008, "shelf_box")
+                px += 0.32
+    if room == "vault":                      # 돌바닥 위 양탄자
+        x0, y0 = render.px_to_floor(250, 760)
+        x1, y1 = render.px_to_floor(550, 420)
+        box(x0, y0, 0, x1, y1, 0.01, _M["cloth"], 0.004, "rug")
+    del S
+
+
+# ---------------------------------------------------------------- 방 하나
+
+def build_room(room, rows):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.name = "room_%s" % room
+    make_materials()
+    base = bpy.data.collections.new("room")
+    scene.collection.children.link(base)
+    COLL[0] = base
+    # 바닥 (화면 전체를 덮게 조금 넓게)
+    fx0, fy0 = render.px_to_floor(-20, 1300)
+    fx1, fy1 = render.px_to_floor(820, 240)
+    box(fx0, fy0, -0.03, fx1, fy1 + 0.4, 0.0, _M["floor_stone" if room == "vault" else "floor"], 0, "floor")
+
+    fg_colls = {}
+    for r in rows:
+        if r["room"] != room or r["kind"] in ("spawn", "patrol"):
+            continue
+        if r["fg"]:
+            name = r["fg"][:-4]
+            if name not in fg_colls:
+                fg_colls[name] = bpy.data.collections.new(name)
+                scene.collection.children.link(fg_colls[name])
+            COLL[0] = fg_colls[name]
+        else:
+            COLL[0] = base
+        x0, y0, x1, y1 = build_map.rect_world(r)
+        h = HEIGHT.get(r["id"], build_map.HEIGHT_BY_KIND.get(r["kind"], 0.8))
+        if r["kind"] == "wall":
+            h = WALL_H
+        fn = BUILDERS.get(r["id"]) or KIND_BUILDERS.get(r["kind"]) or m_generic
+        fn(x0, y0, x1, y1, h, r)
+    # 점(spawn·patrol)은 빈 물체로 (발자국 맞추기용)
+    for r in rows:
+        if r["room"] == room and r["kind"] in ("spawn", "patrol"):
+            em = bpy.data.objects.new(r["id"], None)
+            px, py = build_map.point_world(r)
+            em.location = (px, py, 0)
+            base.objects.link(em)
+    decorate(room, scene, base)
+    # 뒤쪽 벽 너머는 어둡게 (카메라가 벽 위로 바깥을 보지 않게). 빛은 막지 않도록 그림자를 끔
+    COLL[0] = base
+    back = box(fx0 - 1, fy1 + 0.5, -1.0, fx1 + 1, fy1 + 0.6, 12.0, _M["dark"], 0, "backdrop")
+    back.visible_shadow = False
+
+    # 빛: 천장의 넓은 빛 + 왼쪽 앞 위에서 오는 해(그림자로 높이감) + 약한 주변광
+    ceil = bpy.data.objects.new("ceiling_light", bpy.data.lights.new("ceiling_light", "AREA"))
+    ceil.data.shape = "RECTANGLE"
+    ceil.data.size, ceil.data.size_y = 7.0, 10.0
+    ceil.data.energy = 420.0
+    ceil.data.color = (1.0, 0.95, 0.86)
+    cx, cy = render.px_to_floor(400, 760)
+    ceil.location = (cx, cy, 5.5)
+    scene.collection.objects.link(ceil)
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 1.2
+    sun.data.angle = math.radians(6)
+    sun.data.color = (1.0, 0.93, 0.82)
+    sun.rotation_euler = (math.radians(38), math.radians(-28), math.radians(-10))
+    scene.collection.objects.link(sun)
+    w = bpy.data.worlds.new("world")
+    if w.node_tree is None:
+        w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.75, 0.78, 0.85, 1)
+    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.25
+    scene.world = w
+    render.setup_map_camera(scene)
+    return scene
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    rows = build_map.read_objects()
+    rooms = argv or build_map.read_rooms()
+    for room in rooms:
+        build_room(room, rows)
+        path = os.path.join(REPO, "art", "blender", "room_%s.blend" % room)
+        bpy.context.preferences.filepaths.save_version = 0
+        bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+        print("[build_rooms] %s 저장" % path)
+
+
+if __name__ == "__main__":
+    main()
