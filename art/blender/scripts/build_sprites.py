@@ -1,22 +1,26 @@
 """플레이어·경비원 스프라이트 시트 (interface-contract §3.3).
 
     blender -b --factory-startup -P art/blender/scripts/build_sprites.py -- [player] [guard] [--samples 64]
-        → art/render/spr_player.png, art/render/spr_guard.png  (640×512 RGBA, 칸 128×128)
+        → art/render/spr_player.png, spr_guard.png  (960×768 RGBA, 칸 192×192) + 노멀맵 _n (같은 알파)
+        → art/map/lens.csv  (서 있기 프레임에서 손전등 렌즈가 찍히는 칸 픽셀, 두 스프라이트 × 방향 4개)
         → art/blender/sprites.blend  (장면 spr_player, spr_guard. 참고용)
 
-- 칸: 열 0 서 있기, 1~4 걷기 / 행 0 아래(카메라 쪽), 1 왼쪽, 2 오른쪽, 3 위.
-- 기준점: 발바닥 가운데가 칸 안 (64, 120). 카메라는 맵과 같은 정사영 55°, 1m = 90px.
+- 칸: 열 0 서 있기, 1~4 걷기 / 행 0 아래(월드 −Y), 1 왼쪽(−X), 2 오른쪽(+X), 3 위(+Y). 게임 좌표 기준 방향이라
+  카메라 B 가 20° 돌아가 있어 화면에서는 비스듬히 보입니다 (contract §3.3).
+- 기준점: 발바닥 가운데가 칸 안 (96, 172). 카메라는 방 그림과 같은 카메라 B (정사영, rotation_euler (40°, 0, 20°),
+  1m = 95px, render.CAM_B_*).
 - 모델 기준: docs/reference/characters/thief_turnaround.jpg, guard_turnaround.jpg (README "캐릭터 턴어라운드").
   도둑은 약 7등신(흑갈색 단발, 남색 후드 모자 내림, 검은 작은 배낭, 검은 바지·운동화, 오른손 작은 손전등),
   경비원은 다부진 체격(회색 반팔 제복, 짙은 회색 바지, 납작한 정모, 검은 벨트·주머니, 오른손 큰 손전등).
 - 실제 사람 치수로 만들고 root 배율(SCALE)로 키를 맞춥니다. 관절: 엉덩이·무릎·발목, 어깨·팔꿈치.
   다리를 벌리거나 굽힌 프레임은 디딘 발이 바닥에 닿도록 몸을 낮춰서 걸을 때 위아래로 출렁입니다.
 - 빛은 월드에 고정(방향과 상관없이 같은 쪽에서)이고 중립. 발밑 그림자는 넣지 않습니다 (앱이 타원으로).
-- 기준점 아래 여유가 8px(바닥 깊이 11cm)뿐이라 두 발을 붙여 세우고 신발 앞코를 짧게 하고,
+- 기준점 아래 여유가 19px 이지만 카메라가 돌아가 있어 옆 걸음의 +X 쪽 발이 14px 까지 내려옵니다. 두 발을 붙여 세우고 신발 앞코를 짧게 하고,
   앞·뒤 방향 걷기는 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다.
 """
 
 import argparse
+import csv
 import math
 import os
 import sys
@@ -25,17 +29,19 @@ import tempfile
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Euler, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render  # noqa: E402
 
 REPO = render.REPO
-CELL = 128
-ANCHOR = (64, 120)
+CELL = 192
+ANCHOR = (96, 172)      # 12/05 제안 (PR #47): 192칸에서 발 아래 여유 19px, 머리 위 40px
 COLS, ROWS = 5, 4
 DIRECTIONS = [("down", 0.0), ("left", -90.0), ("right", 90.0), ("up", 180.0)]   # 행 순서, Z 회전
-SCALE = {"player": 1.17, "guard": 1.11}   # 실제 치수 → 스프라이트 (키 도둑 약 109px, 경비원 약 114px)
-SWING = 20.0            # 옆 방향 걷기 엉덩이 흔들림 (도)
+SCALE = {"player": 1.17, "guard": 1.11}   # 실제 치수 → 스프라이트 (카메라 B 에서 키 도둑 약 140px, 경비원 약 144px)
+SWING = 20.0            # 옆 방향 걷기 엉덩이 흔들림 (도). 카메라 B 에서 +X 쪽 발이 기준점 아래 14px 까지 내려옴
 KNEE_BACK = 22.0        # 옆 방향 걷기에서 뒤 다리 무릎 굽힘
 ARM_SWING = 22.0
 LIFT_HIP, LIFT_KNEE = 24.0, 48.0   # 앞·뒤 방향 걷기: 드는 다리 (발이 약 7cm 거의 제자리에서 올라감)
@@ -239,11 +245,11 @@ def build_character(kind):
     if guard:              # 큰 검은 손전등
         cylinder((lx, 0.02, hand_z), 0.030, 0.20, M["metal"], lamp, rot=ry)
         cone((lx, -0.11, hand_z), 0.032, 0.050, 0.07, M["metal"], lamp, rot=ry)
-        cylinder((lx, -0.147, hand_z), 0.046, 0.008, M["lens"], lamp, rot=ry)
+        j["lens"] = cylinder((lx, -0.147, hand_z), 0.046, 0.008, M["lens"], lamp, rot=ry)
     else:                  # 작은 손전등
         cylinder((lx, -0.01, hand_z), 0.020, 0.12, M["metal"], lamp, rot=ry)
         cylinder((lx, -0.08, hand_z), 0.026, 0.035, M["metal"], lamp, rot=ry)
-        cylinder((lx, -0.099, hand_z), 0.022, 0.006, M["lens"], lamp, rot=ry)
+        j["lens"] = cylinder((lx, -0.099, hand_z), 0.022, 0.006, M["lens"], lamp, rot=ry)
     j["lamp"] = lamp
     (build_guard_body if guard else build_player_body)(M, D, j)
     return j
@@ -356,34 +362,35 @@ def pose(c, frame, side_view):
 # ---------------------------------------------------------------- 장면·카메라·빛
 
 def setup_scene(scene):
+    """카메라 B (방 그림과 같은 카메라). 월드 원점(발바닥 가운데)이 칸의 ANCHOR 에 찍히게 놓습니다:
+    칸 픽셀 = (CELL/2 + 95·(P−C)·r, CELL/2 − 95·(P−C)·u) 이므로 C·r = (CELL/2 − ANCHOR_x)/95, C·u = (ANCHOR_y − CELL/2)/95."""
+    r, u, b = render.cam_b_axes()
+    s_ = render.CAM_B_PX_PER_M
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     cam.data.type = "ORTHO"
     cam.data.sensor_fit = "VERTICAL"
-    cam.data.ortho_scale = CELL / render.PX_PER_M
+    cam.data.ortho_scale = CELL / s_
     cam.data.clip_end = 100
-    # 칸 가운데 (64, 64) 가 바라보는 바닥 점 = 기준점에서 위로 56px
-    up_px = ANCHOR[1] - CELL / 2
-    ty = up_px / (render.PX_PER_M * render.FLOOR_Y_SCALE)
-    tx = (CELL / 2 - ANCHOR[0]) / render.PX_PER_M
-    view = (0.0, math.sin(render.TILT), -math.cos(render.TILT))
-    d = 20.0
-    cam.location = (tx - view[0] * d, ty - view[1] * d, -view[2] * d)
-    cam.rotation_euler = (render.TILT, 0, 0)
+    cam.location = r * ((CELL / 2 - ANCHOR[0]) / s_) + u * ((ANCHOR[1] - CELL / 2) / s_) + b * 20.0
+    cam.rotation_mode = "XYZ"
+    cam.rotation_euler = render.CAM_B_ROT
     scene.collection.objects.link(cam)
     scene.camera = cam
-    # 중립 빛: 위쪽 앞에서 큰 면광 + 뒤쪽 테두리 빛(어두운 바닥에서 윤곽) + 주변광
+    # 중립 빛: 위쪽 앞에서 큰 면광 + 뒤쪽 테두리 빛(어두운 바닥에서 윤곽) + 주변광.
+    # 카메라와 같이 Z 로 20° 돌려 두어, 카메라에서 보는 빛의 방향은 예전 55° 카메라 때와 같습니다.
+    yaw = Euler((0.0, 0.0, render.CAM_B_ROT[2]))
     key = bpy.data.objects.new("key", bpy.data.lights.new("key", "AREA"))
     key.data.size = 4.0
     key.data.energy = 260.0
-    key.location = (-1.0, -2.5, 4.0)
-    key.rotation_euler = (math.radians(35), math.radians(-12), 0)
+    key.location = yaw.to_matrix() @ Vector((-1.0, -2.5, 4.0))
+    key.rotation_euler = (math.radians(35), math.radians(-12), render.CAM_B_ROT[2])
     scene.collection.objects.link(key)
     rim = bpy.data.objects.new("rim", bpy.data.lights.new("rim", "AREA"))
     rim.data.size = 2.0
     rim.data.energy = 90.0
     rim.data.color = (0.85, 0.9, 1.0)
-    rim.location = (0.8, 3.0, 2.6)
-    rim.rotation_euler = (math.radians(-50), math.radians(10), 0)
+    rim.location = yaw.to_matrix() @ Vector((0.8, 3.0, 2.6))
+    rim.rotation_euler = (math.radians(-50), math.radians(10), render.CAM_B_ROT[2])
     scene.collection.objects.link(rim)
     w = bpy.data.worlds.new("world")
     if w.node_tree is None:
@@ -427,16 +434,33 @@ def render_sheet(scene, kind, out_dir, samples):
     render.apply_common(scene, CELL, CELL, alpha=True, samples=samples)
     tmp = tempfile.mkdtemp(prefix="sd_spr_")
     sheet = np.zeros((ROWS * CELL, COLS * CELL, 4), np.float32)
+    normals = np.zeros((ROWS * CELL, COLS * CELL, 3), np.float64)
+    lens = []
+    vl = scene.view_layers[0]
     for row, (name, rz) in enumerate(DIRECTIONS):
         c["root"].rotation_euler = (0, 0, math.radians(rz))
         for col in range(COLS):
             pose(c, col, name in ("left", "right"))
             path = os.path.join(tmp, "%s_%d.png" % (name, col))
             scene.render.filepath = path
-            bpy.ops.render.render(write_still=True, scene=scene.name)
+            render.normal_output(scene, tmp, "n_%s_%d" % (name, col))
+            try:
+                bpy.ops.render.render(write_still=True, scene=scene.name)
+            finally:
+                render.normal_output_off(scene)
             sheet[row * CELL:(row + 1) * CELL, col * CELL:(col + 1) * CELL] = load_rgba(path)
+            n, _ = render.camera_normals(render.read_world_normals(tmp, "n_%s_%d" % (name, col)), scene.camera)
+            normals[row * CELL:(row + 1) * CELL, col * CELL:(col + 1) * CELL] = n
+            if col == 0:                      # 렌즈 자리: 서 있기 프레임에서 렌즈 원판 가운데 (§3.3)
+                vl.update()
+                ob = c["lens"]
+                mid = sum((ob.matrix_world @ Vector(v) for v in ob.bound_box), Vector()) / 8.0
+                p = world_to_camera_view(scene, scene.camera, mid)
+                lens.append((kind, row, int(round(p.x * CELL)), int(round((1.0 - p.y) * CELL))))
     out = os.path.join(out_dir, "spr_%s.png" % kind)
     save_rgba(sheet, out)
+    nout = os.path.join(out_dir, render.normal_name("spr_%s.png" % kind))
+    render.write_normal_png(nout, normals, render.read_png_alpha(out))      # 저장한 시트와 똑같은 알파
     # 키 재기: 서 있는 아래 방향 칸에서 불투명한 맨 윗줄 (그림자 제외: 알파 0.5 넘는 곳)
     cell = sheet[0:CELL, 0:CELL, 3]
     rows_on = np.where((cell > 0.5).any(axis=1))[0]
@@ -456,7 +480,27 @@ def render_sheet(scene, kind, out_dir, samples):
             edge = max(edge, al[0].max(), al[-1].max(), al[:, 0].max(), al[:, -1].max())
     print("[sprites] %s  키 %dpx (맨 위 y=%d, 기준점 y=%d), 몸 여백 최소 %dpx, 칸 가장자리 알파 최대 %.2f" %
           (out, ANCHOR[1] - top, top, ANCHOR[1], margin, edge))
-    return scene
+    print("[sprites] %s" % nout)
+    for row in lens:
+        print("[lens] %s 방향 %d: 칸 (%d, %d)" % row)
+    return lens
+
+
+def write_lens_csv(path, rows):
+    """art/map/lens.csv (§3.3): sprite,facing,x,y. 다시 뽑지 않은 스프라이트의 줄은 그대로 둡니다."""
+    keep = {}
+    if os.path.isfile(path):
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for r in csv.DictReader(f):
+                keep[(r["sprite"], int(r["facing"]))] = (r["sprite"], int(r["facing"]), r["x"], r["y"])
+    for r in rows:
+        keep[(r[0], r[1])] = r
+    order = {"player": 0, "guard": 1}
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        wr = csv.writer(f, lineterminator="\n")
+        wr.writerow(["sprite", "facing", "x", "y"])
+        for k in sorted(keep, key=lambda k: (order.get(k[0], 9), k[0], k[1])):
+            wr.writerow(keep[k])
 
 
 def main():
@@ -465,12 +509,17 @@ def main():
     ap.add_argument("kinds", nargs="*", default=["player", "guard"])
     ap.add_argument("--samples", type=int, default=64)
     ap.add_argument("--out", default=os.path.join(REPO, "art", "render"))
+    ap.add_argument("--lens-csv", default=os.path.join(REPO, "art", "map", "lens.csv"))
     ap.add_argument("--no-save", action="store_true")
     a = ap.parse_args(argv)
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    lens = []
     for i, kind in enumerate(a.kinds):
         scene = bpy.context.scene if i == 0 else bpy.data.scenes.new("spr_" + kind)
-        render_sheet(scene, kind, os.path.abspath(a.out), a.samples)
+        lens += render_sheet(scene, kind, os.path.abspath(a.out), a.samples)
+    lens_path = os.path.abspath(a.lens_csv)
+    write_lens_csv(lens_path, lens)
+    print("[sprites] %s" % lens_path)
     if not a.no_save:
         bpy.context.preferences.filepaths.save_version = 0
         path = os.path.join(REPO, "art", "blender", "sprites.blend")

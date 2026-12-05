@@ -5,11 +5,12 @@
 
 보통은 블렌더 위치를 찾아 주는 `py tools/render.py ...` 로 실행합니다 (art/blender/scripts/README.md).
 
-room <방>   맵 카메라(정사영, 바닥에서 55°, 공통 축척)로 bg_room_<방>.png 를 렌더하고,
-            fg_<방>_<물체> 컬렉션마다 그 물체만 투명 배경으로 렌더해 여백을 잘라
-            fg_<방>_<물체>.png 로 저장한 뒤 objects.csv 의 fg_x, fg_y 를 채웁니다.
+room <방>   카메라 B(정사영, rotation_euler (40°, 0, 20°), 95px/m)로 방 전체가 들어가는
+            bg_room_<방>.png(방 밖은 검정)와 같은 렌더의 노멀 _n, 깊이 _z 를 렌더하고,
+            art/map/camera.csv 의 그 방 줄(크기, 월드 원점 픽셀, 깊이 범위)을 씁니다.
+            objects.csv 에서 그 방의 fg, fg_x, fg_y 는 비웁니다 (가림은 깊이 그림으로, contract §3.2).
             --sync-footprints 를 주면 objects.csv id 와 이름이 같은 물체·컬렉션의
-            바닥 발자국으로 x, y, w, h 도 다시 씁니다.
+            바닥 발자국으로 x, y, w, h 도 다시 씁니다 (게임 좌표, 예전 55° 기준 그대로).
 still <이름> 장면의 카메라로 한 장 렌더. 크기와 투명 여부는 check_assets.py 의 계약 규칙에서 가져옵니다.
 
 규격 근거: docs/interface-contract.md §2·§3, docs/work-split.md §5.1.1.
@@ -19,12 +20,11 @@ import argparse
 import csv
 import math
 import os
-import re
 import sys
 import tempfile
 
 import bpy
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -39,13 +39,22 @@ PX_PER_M = 90.0             # 공통 축척: 바닥 1m = 가로 90px. 키 1.7m �
 CAM_DISTANCE_M = 40.0       # 정사영이라 그림에는 영향 없음. 장면 전체가 클립 안에 들어가게만
 VIEW_TRANSFORM = "AgX"      # 색 변환. Filmic/AgX 중 하나로 통일 (contract §2, 잠정)
 LOOK = "None"
-ENGINE = "CYCLES"           # fg 분리에 물체별 '카메라에 보이기' 끄기를 써서 Cycles 기준
+ENGINE = "CYCLES"           # Normal·Depth 패스와 물체별 '카메라에 보이기'를 써서 Cycles 기준
 SAMPLES = 128
 MAP_CAMERA = "SD_MapCamera"
 
 TILT = math.radians(90.0 - ELEVATION_DEG)          # 카메라를 수직에서 기울인 각도 (35°)
 FLOOR_Y_SCALE = math.cos(TILT)                     # 바닥 깊이 1m → 세로 0.82m (화면)
 HEIGHT_SCALE = math.sin(TILT)                      # 높이 1m → 세로 0.57m (화면)
+
+# 카메라 B (contract §3.2, 12/05 사용자 결정): 방 그림과 스프라이트가 모두 이 카메라.
+# 위의 55° 값은 게임 좌표(objects.csv, world_to_px·px_to_floor)와 배치도(build_map)에만 남습니다.
+CAM_B_ROT = (math.radians(40.0), 0.0, math.radians(20.0))   # 바닥에서 50° 내려다보고 20° 돌림
+CAM_B_PX_PER_M = 95.0
+ROOM_MARGIN_PX = 24         # 방 그림 가장자리의 검정 여백
+ROOM_MAX = check_assets.ROOM_MAX
+DEPTH_EMPTY = (255, 255, 255)                      # 깊이 그림의 빈 곳 (§3.8)
+CAMERA_CSV = os.path.join(REPO, "art", "map", "camera.csv")
 
 
 # ---------------------------------------------------------------- 좌표 변환
@@ -138,14 +147,19 @@ def apply_common(scene, width, height, alpha, samples=SAMPLES):
         c.use_animated_seed = False
 
 
-def setup_map_camera(scene):
-    """맵 공통 카메라: 정사영, 바닥에서 55°, 화면 왼쪽 아래 = 바닥 원점, 1m = PX_PER_M px."""
+def _map_camera(scene):
     cam = bpy.data.objects.get(MAP_CAMERA)
     if cam is None or cam.type != "CAMERA":
         cam = bpy.data.objects.new(MAP_CAMERA, bpy.data.cameras.new(MAP_CAMERA))
         scene.collection.objects.link(cam)
     elif cam.name not in scene.objects:
         scene.collection.objects.link(cam)
+    return cam
+
+
+def setup_map_camera(scene):
+    """예전 맵 카메라(배치도용): 정사영, 바닥에서 55°, 화면 왼쪽 아래 = 바닥 원점, 1m = PX_PER_M px."""
+    cam = _map_camera(scene)
     data = cam.data
     data.type = "ORTHO"
     data.sensor_fit = "VERTICAL"
@@ -161,6 +175,87 @@ def setup_map_camera(scene):
     cam.rotation_euler = (TILT, 0.0, 0.0)
     scene.camera = cam
     return cam
+
+
+# ---------------------------------------------------------------- 카메라 B (contract §3.2)
+# 월드 점 P(m)가 방 그림에 찍히는 픽셀 = (u0 + 95·(P·r), v0 − 95·(P·u)). u0, v0 는 camera.csv.
+# 픽셀 좌표는 블렌더 투영 그대로 연속 좌표: 그림 왼쪽 위 모서리가 (0, 0), 픽셀 (i, j) 가운데는 (i+0.5, j+0.5).
+
+def cam_b_axes():
+    """카메라 B 의 축 (월드): 오른쪽 r, 위 u, 카메라 쪽 b. 보는 방향 f = −b."""
+    m = Euler(CAM_B_ROT, "XYZ").to_matrix()
+    return m.col[0].copy(), m.col[1].copy(), m.col[2].copy()
+
+
+def render_meshes(scene):
+    """렌더에서 카메라에 보이는 메시 물체."""
+    return [ob for ob in scene.objects
+            if ob.type == "MESH" and not ob.hide_render and getattr(ob, "visible_camera", True)]
+
+
+def setup_room_camera(scene, margin=ROOM_MARGIN_PX):
+    """방 전체(보이는 메시 모두)가 들어가게 카메라 B 를 놓고 그림 크기를 정합니다.
+    반환: (카메라, camera.csv 한 줄 {width, height, u0, v0, zmin, zmax})."""
+    bpy.context.view_layer.update()
+    r, u, b = cam_b_axes()
+    pts = [ob.matrix_world @ Vector(c) for ob in render_meshes(scene) for c in ob.bound_box]
+    if not pts:
+        raise SystemExit("렌더할 메시가 없습니다")
+    pr, pu, pb = ([p.dot(a) for p in pts] for a in (r, u, b))
+    s = CAM_B_PX_PER_M
+    width = int(math.ceil((max(pr) - min(pr)) * s)) + 2 * margin
+    height = int(math.ceil((max(pu) - min(pu)) * s)) + 2 * margin
+    if width > ROOM_MAX or height > ROOM_MAX:
+        raise SystemExit("방 그림 %d×%d 가 %d 을 넘습니다 (contract §3.2)" % (width, height, ROOM_MAX))
+    # 방 가운데를 그림 가운데에. 월드 원점의 픽셀(u0, v0)이 정수가 되게 반 픽셀 안에서 맞춤
+    u0 = int(round(width / 2.0 - s * (max(pr) + min(pr)) / 2.0))
+    v0 = int(round(height / 2.0 + s * (max(pu) + min(pu)) / 2.0))
+    front = max(pb) + 5.0                        # 카메라는 모든 물체보다 카메라 쪽에
+    cam = _map_camera(scene)
+    d = cam.data
+    d.type = "ORTHO"
+    d.sensor_fit = "VERTICAL"
+    d.ortho_scale = height / s
+    d.shift_x = d.shift_y = 0.0
+    d.clip_start = 0.1
+    d.clip_end = front - min(pb) + 5.0
+    cam.location = r * ((width / 2.0 - u0) / s) + u * ((v0 - height / 2.0) / s) + b * front
+    cam.rotation_mode = "XYZ"
+    cam.rotation_euler = CAM_B_ROT
+    scene.camera = cam
+    dmin, dmax = -max(pb), -min(pb)              # d = P·f = −P·b
+    info = dict(width=width, height=height, u0=u0, v0=v0,
+                zmin=math.floor((dmin - 0.25) * 2.0) / 2.0, zmax=math.ceil((dmax + 0.25) * 2.0) / 2.0)
+    return cam, info
+
+
+def room_pixel(p, info):
+    """월드 점 → 카메라 B 방 그림의 픽셀 (연속 좌표)."""
+    r, u, _ = cam_b_axes()
+    p = Vector(p)
+    return (info["u0"] + CAM_B_PX_PER_M * p.dot(r), info["v0"] - CAM_B_PX_PER_M * p.dot(u))
+
+
+def black_outside(scene):
+    """방 밖은 검정 (§3.2): 카메라가 곧바로 보는 월드만 검정으로, 물체를 비추는 주변광은 그대로."""
+    w = scene.world
+    if w is None or w.node_tree is None or "sd_black" in w.node_tree.nodes:
+        return
+    nt = w.node_tree
+    out = next((n for n in nt.nodes if n.type == "OUTPUT_WORLD"), None)
+    if out is None or not out.inputs["Surface"].links:
+        return
+    src = out.inputs["Surface"].links[0].from_socket
+    black = nt.nodes.new("ShaderNodeBackground")
+    black.name = "sd_black"
+    black.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+    black.inputs["Strength"].default_value = 0.0
+    path = nt.nodes.new("ShaderNodeLightPath")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(path.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    nt.links.new(src, mix.inputs[1])
+    nt.links.new(black.outputs["Background"], mix.inputs[2])
+    nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
 
 
 def render_to(scene, path):
@@ -182,10 +277,14 @@ NORMAL_EMPTY = (0.0, 0.0, 1.0)      # 투명한 곳·맞은 것 없는 곳 (128,
 
 
 def normal_output(scene, directory, name):
-    """이번 렌더의 Normal 패스를 directory/name*.exr 로 쓰게 합니다. 그림(PNG)은 합성을 그대로 통과."""
+    """이번 렌더의 Normal·Depth 패스를 directory/name*.exr 로 쓰게 합니다. 그림(PNG)은 합성을 그대로 통과."""
     vl = bpy.context.view_layer if bpy.context.scene == scene else scene.view_layers[0]
     vl.use_pass_normal = True
+    vl.use_pass_z = True
     tree = bpy.data.node_groups.get(NORMAL_TREE)
+    if tree is not None and "Depth" not in tree.nodes[NORMAL_NODE].inputs:
+        bpy.data.node_groups.remove(tree)        # 예전(노멀만) 트리
+        tree = None
     if tree is None:
         tree = bpy.data.node_groups.new(NORMAL_TREE, "CompositorNodeTree")
         tree.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
@@ -199,7 +298,9 @@ def normal_output(scene, directory, name):
         fo.format.file_format = "OPEN_EXR_MULTILAYER"
         fo.format.color_depth = "32"
         fo.file_output_items.new("VECTOR", "Normal")
+        fo.file_output_items.new("FLOAT", "Depth")
         tree.links.new(rl.outputs["Normal"], fo.inputs["Normal"])
+        tree.links.new(rl.outputs["Depth"], fo.inputs["Depth"])
     rl = tree.nodes["sd_layers"]
     rl.scene = scene
     rl.layer = vl.name
@@ -216,26 +317,81 @@ def normal_output_off(scene):
         scene.compositing_node_group = None
 
 
-def read_world_normals(directory, name):
-    """normal_output 이 쓴 EXR → (높이, 너비, 3) 월드 노멀. 0번 행이 그림의 맨 위."""
+def _read_exr(directory, name):
+    """normal_output 이 쓴 EXR → {채널 이름: (높이, 너비) float32}. 0번 행이 그림의 맨 위.
+    블렌더 5.3 은 입력마다 다른 부분 그림(subimage)에 쓰므로 (Normal 은 0번, Depth 는 1번) 모두 읽습니다."""
     import glob
     import numpy as np
     import OpenImageIO as oiio
     found = sorted(glob.glob(os.path.join(directory, name + "*.exr")))
     if not found:
-        raise SystemExit("Normal 패스 EXR 이 없습니다: %s/%s*.exr" % (directory, name))
+        raise SystemExit("패스 EXR 이 없습니다: %s/%s*.exr" % (directory, name))
     inp = oiio.ImageInput.open(found[-1])
-    spec = inp.spec()
-    px = inp.read_image("float")
+    chans = {}
+    sub = 0
+    while inp.seek_subimage(sub, 0):
+        spec = inp.spec()
+        px = np.asarray(inp.read_image("float")).reshape(spec.height, spec.width, spec.nchannels)
+        for i, n in enumerate(spec.channelnames):
+            chans[n] = px[:, :, i]
+        sub += 1
     inp.close()
-    names = list(spec.channelnames)
-    idx = []
+    return chans
+
+
+def read_world_normals(directory, name):
+    """normal_output 이 쓴 EXR → (높이, 너비, 3) 월드 노멀."""
+    import numpy as np
+    chans = _read_exr(directory, name)
+    out = []
     for axis in "XYZ":
-        hit = [i for i, n in enumerate(names) if "Normal" in n and n.endswith("." + axis)]
+        hit = [n for n in chans if "Normal" in n and n.endswith("." + axis)]
         if not hit:
-            raise SystemExit("EXR 에 Normal.%s 채널이 없습니다: %s" % (axis, names))
-        idx.append(hit[0])
-    return np.ascontiguousarray(np.asarray(px)[:, :, idx], dtype=np.float32)
+            raise SystemExit("EXR 에 Normal.%s 채널이 없습니다: %s" % (axis, sorted(chans)))
+        out.append(chans[hit[0]])
+    return np.ascontiguousarray(np.dstack(out), dtype=np.float32)
+
+
+def read_depth(directory, name):
+    """normal_output 이 쓴 EXR → (높이, 너비) Z 패스 (정사영: 카메라 평면까지 거리, m)."""
+    import numpy as np
+    chans = _read_exr(directory, name)
+    hit = [n for n in chans if "Depth" in n]
+    if not hit:
+        raise SystemExit("EXR 에 Depth 채널이 없습니다: %s" % sorted(chans))
+    return np.ascontiguousarray(chans[hit[0]], dtype=np.float64)
+
+
+def write_depth_png(path, z, cam, zmin, zmax):
+    """§3.8: d = P·f = Z + (카메라 위치)·f 를 q = (d−zmin)/(zmax−zmin)·65535 로,
+    R = q 위 8bit, G = 아래 8bit, B = 0. 아무것도 없는 곳은 (255, 255, 255). 색 관리 없음.
+    반환: (d, 빈 곳 마스크, 범위 밖이라 잘린 픽셀 수)."""
+    import numpy as np
+    f = -cam.matrix_world.to_3x3().col[2]
+    d = z + cam.matrix_world.translation.dot(f)
+    empty = ~np.isfinite(z) | (z > 1e5)
+    q = np.rint((d - zmin) / (zmax - zmin) * 65535.0)
+    q[empty] = 0
+    clipped = int(((q < 0) | (q > 65535)).sum())
+    q = np.clip(q, 0, 65535).astype(np.uint32)
+    enc = np.zeros(z.shape + (3,), np.uint8)
+    enc[..., 0] = q >> 8
+    enc[..., 1] = q & 255
+    enc[empty] = DEPTH_EMPTY
+    _write_png_u8(path, enc)
+    return d, empty, clipped
+
+
+def _write_png_u8(path, enc):
+    import numpy as np
+    import OpenImageIO as oiio
+    h, w, c = enc.shape
+    out = oiio.ImageOutput.create(path)
+    spec = oiio.ImageSpec(w, h, c, oiio.UINT8)
+    spec.attribute("oiio:ColorSpace", "Raw")
+    out.open(path, spec)
+    out.write_image(np.ascontiguousarray(enc))
+    out.close()
 
 
 def camera_normals(world, cam):
@@ -253,18 +409,11 @@ def camera_normals(world, cam):
 def write_normal_png(path, n, alpha=None):
     """카메라 공간 노멀 → 8bit PNG (alpha 를 주면 RGBA, 그 알파 그대로). 색 관리 없음."""
     import numpy as np
-    import OpenImageIO as oiio
     enc = np.clip(np.rint((n * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
     if alpha is not None:
         enc[alpha == 0] = np.rint((np.array(NORMAL_EMPTY) * 0.5 + 0.5) * 255).astype(np.uint8)
         enc = np.dstack([enc, alpha.astype(np.uint8)])
-    h, w, c = enc.shape
-    out = oiio.ImageOutput.create(path)
-    spec = oiio.ImageSpec(w, h, c, oiio.UINT8)
-    spec.attribute("oiio:ColorSpace", "Raw")
-    out.open(path, spec)
-    out.write_image(np.ascontiguousarray(enc))
-    out.close()
+    _write_png_u8(path, enc)
 
 
 def read_png_alpha(path):
@@ -281,111 +430,66 @@ def normal_name(png_name):
     return png_name[:-4] + "_n.png"
 
 
-# ---------------------------------------------------------------- 전경(fg) 분리
+# ---------------------------------------------------------------- 좌표표 (objects.csv, camera.csv)
 
 def scene_collections(scene):
     return [scene.collection] + list(scene.collection.children_recursive)
 
 
-def fg_collections(scene, room):
-    rx = re.compile(r"^fg_%s_[a-z0-9_]+$" % re.escape(room))
-    return sorted((c for c in scene_collections(scene)[1:] if rx.match(c.name)), key=lambda c: c.name)
-
-
-def crop_alpha(src, dst, threshold=0.5 / 255):
-    """투명 여백을 잘라 dst 로 저장. 반환: 왼쪽 위 (x, y) 와 크기 (w, h). 아무것도 없으면 None."""
-    import numpy as np
-    img = bpy.data.images.load(src, check_existing=False)
-    try:
-        w, h = img.size
-        px = np.empty(w * h * 4, dtype=np.float32)
-        img.pixels.foreach_get(px)
-        px = px.reshape(h, w, 4)                       # 0번 행이 그림의 맨 아래
-        mask = px[:, :, 3] > threshold
-        if not mask.any():
-            return None
-        rows = np.where(mask.any(axis=1))[0]
-        cols = np.where(mask.any(axis=0))[0]
-        r0, r1, c0, c1 = rows[0], rows[-1], cols[0], cols[-1]
-        crop = np.ascontiguousarray(px[r0:r1 + 1, c0:c1 + 1])
-        ch, cw = crop.shape[:2]
-        out = bpy.data.images.new("sd_crop", cw, ch, alpha=True)
-        try:
-            out.colorspace_settings.name = img.colorspace_settings.name
-            out.pixels.foreach_set(crop.ravel())
-            out.filepath_raw = dst
-            out.file_format = "PNG"
-            out.save()
-        finally:
-            bpy.data.images.remove(out)
-        return (int(c0), int(h - 1 - r1), int(cw), int(ch))
-    finally:
-        bpy.data.images.remove(img)
-
-
-def render_fg(scene, coll, out_dir, samples, normals=True):
-    """coll 의 물체만 카메라에 보이게 (나머지는 그림자·반사에는 남김) 투명 렌더 → 잘라 저장.
-    normals 면 같은 렌더의 Normal 패스를 같은 자리에서 잘라 fg_..._n.png (같은 알파)."""
-    keep = set(coll.all_objects)
-    saved = {}
-    for ob in scene.objects:
-        if ob not in keep and hasattr(ob, "visible_camera"):
-            saved[ob] = ob.visible_camera
-            ob.visible_camera = False
-    apply_common(scene, SCREEN_W, SCREEN_H, alpha=True, samples=samples)
-    work = tempfile.mkdtemp(prefix="sd_fg_")
-    tmp = os.path.join(work, coll.name + "_full.png")
-    if normals:
-        normal_output(scene, work, coll.name + "_normal")
-    try:
-        render_to(scene, tmp)
-    finally:
-        for ob, v in saved.items():
-            ob.visible_camera = v
-        normal_output_off(scene)
-    dst = os.path.join(out_dir, coll.name + ".png")
-    box = crop_alpha(tmp, dst)
-    os.remove(tmp)
-    if box is None:
-        print("[fg] %s: 보이는 부분이 없음 (카메라 밖?) — 건너뜀" % coll.name)
-        return None
-    print("[fg] %s.png  위치 (%d, %d)  크기 %d×%d" % ((coll.name,) + box))
-    if normals:
-        x, y, w, h = box
-        n, _ = camera_normals(read_world_normals(work, coll.name + "_normal")[y:y + h, x:x + w], scene.camera)
-        npath = os.path.join(out_dir, normal_name(coll.name + ".png"))
-        write_normal_png(npath, n, read_png_alpha(dst))
-        print("[fg] %s" % os.path.basename(npath))
-    return box
-
-
-# ---------------------------------------------------------------- objects.csv
-
-def update_objects_csv(path, fg_pos, footprints):
-    """fg_pos: {fg 파일 이름: (x, y)}, footprints: {id: (x, y, w, h)}. 찾지 못한 이름 목록 반환."""
+def update_objects_csv(path, footprints, clear_fg_room=None):
+    """footprints: {id: (x, y, w, h)} 로 발자국을 고치고, clear_fg_room 방의 fg, fg_x, fg_y 를 비웁니다
+    (카메라 B 방은 잘라 낸 전경 그림을 쓰지 않음, §3.2). 반환: (fg 를 비운 행 수, 찾지 못한 발자국 id)."""
     with open(path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.reader(f))
     header = [c.strip() for c in rows[0]]
     if header != check_assets.OBJECTS_HEADER:
         raise SystemExit("objects.csv 열 이름이 계약과 다릅니다: %s" % path)
     col = {k: i for i, k in enumerate(header)}
-    left_fg, left_fp = set(fg_pos), set(footprints)
+    fg_cols = [col[k] for k in ("fg", "fg_x", "fg_y")]
+    left_fp = set(footprints)
+    cleared = 0
     for r in rows[1:]:
         if len(r) != len(header):
             continue
-        fg, oid = r[col["fg"]].strip(), r[col["id"]].strip()
-        if fg in fg_pos:
-            r[col["fg_x"]], r[col["fg_y"]] = str(fg_pos[fg][0]), str(fg_pos[fg][1])
-            left_fg.discard(fg)
+        oid = r[col["id"]].strip()
+        if clear_fg_room and r[col["room"]].strip() == clear_fg_room and any(r[i].strip() for i in fg_cols):
+            for i in fg_cols:
+                r[i] = ""
+            cleared += 1
         if oid in footprints:
             x, y, w, h = footprints[oid]
             r[col["x"]], r[col["y"]] = str(x), str(y)
             if r[col["kind"]].strip() not in check_assets.POINT_KINDS:
                 r[col["w"]], r[col["h"]] = str(w), str(h)
             left_fp.discard(oid)
+    if cleared or footprints:
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            csv.writer(f, lineterminator="\n").writerows(rows)
+    return cleared, sorted(left_fp)
+
+
+def _num(v):
+    return ("%.3f" % v).rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
+
+
+def update_camera_csv(path, room, info):
+    """camera.csv(§4.4)의 room 줄을 쓰거나 고칩니다. 방 순서는 계약 순서 (corridor, workroom, storage, vault)."""
+    rows = {}
+    if os.path.isfile(path):
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            rd = csv.DictReader(f)
+            if [c.strip() for c in (rd.fieldnames or [])] != check_assets.CAMERA_HEADER:
+                raise SystemExit("camera.csv 열 이름이 계약과 다릅니다: %s" % path)
+            for r in rd:
+                rows[r["room"].strip()] = r
+    rows[room] = dict(room=room, **{k: _num(info[k]) for k in check_assets.CAMERA_HEADER[1:]})
+    order = [x for x in check_assets.ROOMS if x in rows] + sorted(x for x in rows if x not in check_assets.ROOMS)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", newline="", encoding="utf-8") as f:
-        csv.writer(f, lineterminator="\n").writerows(rows)
-    return sorted(left_fg), sorted(left_fp)
+        wr = csv.DictWriter(f, check_assets.CAMERA_HEADER, lineterminator="\n", extrasaction="ignore")
+        wr.writeheader()
+        for x in order:
+            wr.writerow(rows[x])
 
 
 def collect_footprints(scene, ids):
@@ -419,9 +523,7 @@ def csv_ids(path):
 
 def cmd_room(args):
     scene = bpy.context.scene
-    print("[room] %s  장치=%s  축척=%.1fpx/m  카메라=%g°  색=%s" %
-          (args.room, setup_gpu(scene), PX_PER_M, ELEVATION_DEG, VIEW_TRANSFORM))
-    setup_map_camera(scene)
+    device = setup_gpu(scene)
 
     footprints = {}
     if args.sync_footprints:
@@ -431,37 +533,39 @@ def cmd_room(args):
         for oid, fp in sorted(footprints.items()):
             print("[footprint] %-20s x=%d y=%d w=%d h=%d" % ((oid,) + fp))
 
-    if not args.fg_only:
-        apply_common(scene, SCREEN_W, SCREEN_H, alpha=False, samples=args.samples)
-        bg = "bg_room_%s.png" % args.room
-        work = tempfile.mkdtemp(prefix="sd_bg_")
-        if args.normals:
-            normal_output(scene, work, "normal")
-        try:
-            render_to(scene, os.path.join(args.out, bg))
-        finally:
-            normal_output_off(scene)
-        if args.normals:
-            n, ok = camera_normals(read_world_normals(work, "normal"), scene.camera)
-            write_normal_png(os.path.join(args.out, normal_name(bg)), n)
-            print("[render] %s  (맞은 것 없는 픽셀 %d)" % (normal_name(bg), int((~ok).sum())))
-
-    fg_pos = {}
-    for coll in fg_collections(scene, args.room):
-        box = render_fg(scene, coll, args.out, args.samples, args.normals)
-        if box:
-            fg_pos[coll.name + ".png"] = box[:2]
-    if not fg_pos:
-        print("[fg] fg_%s_* 컬렉션이 없음" % args.room)
-
-    if os.path.isfile(args.csv) and (fg_pos or footprints):
-        left_fg, left_fp = update_objects_csv(args.csv, fg_pos, footprints)
-        print("[csv] %s 갱신 (fg %d개, 발자국 %d개)" % (args.csv, len(fg_pos) - len(left_fg),
-                                                  len(footprints) - len(left_fp)))
-        for name in left_fg:
-            print("[csv] 경고: fg 열이 %s 인 행이 없음 — objects.csv 에 행을 추가하세요" % name)
-    elif fg_pos:
-        print("[csv] %s 가 없어 위치만 출력했습니다" % args.csv)
+    cam, info = setup_room_camera(scene)
+    black_outside(scene)
+    print("[room] %s  장치=%s  카메라 B (정사영, rotation_euler 40°/0°/20°, %.0fpx/m)  그림 %d×%d  "
+          "월드 원점 픽셀 (%d, %d)  깊이 범위 %g~%g m  색=%s"
+          % (args.room, device, CAM_B_PX_PER_M, info["width"], info["height"], info["u0"], info["v0"],
+             info["zmin"], info["zmax"], VIEW_TRANSFORM))
+    apply_common(scene, info["width"], info["height"], alpha=False, samples=args.samples)
+    bg = "bg_room_%s.png" % args.room
+    work = tempfile.mkdtemp(prefix="sd_bg_")
+    if args.normals:
+        normal_output(scene, work, "pass")
+    try:
+        render_to(scene, os.path.join(args.out, bg))
+    finally:
+        normal_output_off(scene)
+    if args.normals:
+        n, ok = camera_normals(read_world_normals(work, "pass"), cam)
+        write_normal_png(os.path.join(args.out, normal_name(bg)), n)
+        print("[render] %s  (맞은 것 없는 픽셀 %d)" % (normal_name(bg), int((~ok).sum())))
+        zname = bg[:-4] + "_z.png"
+        d, empty, clipped = write_depth_png(os.path.join(args.out, zname), read_depth(work, "pass"), cam,
+                                            info["zmin"], info["zmax"])
+        hit = d[~empty]
+        print("[render] %s  (빈 곳 %d, d %.2f~%.2f m)" % (zname, int(empty.sum()),
+                                                       hit.min() if hit.size else 0, hit.max() if hit.size else 0))
+        if clipped:
+            print("[render] 경고: 깊이 범위 밖 픽셀 %d — zmin, zmax 를 넓혀야 합니다" % clipped)
+    update_camera_csv(args.camera_csv, args.room, info)
+    print("[csv] %s: %s 줄" % (args.camera_csv, args.room))
+    if os.path.isfile(args.csv):
+        cleared, left_fp = update_objects_csv(args.csv, footprints, args.room)
+        print("[csv] %s: %s 방 fg 비움 %d행, 발자국 %d개" % (args.csv, args.room, cleared,
+                                                     len(footprints) - len(left_fp)))
 
 
 def cmd_still(args):
@@ -502,9 +606,9 @@ def parse(argv):
     r.add_argument("room")
     r.add_argument("--csv", default=os.path.join(REPO, "art", "map", "objects.csv"))
     r.add_argument("--sync-footprints", action="store_true")
-    r.add_argument("--fg-only", action="store_true", help="배경은 건너뛰고 fg 만")
+    r.add_argument("--camera-csv", default=CAMERA_CSV)
     r.add_argument("--no-normals", dest="normals", action="store_false",
-                   help="노멀맵(bg_room_<방>_n.png, fg_..._n.png)을 만들지 않음")
+                   help="노멀맵·깊이 그림(bg_room_<방>_n.png, _z.png)을 만들지 않음 (빠른 미리보기)")
     s = sub.add_parser("still", parents=[common])
     s.add_argument("name")
     s.add_argument("--size", help="크기가 정해지지 않은 그림(fg_, fx_, ui_logo)의 너비x높이")
@@ -518,6 +622,7 @@ def main():
     args.out = os.path.abspath(args.out)
     if args.cmd == "room":
         args.csv = os.path.abspath(args.csv)
+        args.camera_csv = os.path.abspath(args.camera_csv)
         cmd_room(args)
     else:
         cmd_still(args)

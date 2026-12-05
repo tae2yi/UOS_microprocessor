@@ -26,6 +26,9 @@ import zlib
 SCREEN_W, SCREEN_H = 800, 1280          # §2 화면
 MAX_TEX = 1024                          # 전체화면이 아닌 그림의 한 변 최대 (work-split §5.2)
 FULLSCREEN_TARGET = 25                  # §5 전체화면 그림 25장까지 (12/05 계약 변경)
+ROOM_MAX = 2048                         # §3.2 카메라 B 방 그림의 한 변 최대
+SPRITE_CELL = 192                       # §3.3 칸 크기 (12/05 카메라 B, 예전 128)
+SPRITE_SHEET = (5 * SPRITE_CELL, 4 * SPRITE_CELL)   # 960×768
 GITHUB_HARD_MB, GITHUB_WARN_MB = 100, 50
 
 ROOMS = ["corridor", "workroom", "storage", "vault"]   # §3.2
@@ -33,6 +36,10 @@ ROOMS_HEADER = ["id", "bg", "name_ko"]
 OBJECTS_HEADER = ["id", "kind", "room", "x", "y", "w", "h", "blocks_move", "blocks_sight",
                   "fg", "fg_x", "fg_y", "inspect", "hint", "order", "target", "note"]
 INSPECT_HEADER = ["id", "hint_x", "hint_y", "hint_w", "hint_h", "rotate_deg", "style"]
+CAMERA_HEADER = ["room", "width", "height", "u0", "v0", "zmin", "zmax"]   # §4.4 카메라 B 방마다
+LENS_HEADER = ["sprite", "facing", "x", "y"]                              # §3.3 손전등 렌즈 자리
+SPRITES = ["player", "guard"]
+FACINGS = 4                                                               # §3.3 행 0~3
 
 KINDS = {"wall", "block", "hide", "inspect_dust", "inspect_clean", "safe_small", "safe_main",
          "keypad_door", "door", "spawn", "patrol", "exit"}
@@ -49,22 +56,25 @@ FONT_EXT = (".ttf", ".otf", ".ttc")
 NAME_RE = re.compile(r"^[a-z0-9_]+\.png$")
 ID_RE = re.compile(r"^[a-z0-9_]+$")
 NORMAL_RE = re.compile(r"^(bg_room_[a-z0-9]+|fg_[a-z0-9]+_[a-z0-9_]+|spr_(player|guard))_n\.png$")
+DEPTH_RE = re.compile(r"^bg_room_([a-z0-9]+)_z\.png$")            # §3.8 깊이
 NORMAL_LEN_TOL = 0.1                    # §6 노멀맵: 디코드한 벡터 평균 길이가 1 ± 이 값
 CREDITS = "CREDITS.md"                  # §2 에셋 출처 (art/CREDITS.md)
 
 FULL = (SCREEN_W, SCREEN_H)
 # (이름 정규식, 정확한 크기 또는 None, 최대 크기 또는 None, 투명 필요 여부)  — 위에서부터 처음 맞는 것
 IMAGE_RULES = [
-    # §3.7 노멀맵: 짝이 되는 그림과 같은 크기·같은 투명 (fg_ 규칙보다 먼저)
+    # §3.7 노멀맵·§3.8 깊이: 짝이 되는 그림과 같은 크기·같은 투명 (fg_ 규칙보다 먼저).
+    # bg_room_* 의 크기는 camera.csv 에 있는 방(카메라 B)이면 그 width, height (check_render)
     (r"bg_room_(?P<room>[a-z0-9]+)_n", FULL, None, False),
+    (r"bg_room_(?P<room>[a-z0-9]+)_z", FULL, None, False),
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+_n", None, FULL, True),
-    (r"spr_(player|guard)_n", (640, 512), None, True),
+    (r"spr_(player|guard)_n", SPRITE_SHEET, None, True),
     (r"safe_(small|main)_(bg|open)", FULL, None, False),
     (r"safe_dial_knob", (512, 512), None, True),
     (r"bg_room_(?P<room>[a-z0-9]+)", FULL, None, False),
     (r"bg_keypad", FULL, None, False),
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+", None, FULL, True),
-    (r"spr_(player|guard)", (640, 512), None, True),
+    (r"spr_(player|guard)", SPRITE_SHEET, None, True),
     (r"obj_(?P<obj>[a-z0-9_]+)_dust", FULL, None, True),
     (r"obj_(?P<obj>[a-z0-9_]+)", FULL, None, False),
     (r"fx_smudge", (128, 128), None, True),
@@ -272,8 +282,9 @@ def segment_hits_rect(p, q, r):
 
 # ---------------------------------------------------------------- 그림 검사
 
-def check_render(art, rep):
-    """art/render 의 PNG. 반환: {파일 이름: (w, h, 색 형식)}"""
+def check_render(art, rep, camera=None):
+    """art/render 의 PNG. camera: check_camera 결과 (카메라 B 방의 그림 크기). 반환: {파일 이름: (w, h, 색 형식)}"""
+    camera = camera or {}
     render = os.path.join(art, "render")
     images = {}
     if not os.path.isdir(render):
@@ -303,7 +314,7 @@ def check_render(art, rep):
             continue
         images[name] = (w, h, color)
         mem += w * h * 4
-        if (w, h) == FULL and not NORMAL_RE.match(name):    # 노멀맵은 25장 상한에 세지 않음 (§5)
+        if (w, h) == FULL and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이는 25장에 안 셈
             full_count += 1
         if depth != 8:
             rep.error("비트 깊이 %d (8bit 로 저장)" % depth, path)
@@ -320,6 +331,11 @@ def check_render(art, rep):
                 rep.error("%d×%d: 전체화면이 아닌 그림은 한 변 %d 이하" % (w, h, MAX_TEX), path)
             continue
         size, max_size, alpha, m = rule
+        room = m.groupdict().get("room")
+        if name.startswith("bg_room_") and room in camera:
+            size = camera[room]["size"]          # 카메라 B 방: camera.csv 의 width, height (§3.2, §4.4)
+        elif DEPTH_RE.match(name):
+            rep.error("camera.csv 에 없는 방의 깊이 그림 (깊이는 카메라 B 방만, §3.8)", path)
         if size and (w, h) != size:
             rep.error("크기 %d×%d (기대 %d×%d)" % (w, h, size[0], size[1]), path)
         if max_size and (w > max_size[0] or h > max_size[1]):
@@ -402,7 +418,8 @@ def check_rooms(art, rep, images):
     return ids
 
 
-def check_objects(art, rep, rooms, images, inspect_ids):
+def check_objects(art, rep, rooms, images, inspect_ids, camera=None):
+    camera = camera or {}
     path = os.path.join(art, "map", "objects.csv")
     if not os.path.isfile(path):
         return set()
@@ -466,7 +483,7 @@ def check_objects(art, rep, rooms, images, inspect_ids):
         if kind in POINT_KINDS and (o["_bm"] or o["_bs"]):
             err("%s 는 점이라 막는 속성을 쓸 수 없음" % kind, line, o)
 
-        if kind == "hide" and not o["fg"]:
+        if kind == "hide" and not o["fg"] and room not in camera:
             err("hide 는 fg(캐릭터를 가리는 전경 그림)가 있어야 함", line, o)
         if kind in INSPECT_KINDS:
             if not o["inspect"]:
@@ -497,8 +514,11 @@ def check_objects(art, rep, rooms, images, inspect_ids):
         elif o["target"]:
             err("target 은 door, keypad_door 만", line, o)
 
-        # 전경 그림
-        if o["fg"]:
+        # 전경 그림 (카메라 B 방은 쓰지 않음: 가림은 깊이 그림으로, §3.2)
+        if room in camera:
+            if o["fg"] or o["fg_x"] or o["fg_y"]:
+                rep.warn("카메라 B 방(camera.csv)인데 fg 가 남아 있음: fg, fg_x, fg_y 를 비우기 (§3.2)", path, line, oid)
+        elif o["fg"]:
             if kind not in FG_KINDS:
                 err("fg 는 %s 만" % ", ".join(sorted(FG_KINDS)), line, o)
             elif not re.match(r"^fg_%s_[a-z0-9_]+\.png$" % re.escape(room), o["fg"]):
@@ -538,8 +558,14 @@ def check_objects(art, rep, rooms, images, inspect_ids):
     if not objs:
         return set()
     check_map_rules(path, rep, rooms, objs)
-    for name in images or {}:
-        if name.startswith("fg_") and not NORMAL_RE.match(name) and name not in {o["fg"] for o in objs}:
+    used_fg = {o["fg"] for o in objs}
+    for name in sorted(images or {}):
+        if not name.startswith("fg_"):
+            continue
+        m = re.match(r"^fg_([a-z0-9]+)_", name)
+        if m and m.group(1) in camera:
+            rep.warn("카메라 B 방의 예전 전경 그림: 더는 쓰지 않음 (지워도 됨, §3.2)", os.path.join(render, name))
+        elif not NORMAL_RE.match(name) and name not in used_fg:
             rep.warn("objects.csv 의 fg 열에서 쓰지 않는 전경 그림", os.path.join(render, name))
     return {o["inspect"] for o in objs if o["inspect"]}
 
@@ -765,6 +791,133 @@ def check_normals(art, rep, images):
                       os.path.join(art, CREDITS))
 
 
+# ---------------------------------------------------------------- 카메라 B (§3.2, §3.8, §4.4)
+
+def parse_float(s):
+    try:
+        v = float(s)
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def check_camera(art, rep):
+    """art/map/camera.csv. 반환: {방: {"size": (w, h), "u0", "v0", "zmin", "zmax"}} (카메라 B 로 렌더한 방),
+    파일이 없으면 None."""
+    path = os.path.join(art, "map", "camera.csv")
+    if not os.path.isfile(path):
+        return None
+    rows, ok = read_csv(path, CAMERA_HEADER, rep)
+    if not ok:
+        return {}
+    out = {}
+    for line, r in rows:
+        room = r["room"]
+        if room not in ROOMS:
+            rep.error("계약에 없는 방 (%s)" % ", ".join(ROOMS), path, line, room)
+            continue
+        if room in out:
+            rep.error("방이 겹침", path, line, room)
+            continue
+        w, h = parse_int(r["width"]), parse_int(r["height"])
+        nums = {k: parse_float(r[k]) for k in ("u0", "v0", "zmin", "zmax")}
+        if w is None or h is None or not (0 < w <= ROOM_MAX and 0 < h <= ROOM_MAX):
+            rep.error("width, height 는 1~%d 의 정수 (실제 %r, %r)" % (ROOM_MAX, r["width"], r["height"]), path, line, room)
+            continue
+        bad = [k for k, v in nums.items() if v is None]
+        if bad:
+            rep.error("%s 는 숫자여야 함" % ", ".join(bad), path, line, room)
+            continue
+        if nums["zmin"] >= nums["zmax"]:
+            rep.error("zmin(%g) 이 zmax(%g) 보다 작아야 함" % (nums["zmin"], nums["zmax"]), path, line, room)
+            continue
+        out[room] = dict(size=(w, h), **nums)
+    return out
+
+
+def check_camera_rooms(art, rep, rooms, camera):
+    """rooms.csv 의 방이 모두 camera.csv 에 있는지 (§6). 없는 방은 아직 카메라 B 로 렌더하지 않은 것: 대기."""
+    path = os.path.join(art, "map", "camera.csv")
+    if not rooms:
+        return
+    if camera is None:
+        rep.missing("art/map/camera.csv 가 아직 없음 (카메라 B 로 방을 렌더하면 render.py 가 씀, §4.4)", path)
+        return
+    for room in [r for r in ROOMS if r in rooms]:
+        if room not in camera:
+            rep.missing("camera.csv 에 방 '%s' 이 아직 없음 (카메라 B 로 아직 렌더하지 않음)" % room, path)
+
+
+def check_depth(art, rep, images, camera):
+    """카메라 B 방: _n, _z 가 있는지, _z 의 B 가 0(값) 또는 255(빈 곳)인지 (§3.8)."""
+    render = os.path.join(art, "render")
+    for room in sorted(camera):
+        for name in ("bg_room_%s_n.png" % room, "bg_room_%s_z.png" % room):
+            if name not in images:
+                rep.missing("카메라 B 방의 %s 이 아직 없음" % name, os.path.join(render, name))
+        name = "bg_room_%s_z.png" % room
+        if name not in images or images[name][:2] != camera[room]["size"]:
+            continue
+        path = os.path.join(render, name)
+        try:
+            w, h, ch, rows = read_png_rows(path)
+        except (ValueError, zlib.error, struct.error, OSError) as e:
+            rep.error("깊이 그림을 읽을 수 없음: %s" % e, path)
+            continue
+        if ch != 3:
+            continue                              # RGB 가 아니면 check_render 가 이미 오류
+        bad_b = bad_empty = empty = 0
+        for r in rows:
+            bb = r[2::3]
+            n255 = bb.count(255)
+            bad_b += len(bb) - bb.count(0) - n255
+            empty += n255
+            if n255:
+                rr, gg = r[0::3], r[1::3]
+                bad_empty += sum(1 for i, v in enumerate(bb) if v == 255 and (rr[i] != 255 or gg[i] != 255))
+        if bad_b:
+            rep.error("B 가 0(깊이 값) 도 255(빈 곳) 도 아닌 픽셀 %d개 (색 관리 없이 R·G 16bit, B = 0, §3.8)" % bad_b,
+                      path)
+        if bad_empty:
+            rep.error("빈 곳(B = 255)인데 (255, 255, 255) 가 아닌 픽셀 %d개 (§3.8)" % bad_empty, path)
+        if empty == w * h:
+            rep.error("깊이 값이 하나도 없음 (모두 빈 곳)", path)
+        rep.info("깊이 %s: 빈 곳 %.0f%%" % (name, 100.0 * empty / (w * h)))
+
+
+def check_lens(art, rep, images):
+    """art/map/lens.csv: 두 스프라이트 × 방향 4개, 칸 안의 픽셀 (§3.3)."""
+    path = os.path.join(art, "map", "lens.csv")
+    if not os.path.isfile(path):
+        if any("spr_%s.png" % k in images for k in SPRITES):
+            rep.missing("art/map/lens.csv 가 아직 없음 (스프라이트 손전등 렌즈 자리, §3.3)", path)
+        return
+    rows, ok = read_csv(path, LENS_HEADER, rep)
+    if not ok:
+        return
+    seen = set()
+    for line, r in rows:
+        sprite, facing = r["sprite"], parse_int(r["facing"])
+        item = "%s,%s" % (sprite, r["facing"])
+        if sprite not in SPRITES:
+            rep.error("sprite 는 %s 중 하나" % ", ".join(SPRITES), path, line, item)
+            continue
+        if facing is None or not 0 <= facing < FACINGS:
+            rep.error("facing 은 0~%d (스프라이트 시트의 행)" % (FACINGS - 1), path, line, item)
+            continue
+        if (sprite, facing) in seen:
+            rep.error("같은 sprite, facing 이 겹침", path, line, item)
+        seen.add((sprite, facing))
+        x, y = parse_float(r["x"]), parse_float(r["y"])
+        if x is None or y is None or not (0 <= x <= SPRITE_CELL and 0 <= y <= SPRITE_CELL):
+            rep.error("x, y 는 칸(%d×%d) 안의 픽셀 (실제 %r, %r)" % (SPRITE_CELL, SPRITE_CELL, r["x"], r["y"]),
+                      path, line, item)
+    for sprite in SPRITES:
+        for facing in range(FACINGS):
+            if (sprite, facing) not in seen:
+                rep.error("%s 방향 %d 의 렌즈 자리가 없음 (두 스프라이트 × 방향 4개)" % (sprite, facing), path)
+
+
 # ---------------------------------------------------------------- 실행
 
 def run(art, strict=False, root=None):
@@ -772,13 +925,18 @@ def run(art, strict=False, root=None):
     if not os.path.isdir(art):
         rep.info("art 폴더가 없음: 검사할 것이 없습니다")
         return rep
-    images = check_render(art, rep)
+    found = check_camera(art, rep)
+    camera = found or {}
+    images = check_render(art, rep, camera)
     check_normals(art, rep, images)
+    check_depth(art, rep, images, camera)
+    check_lens(art, rep, images)
     check_blender(art, rep)
     check_fonts(art, rep)
     inspect_ids = check_inspect(art, rep, images)
     rooms = check_rooms(art, rep, images)
-    used = check_objects(art, rep, rooms, images, inspect_ids)
+    check_camera_rooms(art, rep, rooms, found)
+    used = check_objects(art, rep, rooms, images, inspect_ids, camera)
 
     for iid in sorted((inspect_ids or set()) - used):
         if os.path.isfile(os.path.join(art, "map", "objects.csv")):
