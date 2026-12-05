@@ -82,6 +82,7 @@ public final class MapData {
         for (Map<String, String> r : csv(lensCsv)) {
             try {
                 String sp = r.get("sprite").trim();
+                if (!sp.startsWith("spr_")) sp = "spr_" + sp;   // lens.csv는 player/guard로도 씀
                 int fc = Integer.parseInt(r.get("facing").trim());
                 float[][] t = lens.get(sp);
                 if (t == null) { t = new float[4][]; lens.put(sp, t); }

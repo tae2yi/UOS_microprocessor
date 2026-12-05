@@ -554,5 +554,8 @@ final class MapTest {
         check(sc[0] == 0 && sc[1] == 0, "예전 카메라는 안 밀림");
         java.util.Map<String, MapCamera> m = MapCamera.parse("room,width,height,u0,v0,zmin,zmax\ncorridor,1300,1420,512.5,1388,-3,21\nbad,x,1,2,3,4,5\n");
         check(m.size() == 1 && m.get("corridor").width == 1300 && m.get("corridor").u0 == 512.5f && m.get("corridor").camB, "camera.csv 읽기");
+        MapData md = new MapData();
+        md.loadView(null, "sprite,facing,x,y\nplayer,0,67,131\nspr_guard,3,131,98\n");
+        check(md.lens.get("spr_player")[0][0] == 67 && md.lens.get("spr_guard")[3][1] == 98, "lens.csv 이름 (player, spr_guard)");
     }
 }
