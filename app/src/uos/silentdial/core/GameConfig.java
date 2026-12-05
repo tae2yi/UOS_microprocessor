@@ -5,7 +5,10 @@ public final class GameConfig {
     private GameConfig() {}
 
     // 판 구성
-    public static final boolean MAP_ENABLED = false;      // 이번 골격은 금고만 버전
+    public static final boolean MAP_ENABLED = true;       // 맵 데이터가 없으면 금고만 버전. 타이틀의 SAFES ONLY로도 고름
+    public static final boolean KEYPAD_ENABLED = true;    // false: 작은 금고를 열면 키패드 문도 열림
+    public static final boolean ESCAPE_ENABLED = true;    // false: 메인 금고를 열면 바로 CLEAR
+    public static final boolean RADIO_ENABLED = true;     // false: 경비원 책상을 조사하면 바로 PATROL (기존 피에조 드라이버도 이쪽)
     public static final int SAFE_COUNT = 3;
     public static final int DIAL_MAX = 99;
     public static final int CODE_MIN = 3, CODE_MAX = 96; // 다이얼 양 끝은 손으로 맞추기 어려워 피함 (잠정)
@@ -19,6 +22,7 @@ public final class GameConfig {
     public static final float CDS_COVER_RATIO = 0.6f, CDS_EXPOSE_RATIO = 0.8f;
     public static final float BREATH_DELTA_RH = 8f, BREATH_REARM_RH = 8f;
     public static final int BREATH_BASELINE_SEC = 10;
+    public static final int BREATH_REARM_MS = 30000;      // 입김 뒤 습도가 내려가 다시 감지되기까지 (추정, 화면 안내용)
 
     // 스레드 주기 (ms)
     public static final int DIAL_POLL_MS = 20, CDS_POLL_MS = 50, CLIMATE_POLL_MS = 500;
@@ -50,4 +54,25 @@ public final class GameConfig {
     public static final int LONG_PRESS_MS = 1000;
     public static final int OPEN_STEPS = 25;              // 반 바퀴 (잠정)
     public static final int STEP_INTERVAL_MS = 5;         // 3ms부터 탈조 (실측)
+
+    // 맵 버전 (§2.1)
+    public static final float PLAYER_SPEED = 220f, VERTICAL_SCALE = 0.82f;
+    public static final int PLAYER_FOOT_W = 40, PLAYER_FOOT_H = 20;
+    public static final int STEP_PX = 40, INTERACT_PX = 60, LIGHT_RADIUS_PX = 260;
+    public static final int BUMP_NOISE_PX = 300, BUMP_COOLDOWN_MS = 1000, DIAL_NOISE_PX = 400, ROOM_HOP_PX = 500;
+    public static final int DIAL_NOISE_COOLDOWN_MS = 500;  // 빠른 회전 소음은 이 간격마다 1번 (잠정)
+    public static final float GUARD_SPEED = 120f, GUARD_CHASE_SPEED = 200f;
+    public static final int GUARD_VIEW_DIST = 380, GUARD_VIEW_ANGLE = 70, GUARD_NEAR_PX = 120;
+    public static final int GUARD_LOOK_MS = 3000, GUARD_LOSE_MS = 3000;
+    public static final int[] LED_DIST_PX = { 1400, 1000, 650, 350 };
+    public static final float SEEN_GAIN = 25f;
+    public static final int CATCH_PX = 60, ESCAPE_SEC = 40;
+    public static final int KEYPAD_LEN = 3, KEYPAD_PENALTY = 15, KEYPAD_IDLE_MS = 5000;
+    public static final int[] HINT_RANGE_WIDTH = { 20, 20, 30, 30 };
+    public static final int HINT_CYCLE_MS = 3000;
+    public static final int RADIO_RANGE = 2, RADIO_HOLD_MS = 650, RADIO_SIGNAL_CELLS = 6;
+    public static final int RADIO_BEEP_SLOW_MS = 600, RADIO_BEEP_FAST_MS = 80, RADIO_NOTE_MAX = 23, RADIO_BEEP_LEN_MS = 30;
+    public static final int PATROL_SHOW_MS = 20000;
+    public static final int DOOR_FADE_MS = 300, DUST_CLEAR_MS = 1000, NOISE_SHOW_MS = 900, CLUE_TOAST_MS = 2500;
+    public static final int ESCAPE_OPEN_STEPS = 50;       // 메인 금고: 한 바퀴 (§5.11)
 }

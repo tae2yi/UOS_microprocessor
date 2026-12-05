@@ -17,6 +17,7 @@ import javax.microedition.khronos.egl.EGLDisplay;
 
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.GameEvent;
+import uos.silentdial.core.MapData;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types;
 import uos.silentdial.gfx.CanvasView;
@@ -29,7 +30,7 @@ import uos.silentdial.hw.Native;
  * 화면은 GLSurfaceView 하나. UI 스레드는 터치·키를 GameEvent로 바꿔 넣기만 한다.
  *
  * 보드 없이(에뮬레이터·폰) 돌릴 때의 대체 입력:
- *  - 키보드: 방향키·Enter = 버튼, C = 손전등 가리기/켜기, B = 입김, Q/E = 다이얼 -1/+1 (Shift: 5칸)
+ *  - 키보드: 방향키·Enter = 버튼 (누르고 있으면 걷기), C = 손전등 가리기/켜기, B = 입김, Q/E = 다이얼 -1/+1 (Shift: 5칸)
  *  - 다이얼(VR)이 없으면 화면을 다이얼처럼 돌림
  *  - 발표 모드(타이틀 왼쪽 위 세 번 터치): 아래쪽 손전등·입김 터치 버튼 (§8.4)
  */
@@ -51,15 +52,16 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        hub = new Hub();
+        MapData map = loadMap();
+        hub = new Hub(map);
         if (es2Available()) {
-            renderer = new SceneRenderer(getAssets(), this);
+            renderer = new SceneRenderer(getAssets(), this, map);
             view = new GLSurfaceView(this);
             view.setEGLContextClientVersion(2);
             view.setRenderer(renderer);
             setContentView(view);
         } else {
-            canvas = new CanvasView(this, this);
+            canvas = new CanvasView(this, this, map);
             setContentView(canvas);
         }
         hub.start();
@@ -98,11 +100,33 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
         }
     }
 
+    /** assets/map/ 의 좌표표 (build.sh가 art/map, art/inspect에서 복사). 없으면 금고만 버전. */
+    private MapData loadMap() {
+        try {
+            return MapData.parse(asset("map/rooms.csv"), asset("map/objects.csv"), asset("map/inspect.csv"));
+        } catch (Exception e) {
+            android.util.Log.w("SilentDial", "no map data: " + e);
+            return null;
+        }
+    }
+
+    private String asset(String path) throws java.io.IOException {
+        java.io.InputStream in = getAssets().open(path);
+        try {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return new String(b.toByteArray(), "UTF-8");
+        } finally { in.close(); }
+    }
+
     @Override protected void onResume() { super.onResume(); if (view != null) view.onResume(); }
 
     @Override protected void onPause() {
         // 화면을 떠나면 판을 멈춘다
-        if (hub.snapshot().phase == Types.Phase.PLAYING) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
+        Types.Phase ph = hub.snapshot().phase;
+        if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
         if (view != null) view.onPause();
         super.onPause();
     }
@@ -184,7 +208,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source {
                 return true;
             }
             // 버튼 드라이버 수정 전: 오른쪽 위 구석 = 일시정지/재개 (§8.1)
-            if ((s.phase == Types.Phase.PLAYING || s.phase == Types.Phase.PAUSED) && x > 660 && y < 140) {
+            if ((s.phase == Types.Phase.PLAYING || s.phase == Types.Phase.ESCAPE || s.phase == Types.Phase.PAUSED) && x > 660 && y < 140) {
                 hub.post(GameEvent.touch(t, GameEvent.TOUCH_PAUSE));
                 return true;
             }

@@ -40,6 +40,41 @@ public final class RenderSnapshot {
     public char currentLetter;         // 다이얼이 가리키는 글자
     public List<Ranking.Entry> ranking;
 
+    // 맵 버전 (game-schema §5.7~§5.12). map=false면 아래는 비어 있음
+    public boolean map;                // 이 판(또는 고른 메뉴)이 맵 버전
+    public String[] titleMenu;
+    public String room;
+    public float px, py;               // 플레이어 발 위치 (방 픽셀)
+    public int facing;                 // 0 아래 1 왼쪽 2 오른쪽 3 위 (스프라이트 줄)
+    public boolean moving;
+    public boolean guardVisible;       // 경비원이 같은 방에 있음
+    public float gx, gy, gDirDeg;
+    public int gFacing, guardIcon;     // guardIcon: 0 없음 1 '?' 2 '!'
+    public boolean gMoving;
+    public boolean seen;               // 경비원에게 보이는 중
+    public String iconObj, iconKind;   // 가까운 물건과 아이콘 (inspect, safe, keypad, exit)
+    public float iconX, iconY;
+    public String focusId, focusKind;  // INSPECT / SAFE / KEYPAD / RADIO 대상
+    public boolean focusDust, focusRevealed, focusDecoy;
+    public float dustAlpha;            // 먼지 층 불투명도 1→0
+    public String focusText;           // 드러난 힌트 글씨 (없으면 null)
+    public MapData.Spot focusSpot;     // inspect.csv 글씨 자리
+    public String focusName;           // 영어 이름
+    public int[] keypadEntered;        // 누른 키 (버튼 id)
+    public int smudgeMask;             // 손전등이 켜져 있을 때 지문이 보이는 키 (bit = 버튼 id)
+    public float radioSignal, radioHold;   // 0..1
+    public float[] patrolSegs;         // 지금 방의 순찰 경로 선분 x1,y1,x2,y2,... (표시 중일 때만)
+    public float[] noises;             // 지금 방의 소음 원 x,y,반경,나이(0..1),...
+    public float fade;                 // 문을 지날 때 어두워짐 0..1
+    public long escapeLeftMs;
+    public boolean escape;             // 탈출 중
+    public boolean stethoOwned, keypadOpen;
+    public String safeName;            // SAFE 화면 그림: safe_small / safe_main
+    public String toast;               // 잠깐 보이는 한 줄 (힌트 기록, 청진기 획득)
+    public int hintsUsed;
+    public boolean escaped;
+    public long breathWaitMs;          // 입김을 다시 감지할 수 있을 때까지 (0이면 준비됨, §5.8)
+
     // 보드 출력 미러 (발표 모드에서 화면 위쪽 띠)
     public int led;
     public String fnd, lcd1, lcd2;

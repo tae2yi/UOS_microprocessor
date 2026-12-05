@@ -3,7 +3,7 @@
 # 필요: JDK 11, Android SDK platforms/android-19 + build-tools(d8, aapt, zipalign, apksigner), NDK r25 (API 19 지원 마지막)
 # 사용: sh build.sh          → app/silentdial.apk
 #       sh build.sh install  → 빌드 후 adb install -r 과 실행
-# 그림: ../art/render/*.png 를 assets/art/ 로 넣는다 (없으면 앱이 대신 그림을 그림)
+# 그림: ../art/render/*.png 를 assets/art/ 로, 좌표표 ../art/map/*.csv, ../art/inspect/inspect.csv 를 assets/map/ 으로
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -18,7 +18,7 @@ JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 11 2>/dev/null || true)}
 JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 KS=${KEYSTORE:-$HOME/.android/debug.keystore}
 
-rm -rf build/apk && mkdir -p build/apk/classes build/apk/dex build/apk/root/lib/armeabi-v7a build/apk/assets/art
+rm -rf build/apk && mkdir -p build/apk/classes build/apk/dex build/apk/root/lib/armeabi-v7a build/apk/assets/art build/apk/assets/map
 
 echo "[1/5] JNI (armeabi-v7a, API 19)"
 # 정적 빌드 금지: 보드에서 TLS 정렬 오류 (board-check/점검절차.md)
@@ -36,6 +36,11 @@ if ls ../art/render/*.png >/dev/null 2>&1; then
     cp ../art/render/*.png build/apk/assets/art/
 fi
 echo "    $(ls build/apk/assets/art | wc -l | tr -d ' ')장"
+# 맵 좌표표 (없으면 앱은 금고만 버전)
+if [ -f ../art/map/objects.csv ]; then
+    cp ../art/map/rooms.csv ../art/map/objects.csv build/apk/assets/map/
+    [ -f ../art/inspect/inspect.csv ] && cp ../art/inspect/inspect.csv build/apk/assets/map/
+fi
 
 echo "[4/5] apk"
 "$BT"/aapt package -f -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
