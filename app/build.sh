@@ -1,0 +1,58 @@
+#!/bin/sh
+# silentdial.apk 빌드 (Gradle 없이 SDK build-tools + NDK만 사용, 다운로드 없음)
+# 필요: JDK 11, Android SDK platforms/android-19 + build-tools(d8, aapt, zipalign, apksigner), NDK r25 (API 19 지원 마지막)
+# 사용: sh build.sh          → app/silentdial.apk
+#       sh build.sh install  → 빌드 후 adb install -r 과 실행
+# 그림: ../art/render/*.png 를 assets/art/ 로 넣는다 (없으면 앱이 대신 그림을 그림)
+set -e
+cd "$(dirname "$0")"
+SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+JAR=$SDK/platforms/android-19/android.jar
+[ -f "$JAR" ] || { echo "$JAR 가 없습니다 (SDK Manager에서 Android 4.4 / API 19)" >&2; exit 1; }
+BT=$(ls -d "$SDK"/build-tools/33.* 2>/dev/null | tail -1)
+[ -n "$BT" ] || BT=$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)
+NDK=${ANDROID_NDK:-$(ls -d "$SDK"/ndk/25.* 2>/dev/null | tail -1)}
+[ -d "$NDK" ] || { echo "NDK r25 가 없습니다 (r26부터 API 19 미지원)" >&2; exit 1; }
+CC=$(ls "$NDK"/toolchains/llvm/prebuilt/*/bin/armv7a-linux-androideabi19-clang | head -1)
+JAVA_HOME=${JAVA_HOME:-$(/usr/libexec/java_home -v 11 2>/dev/null || true)}
+JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
+KS=${KEYSTORE:-$HOME/.android/debug.keystore}
+
+rm -rf build/apk && mkdir -p build/apk/classes build/apk/dex build/apk/root/lib/armeabi-v7a build/apk/assets/art
+
+echo "[1/5] JNI (armeabi-v7a, API 19)"
+# 정적 빌드 금지: 보드에서 TLS 정렬 오류 (board-check/점검절차.md)
+"$CC" -shared -fPIC -O2 -Wall -Wno-unused-parameter -I../driver/include \
+    -o build/apk/root/lib/armeabi-v7a/libsilentdial.so jni/JNIDriver.c -llog
+
+echo "[2/5] Java → dex"
+"$JAVAC" -encoding UTF-8 -nowarn -source 8 -target 8 -Xlint:-options -bootclasspath "$JAR" \
+    -d build/apk/classes $(find src -name '*.java')
+"$BT"/d8 --min-api 19 --lib "$JAR" --output build/apk/dex $(find build/apk/classes -name '*.class')
+
+echo "[3/5] 그림"
+if ls ../art/render/*.png >/dev/null 2>&1; then
+    if [ -f ../tools/check_assets.py ]; then python3 ../tools/check_assets.py || { echo "check_assets 실패" >&2; exit 1; }; fi
+    cp ../art/render/*.png build/apk/assets/art/
+fi
+echo "    $(ls build/apk/assets/art | wc -l | tr -d ' ')장"
+
+echo "[4/5] apk"
+"$BT"/aapt package -f -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
+(cd build/apk/dex && "$BT"/aapt add ../unsigned.apk classes.dex >/dev/null)
+(cd build/apk/root && "$BT"/aapt add ../unsigned.apk lib/armeabi-v7a/libsilentdial.so >/dev/null)
+"$BT"/zipalign -f 4 build/apk/unsigned.apk build/apk/aligned.apk
+
+echo "[5/5] 서명"
+if [ ! -f "$KS" ]; then
+  KS=build/debug.keystore
+  [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias androiddebugkey \
+    -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+fi
+"$BT"/apksigner sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out silentdial.apk build/apk/aligned.apk
+ls -l silentdial.apk
+
+if [ "$1" = "install" ]; then
+    adb install -r silentdial.apk
+    adb shell am start -n uos.silentdial/.MainActivity
+fi
