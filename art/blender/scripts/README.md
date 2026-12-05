@@ -135,10 +135,15 @@ blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/previ
 
 ```
 blender -b --factory-startup -P art/blender/scripts/build_sprites.py            # → art/render/spr_player.png, spr_guard.png
-blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/preview/sprites.jpg
+blender -b --factory-startup -P art/blender/scripts/preview_sprites.py -- art/preview/sprites.jpg art/preview/sprites_turnaround.jpg
 ```
 
-- 단순한 도형 캐릭터를 코드로 만들고, 방향마다 돌려 맵과 같은 카메라(정사영 55°, 1m = 90px)로 128×128 칸을 렌더합니다. 기준점(발바닥 가운데)은 칸 안 (64, 120).
+- 모델 기준은 턴어라운드 시안 `docs/reference/characters/thief_turnaround.jpg`, `guard_turnaround.jpg`입니다 (꼭 살릴 특징은 `docs/reference/README.md`의 "캐릭터 턴어라운드" 절).
+  - 도둑: 약 7등신, 흑갈색 단발, 남색 후드(모자 내림), 검은 작은 배낭, 검은 바지·운동화(회색 밑창), 오른손 작은 손전등.
+  - 경비원: 다부진 체격, 회색 반팔 제복(견장·가슴 주머니·이름표), 짙은 회색 바지, 납작한 정모, 검은 벨트·주머니·무전기, 오른손 큰 손전등. 머리·손이 조금 큼.
+- 실제 사람 치수(m, 표 `DIMS`)로 도형을 조립하고 root 배율(`SCALE`)로 키를 맞춥니다 (도둑 109px, 경비원 114px). 관절은 엉덩이·무릎·발목, 어깨·팔꿈치이고, 손전등은 손 관절이 팔 각도를 되돌려 늘 앞쪽 살짝 아래를 향합니다.
+- 방향마다 돌려 맵과 같은 카메라(정사영 55°, 1m = 90px)로 128×128 칸을 렌더합니다. 기준점(발바닥 가운데)은 칸 안 (64, 120).
 - 렌더가 끝나면 키(서 있는 아래 방향 칸), 몸과 칸 경계 사이 최소 여백, 칸 가장자리 알파를 출력합니다. **가장자리 알파가 0이 아니면 칸 밖으로 잘린 것**입니다.
-- 기준점 아래 여유가 8px(바닥 깊이 11cm)뿐이라 발 간격이 좁고, 앞·뒤 방향 걷기는 발을 번갈아 들어 올립니다. 옆 방향은 다리를 앞뒤로 흔듭니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
+- 기준점 아래 여유가 8px(배율 포함 바닥 깊이 약 11cm)뿐이라 두 발을 붙여 세우고 신발 앞뒤를 짧게 둡니다. 옆 방향 걷기는 다리를 앞뒤로 흔들고 뒤 다리 무릎을 굽히며, 앞·뒤 방향은 엉덩이와 무릎을 같이 굽혀 발을 제자리에서 번갈아 들어 올립니다. 신발은 발목 관절로 늘 바닥과 평행합니다.
+- 비교 미리보기(`sprites_turnaround.jpg`)는 시안 아래에 같은 방향의 서 있는 칸을 3배로 놓습니다.
 - 발밑 그림자는 넣지 않습니다 (앱이 기준점에 타원을 그리는 쪽이 싸고 칸 경계 문제가 없음).
