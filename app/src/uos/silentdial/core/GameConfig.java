@@ -19,6 +19,7 @@ public final class GameConfig {
     public static final int VR_FILTER_N = 4;
     public static final float DIAL_HYSTERESIS = 0.4f;
     public static final int DIAL_IDLE_MS = 300;
+    public static final int DIAL_SPEED_WINDOW_MS = 200;   // 속도 = 이 시간 동안 움직인 칸 ÷ 시간 (#31)
     public static final float CDS_COVER_RATIO = 0.6f, CDS_EXPOSE_RATIO = 0.8f;
     public static final float BREATH_DELTA_RH = 8f, BREATH_REARM_RH = 8f;
     public static final int BREATH_BASELINE_SEC = 10;

@@ -53,6 +53,7 @@
 | `CDS_CHANNEL` | 3 | ADC ch | 실측 확정 (ch0 아님, 12/04) |
 | `CDS_COVER_RATIO` / `CDS_EXPOSE_RATIO` | 0.6 / 0.8 | 밝음 기준 대비 | 고정 raw 대신 READY 단계에서 밝음 기준(`cdsBright`)을 재고 `raw < 0.6×기준` 가림, `raw > 0.8×기준` 노출. 실측 밝음 약 3450 → 약 2070 / 2760. 반쯤 가리면 1600~2000, 손 그림자만으로 3140 (12/04) |
 | `NOISE_SPEED` | 40 | 칸/초 | (잠정) |
+| `DIAL_SPEED_WINDOW_MS` | 200 | ms | 다이얼 속도 = 이 시간 동안 움직인 칸 ÷ 시간 (#31) |
 | `NOISE_GAIN` | 0.5 | 의심도/칸 | 초과 속도에 비례 (잠정) |
 | `WRONG_PENALTY` | 10 | 의심도 | (잠정) |
 | `CAUGHT_MOVE_PENALTY` | 30 | 의심도 | 감시 중 다이얼 움직임 (잠정) |
@@ -335,7 +336,7 @@ DIALING ──BUTTON(확정), 정답──▶ (digitIndex+1)
 | 26 ~ 28.4초 | 4 | **감시** (`watching()=true`) | LED 8개 깜빡임, 진동 정지 |
 
 - 감시 중 `DIAL_CHANGED` 또는 CDS 노출(첫 1회) → `CAUGHT_MOVE_PENALTY` / `CAUGHT_LIGHT_PENALTY`, 경고음 (`violated`로 중복 방지). 감시 시작 0.5초는 유예 (잠정).
-- 다이얼을 `NOISE_SPEED`보다 빨리 돌리면 그때마다 주기 시계를 최대 `CYCLE_GUARD_PULL_MS` 앞당깁니다. 단계 3이 되기 전까지만 적용합니다.
+- 다이얼을 `NOISE_SPEED`보다 빨리 돌리면 그때마다 주기 시계를 최대 `CYCLE_GUARD_PULL_MS` 앞당깁니다. 단계 3이 되기 전까지만 적용합니다. 당김은 맵 버전 소음처럼 `DIAL_NOISE_COOLDOWN_MS`(500ms)마다 최대 1번입니다 (#31: 숫자 변화 이벤트마다 당기면 1초에 수십 번이 되어 순찰이 몇 배 빨라짐).
 
 #### 5.3.2 `MapGuard` (맵 버전)
 
@@ -706,7 +707,7 @@ struct piezo_tone {
 
 | 센서 | 원시값 | 처리 | 결과 |
 |---|---|---|---|
-| VR | ADC raw (12bit, 실측 54~3739) | 이동평균 `VR_FILTER_N` → 정규화 → 0..DIAL_MAX 양자화 + 히스테리시스 → 속도 = Δ칸/Δt | `DIAL_CHANGED` |
+| VR | ADC raw (12bit, 실측 54~3739) | 이동평균 `VR_FILTER_N` → 정규화 → 0..DIAL_MAX 양자화 + 히스테리시스 → 속도 = 최근 `DIAL_SPEED_WINDOW_MS` 동안의 Δ칸 ÷ 시간 (직전 변화와의 시간 차로 재면 20ms 읽기 간격 때문에 50·25·16.7칸/초로만 나옴, #31) | `DIAL_CHANGED` |
 | CDS | ADC raw | 히스테리시스 2임계 | `LIGHT_COVERED/EXPOSED` |
 | SHT20 | %RH, ℃ (`ioctl(fd,0)`=온도 65ms, `ioctl(fd,1)`=습도 22ms 블록) | open 직후 첫 값은 버림(쓰레기 값, 실측). 기준선 = 최근 `BREATH_BASELINE_SEC` 이동평균 (급상승 구간 제외) | `BREATH_DETECTED` |
 | 버튼 | `btn_event` | 길게 누름 판정은 GameEngine(눌림/뗌 시각 차) | `BUTTON` |
