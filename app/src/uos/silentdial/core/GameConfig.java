@@ -67,6 +67,18 @@ public final class GameConfig {
     public static final int GUARD_LOOK_MS = 3000, GUARD_LOSE_MS = 3000;
     public static final int[] LED_DIST_PX = { 1400, 1000, 650, 350 };
     public static final float SEEN_GAIN = 25f;
+    /**
+     * 손전등을 알아챔 (game-schema §5.3.2, 12/05 사용자 결정 A): 켜진 손전등은 몸보다 멀리서 보인다.
+     * 경비원 정면 ±LIGHT_NOTICE_ANGLE/2, LIGHT_NOTICE_DIST 안에 렌즈나 빛이 닿은 바닥이 보이거나, 플레이어 빛이 경비원을 비추면
+     * '?'를 띄우고 그쪽으로 조사하러 온다. 그동안 의심도 += LIGHT_GAIN/초 (몸이 보이면 SEEN_GAIN).
+     */
+    public static final int LIGHT_NOTICE_ANGLE = 120, LIGHT_NOTICE_DIST = 1000;
+    /** 빛이 이만큼 계속 보여야 알아챈다 (처음 시작처럼 경비원이 마주 보고 있어도 끌 틈을 줌). 한 번 알아채면 보이는 동안 계속. */
+    public static final int LIGHT_NOTICE_MS = 1000;
+    public static final float LIGHT_GAIN = 8f;
+    /** 플레이어 빛이 닿는 바닥 (빛 원뿔 가운데 줄, m): 이 거리마다 점을 찍어 본다. 빛이 사람을 비추는 거리는 BEAM_REACH_M. */
+    public static final float[] BEAM_SPOT_M = { 1.3f, 2.6f, 3.9f };
+    public static final float BEAM_REACH_M = 6.2f, BEAM_HALF_ANGLE = 25f;
     public static final int CATCH_PX = 60, ESCAPE_SEC = 40;
     public static final int KEYPAD_LEN = 3, KEYPAD_PENALTY = 15, KEYPAD_IDLE_MS = 5000;
     public static final int[] HINT_RANGE_WIDTH = { 20, 20, 30, 30 };

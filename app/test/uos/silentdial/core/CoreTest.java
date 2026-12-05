@@ -41,6 +41,8 @@ public final class CoreTest {
         run("navGrid", MapTest::navGrid);
         run("guardPatrol", MapTest::guardPatrol);
         run("guardSight", MapTest::guardSight);
+        run("guardNoticesLight", MapTest::guardNoticesLight);
+        run("lightNoticeSuspicion", MapTest::lightNoticeSuspicion);
         run("guardHears", MapTest::guardHears);
         run("walkAndCollide", MapTest::walkAndCollide);
         run("doors", MapTest::doors);

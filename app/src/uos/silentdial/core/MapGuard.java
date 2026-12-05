@@ -16,6 +16,7 @@ public final class MapGuard {
     /** 플레이어 쪽 정보 (엔진이 매 tick 넘김). */
     public static final class View {
         public String room; public float x, y; public boolean lightOn, keypadOpen, escape;
+        public int facing = 3;   // 0 아래, 1 왼쪽, 2 오른쪽, 3 위 (손전등이 비추는 쪽)
     }
 
     private final MapData map;
@@ -32,7 +33,9 @@ public final class MapGuard {
     private List<float[]> path; private int pathIdx; private String pathRoom; private long pathAtMs;
     private long lookUntilMs, lookStartMs, lastSeenMs;
     private float lookBaseDeg, lastSeenX, lastSeenY; private String lastSeenRoom;
-    private boolean seeing, heard, watching, violated;
+    private boolean seeing, heard, watching, violated, lightSeen;
+    private float lightX, lightY;   // 알아챈 빛의 자리 (렌즈 또는 빛이 닿은 바닥)
+    private long lightSinceMs = -1;  // 빛이 계속 보이기 시작한 시각 (-1 = 안 보임)
     private long watchStartMs = -1;
 
     public MapGuard(MapData map) {
@@ -45,7 +48,7 @@ public final class MapGuard {
         if (s == null) s = patrol.get(0);
         room = s.room; x = s.x; y = s.y; dirDeg = 90;
         state = State.PATROL; waypoint = 0; moving = false;
-        path = null; seeing = heard = watching = violated = false; watchStartMs = -1;
+        path = null; seeing = heard = watching = violated = lightSeen = false; watchStartMs = -1; lightSinceMs = -1;
         grids.clear(); gridsKeypadOpen = false;
         setGoal(patrol.get(0).room, patrol.get(0).x, patrol.get(0).y);
     }
@@ -62,11 +65,21 @@ public final class MapGuard {
         if (sawGeom) { if (!watching) { watching = true; watchStartMs = now; } }
         else { watching = false; violated = false; watchStartMs = -1; }
 
+        boolean lightVisible = !seeing && noticesLight(p);
+        if (!lightVisible) lightSinceMs = -1;
+        else if (lightSinceMs < 0) lightSinceMs = now;
+        lightSeen = lightVisible && (lightSeen || now - lightSinceMs >= LIGHT_NOTICE_MS);
+
         if (seeing) {
             lastSeenMs = now; lastSeenRoom = p.room; lastSeenX = p.x; lastSeenY = p.y;
             heard = false;
             state = p.escape ? State.CHASE : State.INVESTIGATE;
             retarget(p.room, p.x, p.y);
+        } else if (lightSeen && state != State.CHASE) {
+            // 빛을 봄: 몸은 못 봤으니 '?'로 빛이 있던 자리로 간다 (빛이 움직이면 따라 고침)
+            heard = true;
+            state = State.INVESTIGATE;
+            retarget(p.room, lightX, lightY);
         } else if (state == State.CHASE) {
             if (now - lastSeenMs > GUARD_LOSE_MS) {
                 state = State.INVESTIGATE;
@@ -133,6 +146,8 @@ public final class MapGuard {
     // ------------------------------------------------------------------
 
     public boolean seeing() { return seeing; }
+    /** 몸은 못 봤지만 켜진 손전등(렌즈, 빛이 닿은 바닥, 자기를 비추는 빛)을 알아챔. */
+    public boolean lightSeen() { return lightSeen; }
     /** 금고·키패드 감시: 시야 안이고 유예(WATCH_GRACE_MS)가 지났고 아직 적발 전. */
     public boolean canViolate(long now) { return watching && !violated && watchStartMs >= 0 && now - watchStartMs >= WATCH_GRACE_MS; }
     public boolean watching() { return watching; }
@@ -166,6 +181,46 @@ public final class MapGuard {
             if (diff > GUARD_VIEW_ANGLE / 2f) return false;
         }
         return lineOfSight(room, x, y, p.x, p.y);
+    }
+
+    /**
+     * 켜진 손전등을 알아채는지 (game-schema §5.3.2): 같은 방에서
+     * (1) 렌즈(플레이어)가 넓은 시야(±LIGHT_NOTICE_ANGLE/2, LIGHT_NOTICE_DIST) 안에 보임,
+     * (2) 빛이 닿은 바닥 점(BEAM_SPOT_M)이 넓은 시야 안에 보임, (3) 플레이어 빛이 경비원을 비춤 중 하나.
+     * 알아챈 자리를 lightX·lightY에 둔다 (렌즈나 자기를 비추면 플레이어 자리, 바닥이면 그 점).
+     */
+    private boolean noticesLight(View p) {
+        if (!p.lightOn || !p.room.equals(room)) return false;
+        if (wideView(p.x, p.y)) { lightX = p.x; lightY = p.y; return true; }
+        float[] d = FACING_DIR[p.facing < 0 || p.facing > 3 ? 3 : p.facing];
+        // 플레이어 빛이 나를 비춤: 빛 방향에서 ±BEAM_HALF_ANGLE, BEAM_REACH_M 안 (월드 m로 잼)
+        float ex = (x - p.x) / MapCamera.GAME_PX_PER_M, ey = (y - p.y) / MapCamera.GAME_Y_PER_M;
+        float el = (float) Math.sqrt(ex * ex + ey * ey);
+        if (el < BEAM_REACH_M && el > 0.01f) {
+            float cos = (ex * d[0] + ey * d[1]) / el;
+            if (cos > (float) Math.cos(Math.toRadians(BEAM_HALF_ANGLE)) && lineOfSight(room, p.x, p.y, x, y)) { lightX = p.x; lightY = p.y; return true; }
+        }
+        for (float m : BEAM_SPOT_M) {
+            float sx = p.x + d[0] * m * MapCamera.GAME_PX_PER_M, sy = p.y + d[1] * m * MapCamera.GAME_Y_PER_M;
+            if (sx < 0 || sx > 800 || sy < 0 || sy > 1280 || !lineOfSight(room, p.x, p.y, sx, sy)) break;   // 벽·가구에 막히면 그 뒤는 안 비춤
+            if (wideView(sx, sy)) { lightX = sx; lightY = sy; return true; }
+        }
+        return false;
+    }
+
+    /** 게임 좌표 방향 (아래, 왼쪽, 오른쪽, 위). y는 아래가 +. */
+    private static final float[][] FACING_DIR = { { 0, 1 }, { -1, 0 }, { 1, 0 }, { 0, -1 } };
+
+    /** 넓은 시야(빛을 알아채는 범위) 안에 보이는지. */
+    private boolean wideView(float tx, float ty) {
+        float dx = tx - x, dy = ty - y, dd = MapData.hypot(dx, dy);
+        if (dd > LIGHT_NOTICE_DIST) return false;
+        if (dd > 1) {
+            float a = (float) Math.toDegrees(Math.atan2(dy, dx));
+            float diff = Math.abs(((a - dirDeg) % 360 + 540) % 360 - 180);
+            if (diff > LIGHT_NOTICE_ANGLE / 2f) return false;
+        }
+        return lineOfSight(room, x, y, tx, ty);
     }
 
     boolean lineOfSight(String r, float ax, float ay, float bx, float by) {
@@ -263,6 +318,7 @@ public final class MapGuard {
     public void shiftClock(long d) {
         lookUntilMs += d; lookStartMs += d; lastSeenMs += d; pathAtMs += d;
         if (watchStartMs >= 0) watchStartMs += d;
+        if (lightSinceMs >= 0) lightSinceMs += d;
     }
 
     // 테스트용
