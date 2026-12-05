@@ -47,7 +47,8 @@ ROOM_SURF = {
                  "wall_tint": (0.62, 0.64, 0.64)},
     "storage": {"floor": "garage_floor", "wall": "painted_brick", "wainscot": False,
                 "wall_tint": (0.74, 0.69, 0.61), "wall_sat": 0.25},     # 하늘색 칠을 바랜 회갈색으로
-    "vault": {"floor": "marble_01", "wall": "plastered_wall_04", "wainscot": True},
+    "vault": {"floor": "marble_01", "wall": "plastered_wall_04", "wainscot": True,
+              "floor_tint": (0.80, 0.76, 0.70)},
 }
 
 HEIGHT = {"c_clock": 2.0, "c_guard_desk": 0.78, "c_cabinet": 2.1, "c_bench": 0.48, "c_photo": 0.75,
@@ -285,7 +286,7 @@ def make_materials_hq(room):
     surf = ROOM_SURF.get(room, ROOM_SURF["corridor"])
     _M.update(
         floor=pbr("floor", surf["floor"], rot=90 if surf["floor"] == "herringbone_parquet" else 0,
-                  rough=1.4, spec=0.15, vary=0.12, normal=FLOOR_NORMAL),
+                  rough=1.4, spec=0.15, vary=0.12, normal=FLOOR_NORMAL, tint=surf.get("floor_tint", (1.0, 1.0, 1.0))),
         plaster=pbr("plaster", surf["wall"], tint=surf.get("wall_tint", (0.92, 0.88, 0.80)), normal=1.5, vary=0.06,
                     scale=surf.get("wall_scale", 1.0), sat=surf.get("wall_sat", 1.0)),
         desk_top=textured("desk_top", (0.34, 0.22, 0.13), (0.44, 0.30, 0.18), 5, (1, 12, 1), rough=0.6, bump=0.2),
@@ -720,9 +721,12 @@ def m_portrait(x0, y0, x1, y1, h, r):
 
 
 def m_pillar(x0, y0, x1, y1, h, r):
-    box(x0 - 0.04, y0 - 0.04, 0, x1 + 0.04, y1 + 0.04, 0.18, _M["stone"], 0.01)
-    box(x0 + 0.03, y0 + 0.03, 0.18, x1 - 0.03, y1 - 0.03, h - 0.20, _M["stone"], 0.01)
-    box(x0 - 0.04, y0 - 0.04, h - 0.20, x1 + 0.04, y1 + 0.04, h, _M["stone"], 0.01)
+    # 고품질: 벽과 같은 회벽 기둥에 벽 윗면과 같은 회색 받침·머리 (대리석 무늬는 타일 줄눈이 보여서 안 씀)
+    shaft = _M["plaster"] if HQ[0] else _M["stone"]
+    cap = _M["wall_top"] if HQ[0] else _M["stone"]
+    box(x0 - 0.04, y0 - 0.04, 0, x1 + 0.04, y1 + 0.04, 0.18, cap, 0.01)
+    box(x0 + 0.03, y0 + 0.03, 0.18, x1 - 0.03, y1 - 0.03, h - 0.20, shaft, 0.01)
+    box(x0 - 0.04, y0 - 0.04, h - 0.20, x1 + 0.04, y1 + 0.04, h, cap, 0.01)
 
 
 def m_generic(x0, y0, x1, y1, h, r):
@@ -860,10 +864,20 @@ def hq_crate_note(x0, y0, x1, y1, h, r):
     box(cx - 0.20, cy - 0.10, top, cx + 0.10, cy + 0.12, top + 0.004, _M["paper"], 0, "note")   # 메모
 
 
+def hq_vault_desk(x0, y0, x1, y1, h, r):
+    """금고 방 책상: Poly Haven 나무 탁자 + 서류·작은 금속 상자."""
+    b = place_asset("WoodenTable_03", x0, y0, x1, y1, h, stretch_x=1.4)
+    top = b[5]
+    cx = (b[0] + b[3]) / 2
+    box(cx - 0.55, b[1] + 0.15, top, cx - 0.15, b[1] + 0.45, top + 0.006, _M["paper"], 0, "papers")
+    box(cx + 0.20, b[1] + 0.20, top, cx + 0.50, b[1] + 0.40, top + 0.12, _M["metal_dark"], 0.008, "cash_box")
+
+
 HQ_BUILDERS = {"c_clock": hq_clock, "c_guard_desk": hq_guard_desk, "c_cabinet": hq_cabinet,
                "c_bench": hq_bench, "c_photo": hq_photo,
                "w_toolchest": hq_toolchest, "workbench": hq_workbench, "w_shelf": hq_shelf,
-               "s_boxes": hq_boxes, "s_barrels": hq_barrels, "s_crate_note": hq_crate_note}
+               "s_boxes": hq_boxes, "s_barrels": hq_barrels, "s_crate_note": hq_crate_note,
+               "v_desk": hq_vault_desk}
 
 
 # ---------------------------------------------------------------- 방 장식 (충돌 없는 것만)
@@ -951,6 +965,15 @@ def decorate(room, scene, coll):
         x0, y0 = render.px_to_floor(250, 760)
         x1, y1 = render.px_to_floor(550, 420)
         box(x0, y0, 0, x1, y1, 0.01, _M["cloth"], 0.004, "rug")
+        if HQ[0]:                            # 왼쪽 벽 안쪽 면의 그림 (머리 위 높이라 막는 것 없음)
+            xw, _ = render.px_to_floor(30, 0)
+            _, ya = render.px_to_floor(0, 640)
+            _, yb = render.px_to_floor(0, 420)
+            try:
+                place_asset("fancy_picture_frame_01", xw + 0.025, ya, xw + 0.06, yb, z0=1.45, scale=1.8, rot=90,
+                            back=False)
+            except FileNotFoundError:
+                pass
     del S
 
 
