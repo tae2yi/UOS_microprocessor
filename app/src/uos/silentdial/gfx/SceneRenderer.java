@@ -81,7 +81,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
      * 원뿔 빛에는 표면 노멀(노멀 버퍼, 없으면 바닥)과 빛 방향의 N·L × 2.2 (0~1.2)을 곱한다. 렌즈 앞 바닥이 가장 밝고 멀수록 어두워진다.
      * 몸 둘레 빛은 방향 없이 (예전처럼) 고르게.
      * 다른 사람 그림자: 빛에서 P로 가는 선이 그 사람(세로 원기둥, 반지름 약 0.25m, 키 1.8m)을 지나면 그 빛만 85% 줄인다.
-     * 빛줄기(공기 중에 보이는 원뿔)와 렌즈 반짝임은 화면 좌표로 표면 색과 상관없이 더한다. 꺼지면 흑백 26%.
+     * 빛줄기(공기 중에 보이는 원뿔)와 렌즈 반짝임은 화면 좌표로 표면 색과 상관없이 더한다. 꺼지면 흑백 26% + 발밑 약 1m만 조금 더 (걸을 수는 있게).
      */
     private static final String FS_LIGHT =
             "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n" +
@@ -109,7 +109,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             " float gcl=gc*lam(N,gd)*(1.0-0.85*occ(uGL,P,uPFoot));\n" +
             " float lum=dot(c.rgb,vec3(0.299,0.587,0.114));\n" +
             " vec3 base=mix(c.rgb,vec3(lum),(1.0-uOn)*(1.0-gc));\n" +
-            " vec3 col=(base*mix(0.26,0.16,uOn)+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85)*(1.0-vd);\n" +
+            " float dim=(1.0-uOn)*(1.0-smoothstep(0.5,1.3,length(P.xy-uPFoot)))*0.22;\n" +
+            " vec3 col=(base*mix(0.26,0.16,uOn)+base*dim+base*pl*vec3(1.0,0.88,0.70)*0.95+base*gcl*vec3(0.80,0.90,1.05)*0.85)*(1.0-vd);\n" +
             // 공기 중 빛줄기와 렌즈 반짝임: 화면 좌표(100px 단위)로, 표면 색과 상관없이 더함
             " vec2 p=vUV*vec2(8.0,12.8);\n" +
             " vec2 e=p-uLensS; float el=length(e); float ea=dot(e/max(el,0.001),uDirS);\n" +

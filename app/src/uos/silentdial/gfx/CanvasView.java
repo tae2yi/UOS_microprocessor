@@ -295,6 +295,9 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
                 cut.setShader(new RadialGradient(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
                 c.drawCircle(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, cut);
                 cone(l.px, l.py, l.pdx, l.pdy, 560, 25);
+            } else {   // 꺼져 있어도 발밑 약 1m는 희미하게 (걸을 수는 있게)
+                cut.setShader(new RadialGradient(l.bodyX, l.bodyY + 40, 110, 0x58000000, 0x00000000, Shader.TileMode.CLAMP));
+                c.drawCircle(l.bodyX, l.bodyY + 40, 110, cut);
             }
             if (l.guard) cone(l.gx, l.gy, l.gdx, l.gdy, GameConfig.GUARD_VIEW_DIST, GameConfig.GUARD_VIEW_ANGLE / 2f);
             cut.setShader(null);
