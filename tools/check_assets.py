@@ -286,7 +286,7 @@ def check_blender(art, rep):
         for name in files:
             path = os.path.join(dirpath, name)
             if name.endswith(".blend1") or re.search(r"\.blend\d+$", name):
-                rep.error("블렌더 자동 백업 파일은 올리지 않음 (.gitignore)", path)
+                rep.warn("블렌더 자동 백업 파일 (.gitignore 에 있어 커밋되지 않음, 지워도 됨)", path)
                 continue
             mb = os.path.getsize(path) / 1048576.0
             if mb > GITHUB_HARD_MB:
