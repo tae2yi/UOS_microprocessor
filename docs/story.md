@@ -78,7 +78,6 @@
   5. 복도의 경비원 (맵 버전만) — "A guard walks the halls. Keep your light low."
   6. 다이얼로 손을 뻗는 주인공 — "Find his marks. Feel the dial. Stay unseen." (금고만 버전: "Three safes. Feel the dial. Kill the light when he looks.")
 - 물건을 살필 때 나오는 할아버지의 표식이나 한마디 (한 줄)
-- 물건을 살필 때 나오는 할아버지의 표식이나 한마디 (한 줄)
 - 결말의 편지 한두 줄 (장부가 주, 편지는 짧은 마무리)
 - Text LCD에 짧은 문구
 
