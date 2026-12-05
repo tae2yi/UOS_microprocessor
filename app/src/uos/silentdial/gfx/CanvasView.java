@@ -127,7 +127,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.clipRect(0, 0, 800, 1280);
         painter.c = c;
 
-        boolean mapView = mapScene != null && mapScene.handles(s);
+        boolean mapView = mapScene != null && mapScene.handles(s, now);
         boolean safeScene = !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
                 || s.phase == Phase.READY || s.phase == Phase.RESULT);
         float k = 1 - (float) Math.exp(-dt * 8);
@@ -156,6 +156,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             c.drawRect(0, 0, 800, 1280, fx);
         }
         fx.setShader(null);
+        if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
 
         if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.stethoActive && s.mode == Mode.SAFE) {
             fx.setColor(0xcc404040); c.drawRect(300, 210, 500, 218, fx);
@@ -363,6 +364,20 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             solid.setShader(null);
             c.restore();
         }
+
+        public void glow(float cx, float cy, float rx, float ry, int argb, boolean additive) { blob(cx, cy, rx, ry, argb, 0); }
+
+        public void blobs(float[] v, int n, int rgb, boolean additive) {
+            solid.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < n; i++) {
+                solid.setColor(((int) (Math.min(1f, v[i * 4 + 3]) * 160) << 24) | (rgb & 0xffffff));
+                c.drawCircle(v[i * 4], v[i * 4 + 1], v[i * 4 + 2] * 0.6f, solid);
+            }
+        }
+
+        // Canvas는 3D 캐릭터 없이 스프라이트만
+        public Sdm model(String name) { return null; }
+        public void drawModel(Actor a) {}
 
         // Canvas는 깊이 그림을 쓰지 않음: 사람은 늘 방 그림 위에 (대체 렌더러)
         public void beginRoom(uos.silentdial.core.MapCamera cam, float scrollX, float scrollY, String depth) {}

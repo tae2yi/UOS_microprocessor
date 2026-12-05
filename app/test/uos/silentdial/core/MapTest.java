@@ -624,6 +624,51 @@ final class MapTest {
         eq("BREATHE ON IT   ", r.s().lcd2, "ready again");
     }
 
+    /** 그리기 연출용 스냅샷 값 (읽기만): 안내 칩 이름, 진짜 힌트 수, 틀린 횟수, 청진기 가까움. 규칙·점수는 그대로. */
+    static void presentationFields() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startMap(Difficulty.HARD);
+        int real = 0;
+        for (MapHints.Hint h : r.eng.hintsForTest().values()) if (h.real) real++;
+        check(real > 0, "has real hints");
+        eq(real, r.s().hintsTotal, "hintsTotal = real hints");
+        eq(0, r.s().wrongs, "no wrong answers yet");
+        eq(0, r.s().violations, "no violations yet");
+        r.place("workroom", 400, 380);   // 작은 금고 앞
+        r.parkGuard(); r.tick();
+        eq("safe_small", r.s().iconObj, "icon object");
+        check(r.s().iconName != null && r.s().iconName.length() > 0, "iconName for the prompt chip");
+        r.parkGuard();
+        r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "safe");
+        check(r.s().iconName == null, "no prompt in the safe view");
+        eq(0f, r.s().stethoNear, "stethoNear is 0 without the stethoscope");
+        int[] code = r.eng.lockForTest(0).code;
+        float sus = r.s().suspicion;
+        r.dial((code[0] + 50) % (GameConfig.DIAL_MAX + 1), 5); r.press(BTN_CENTER);   // 틀린 숫자
+        eq(1, r.s().wrongs, "wrongs follows the wrong count");
+        eq(1, r.eng.statsForTest().wrongCount, "stats unchanged by the new field");
+        check(r.s().suspicion > sus, "penalty as before");
+        r.dial(code[0], 5); r.press(BTN_CENTER);
+        r.dial(code[1], 5); r.press(BTN_CENTER);
+        r.ticks(GameConfig.OPENING_MS + 100);
+        check(r.s().stethoOwned, "stethoscope found");
+        // 큰 금고에서 청진기: 정답에 가까울수록 stethoNear가 커진다 (진동 세기와 같은 정보)
+        openKeypadQuick(r);
+        r.place("vault", 400, 410);
+        r.parkGuard();
+        r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "main safe");
+        int[] main = r.eng.lockForTest(2).code;
+        r.press(BTN_UP);
+        check(r.s().stethoActive, "stethoscope on");
+        r.dial((main[0] + 50) % (GameConfig.DIAL_MAX + 1), 5);
+        float far = r.s().stethoNear;
+        r.dial(main[0], 5);
+        float near = r.s().stethoNear;
+        check(far >= 0 && near <= 1 && near > far, "stethoNear grows near the code: " + far + " -> " + near);
+    }
+
     static void mapDeterministic() throws Exception {
         MapRig a = new MapRig(99), b = new MapRig(99);
         a.startMap(Difficulty.HARD); b.startMap(Difficulty.HARD);

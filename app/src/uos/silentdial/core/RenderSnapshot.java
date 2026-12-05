@@ -78,6 +78,13 @@ public final class RenderSnapshot {
     public boolean escaped;
     public long breathWaitMs;          // 입김을 다시 감지할 수 있을 때까지 (0이면 준비됨, §5.8)
 
+    // 그리기 연출용 (읽기만, 규칙에는 쓰지 않음)
+    public String iconName;            // 가까운 물건(iconObj)의 영어 이름 (안내 칩)
+    public int hintsTotal;             // 이 판의 진짜 힌트 수 (HUD: 찾은 수 hintsUsed / 전체)
+    public int wrongs;                 // 틀린 횟수 (금고 + 키패드): 늘어나는 순간 화면이 흔들림
+    public int violations;             // 감시 중 적발 횟수: 늘어나는 순간 붉게 번쩍
+    public float stethoNear;           // 청진기 사용 중 정답에 가까운 정도 0..1 (진동 세기와 같은 정보)
+
     // 보드 출력 미러 (발표 모드에서 화면 위쪽 띠)
     public int led;
     public String fnd, lcd1, lcd2;

@@ -37,7 +37,7 @@ final class Overlay {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path path = new Path();
-    private String key = "";
+    private long key = Long.MIN_VALUE, h;   // 내용 키 (문자열을 만들지 않고 섞은 값으로: 프레임마다 가비지가 생기지 않게)
     private Bitmap logo;   // ui_logo.png 640×118 (없으면 글자로)
 
     // 움직임 상태 (렌더 스레드만)
@@ -55,6 +55,7 @@ final class Overlay {
         condMed = font(am, "BarlowCondensed-Medium", Typeface.SANS_SERIF);
         condSemi = font(am, "BarlowCondensed-SemiBold", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         mono = font(am, "IBMPlexMono-Medium", Typeface.MONOSPACE);
+        Fonts.condSemi = condSemi; Fonts.condMed = condMed; Fonts.mono = mono; Fonts.serif = serif;
         stroke.setStyle(Paint.Style.STROKE);
     }
 
@@ -65,7 +66,7 @@ final class Overlay {
     }
 
     /** 렌더러가 그림을 불러온 뒤 넣는다. */
-    void setLogo(Bitmap b) { logo = b; key = ""; }
+    void setLogo(Bitmap b) { logo = b; key = Long.MIN_VALUE; }
 
     private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "EXTREME" };
     private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard", "Extreme" };
@@ -98,8 +99,8 @@ final class Overlay {
     boolean update(RenderSnapshot s, long now, Stage st) {
         this.now = now; this.stage = st;
         boolean moving = animate(s);
-        String k = key(s) + (moving ? "|a" + now / 33 : "");
-        if (k.equals(key)) return false;
+        long k = key(s) * 1000003L + (moving ? now / 33 + 1 : 0);
+        if (k == key) return false;
         key = k;
         c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
         draw(s);
@@ -125,29 +126,33 @@ final class Overlay {
         return moving;
     }
 
-    private String key(RenderSnapshot s) {
-        StringBuilder b = new StringBuilder();
-        b.append(s.phase).append('|').append(s.menuIndex).append('|').append(s.presentation).append('|').append(s.kernelButtons)
-                .append('|').append(s.map).append('|').append(hiY);
+    private long key(RenderSnapshot s) {
+        h = 17;
+        k(s.phase); k(s.menuIndex); k(s.presentation); k(s.kernelButtons); k(s.map); k(Float.floatToIntBits(hiY));
         switch (s.phase) {
-            case INTRO: b.append(s.introShot); break;
+            case INTRO: k(s.introShot); break;
             case PLAYING:
             case ESCAPE:
-                b.append(s.mode).append(s.hintText).append(s.stethoActive).append(s.stethoLeft).append(s.lockIndex);
+                k(s.mode); k(s.hintText); k(s.stethoActive); k(s.stethoLeft); k(s.lockIndex);
                 if (s.map) {
-                    b.append(s.focusId).append(s.focusRevealed).append(s.lightCovered).append(s.toast).append(s.stethoOwned)
-                            .append(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0)
-                            .append(s.keypadEntered == null ? -1 : s.keypadEntered.length);
-                    if (s.escape) b.append((s.escapeLeftMs + 999) / 1000);
+                    k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.stethoOwned);
+                    k(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0);
+                    k(s.keypadEntered == null ? -1 : s.keypadEntered.length);
+                    k(s.escape ? (s.escapeLeftMs + 999) / 1000 : -1);
                 }
                 break;
-            case RESULT: b.append(s.outcome).append(s.score).append(s.rankEntry).append(s.initials).append(s.currentLetter).append(s.ranking.size()); break;
-            case RANKING: b.append(s.ranking.size()); break;
+            case RESULT: k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size()); k(s.hintsUsed); break;
+            case RANKING: k(s.ranking.size()); break;
             default: break;
         }
-        if (s.presentation) b.append(s.led).append(s.fnd).append(s.lcd1).append(s.lcd2).append(s.lightCovered);
-        return b.toString();
+        if (s.presentation) { k(s.led); k(s.fnd); k(s.lcd1); k(s.lcd2); k(s.lightCovered); }
+        return h;
     }
+
+    private void k(long v) { h = h * 1000003L + v; }
+    private void k(boolean v) { k(v ? 1 : 2); }
+    private void k(String v) { k(v == null ? 7 : v.hashCode()); }
+    private void k(Enum<?> v) { k(v == null ? -1 : v.ordinal()); }
 
     private void draw(RenderSnapshot s) {
         switch (s.phase) {
@@ -394,7 +399,7 @@ final class Overlay {
             in = 1 - (1 - in) * (1 - in);
             tp.setTypeface(condMed); tp.setTextSize(30);
             float w = tp.measureText(toast) + 64;
-            float y = (s.escape ? 210 : 150) + (s.presentation ? 120 : 0) - (1 - in) * 24;
+            float y = (s.escape ? 236 : 186) + (s.presentation ? 120 : 0) - (1 - in) * 24;   // 위쪽 HUD 띠 아래
             int a = (int) (255 * in);
             fill.setColor(((int) (0xd8 * in) << 24) | 0x0f1013);
             RectF r = new RectF(400 - w / 2, y - 36, 400 + w / 2, y + 16);
@@ -511,6 +516,18 @@ final class Overlay {
         else for (int i = 0; i < t.length(); i++) { c.drawText(t, i, i + 1, x0, y, tp); x0 += tp.measureText(t, i, i + 1) + tracking; }
         tp.clearShadowLayer();
         return w;
+    }
+
+    /** 글자 사이를 띄운 한 줄의 폭 (Paint의 글꼴·크기 그대로). */
+    static float tracked(Paint p, String t, float tracking) {
+        float w = 0;
+        for (int i = 0; i < t.length(); i++) w += p.measureText(t, i, i + 1);
+        return w + tracking * Math.max(0, t.length() - 1);
+    }
+
+    /** 글자 사이를 띄워 그린다 (왼쪽 기준). HUD·안내 칩처럼 글자 층 밖에서 만드는 비트맵용. */
+    static void drawTracked(Canvas c, Paint p, String t, float x, float y, float tracking) {
+        for (int i = 0; i < t.length(); i++) { c.drawText(t, i, i + 1, x, y, p); x += p.measureText(t, i, i + 1) + tracking; }
     }
 
     /** 화면 제목: 위에 작은 금색 라벨, 아래 세리프 제목, 장식 줄. */

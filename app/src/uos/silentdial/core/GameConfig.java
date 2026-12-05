@@ -88,4 +88,14 @@ public final class GameConfig {
     public static final int PATROL_SHOW_MS = 20000;
     public static final int DOOR_FADE_MS = 300, DUST_CLEAR_MS = 1000, NOISE_SHOW_MS = 900, CLUE_TOAST_MS = 2500;
     public static final int ESCAPE_OPEN_STEPS = 50;       // 메인 금고: 한 바퀴 (§5.11)
+
+    // 그리기 품질 (gfx, 규칙과 무관). 보드에서 느리면 여기서 낮춘다 (app/README.md "그리기 품질")
+    public static final boolean GFX_MODELS = true;        // 3D 캐릭터 (assets/model/*.sdm). false면 늘 스프라이트
+    public static final boolean GFX_SHADOW_MARCH = true;  // 손전등 그림자를 깊이 버퍼로 (가구·사람). false면 사람만 원기둥 그림자
+    public static final int GFX_SHADOW_DIV = 2;           // 그림자 버퍼 = 화면 / 이 값 (2 → 400×640)
+    public static final int GFX_SHADOW_STEPS = 12;        // 플레이어 빛의 걸음 수 (경비원 빛은 2 적게)
+    public static final boolean GFX_AMBIENT_HALF = true;  // 밤 빛 그림(_a)을 절반 해상도로 올림 (방마다 약 1.9MB)
+    public static final boolean GFX_GRAIN = true;         // 필름 잡음
+    public static final boolean GFX_AUTO_FALLBACK = true; // 맵 프레임의 70%가 GFX_SLOW_FRAME_MS보다 느리면 그림자를 예전 식으로
+    public static final int GFX_SLOW_FRAME_MS = 24;
 }
