@@ -22,7 +22,8 @@
 | 경비원 | 고정 주기 순찰 `CycleGuard` (§5.3.1) | 맵 위를 순찰하는 `MapGuard` (§5.3.2) |
 | 힌트 | 금고에 입김 → 현재 숫자의 십의 자리 (금고당 1회) | 물건을 살피고 입김 → 범위·자릿수 등, LCD에 메모로 남음 (§5.9) |
 | 청진기 | 처음부터 `STETHO_COUNT`회 | 작은 금고 안에서 얻은 뒤 `STETHO_COUNT`회 |
-| 끝 | 3개 열면 CLEAR | 메인 금고 → 경보 → 탈출 (§5.11) → 출구 도착 시 CLEAR |
+| 끝 | 3개 열면 CLEAR (마지막 금고에 마스터 장부) | 메인 금고(마스터 장부) → 경보 → 탈출 (§5.11) → 출구 도착 시 CLEAR |
+| 무전 도청 | 없음 | 경비원 책상의 무전기를 다이얼로 맞춰 순찰 경로 힌트 (§5.12, 우선순위 3) |
 
 공통 규칙:
 
@@ -32,6 +33,7 @@
 4. 경비원이 지켜보는 동안 **CDS를 가리고 다이얼을 멈춰야** 한다. 어기면 의심도가 크게 오른다. 맵 버전에서는 경비원 시야 안에서 보이는 동안에도 의심도가 오른다.
 5. **청진기**(버튼): `STETHO_DURATION` 동안 한 단계 쉬운 진동 프로필 + 정답 칸에서 피에조 `CLICK`.
 6. 종료 조건: CLEAR / 의심도 100 또는 탈출 중 경비원에게 닿음 (CAUGHT) / 남은 시간 0 (TIMEOUT).
+7. 화면 글자는 **영어**입니다 (12/05 변경, 한글 글꼴을 넣지 않기 위해). LCD·FND는 원래부터 영문·숫자.
 
 ---
 
@@ -104,6 +106,13 @@
 | `CYCLE_GUARD_STEPS_MS` | 8000 / 15000 / 21000 / 26000 | ms | 주기 안에서 LED 단계 1·2·3·4가 시작되는 시각 |
 | `CYCLE_GUARD_PULL_MS` | 200 | ms | 빠른 회전 1회에 순찰 시계를 당기는 최대값. 단계 3 전까지만 |
 | `LONG_PRESS_MS` | 1000 | ms | 가운데 길게 = 일시정지 |
+| `RADIO_ENABLED` | true | — | false면 경비원 책상은 예전처럼 순찰 일지(조사하면 바로 PATROL) (우선순위 3) |
+| `RADIO_RANGE` | 2 | 칸 | 목표 ±이 범위 안이면 수신 중 ([story.md](story.md) §6.1) |
+| `RADIO_HOLD_MS` | 650 | ms | 범위 안에 이만큼 머물면 수신 성공. 벗어나면 처음부터 |
+| `RADIO_SIGNAL_CELLS` | 6 | 칸 | 신호 세기 `1/sqrt(1+(d/RADIO_SIGNAL_CELLS·0.98)²)`, 6칸에서 약 70% (시제품 식을 0~99로 옮김) |
+| `RADIO_BEEP_MS` | 600 → 80 | ms | 삑 간격. 세기 0이면 600, 1이면 80 (잠정) |
+| `RADIO_NOTE` | 0 → 23 | 음 번호 | 삑 음높이. 세기에 비례 (피에조 수정 드라이버 §7.3.2) |
+| `PATROL_SHOW_MS` | 20000 | ms | 수신 성공 후 맵에 순찰 경로를 그리는 시간 |
 
 ---
 
@@ -114,7 +123,7 @@
 ```java
 class GameState {
     Phase   phase;            // §5.1
-    Mode    mode;             // §5.2, PLAYING·ESCAPE 안에서 지금 보이는 화면
+    Mode    mode;             // §5.2, PLAYING·ESCAPE 안에서 지금 보이는 화면 (MAP, INSPECT, SAFE, KEYPAD, RADIO, OPENING)
     Difficulty difficulty;    // §5.6, 게임 시작 시 고정
     long    seed;             // 정답·힌트 생성용. 발표 모드에서는 고정 시드 (§8.4)
     Lock[]  locks;            // 금고만: DIAL×3 / 맵: [작은 금고 DIAL, 키패드 문 KEYPAD, 메인 금고 DIAL]
@@ -163,7 +172,7 @@ class Hint {
     String lockId;            // S1, M, K
     HintKind kind;
     String memo;              // LCD용, 7자 이내 (§5.9)
-    String text;              // 화면용 한국어 문구
+    String text;              // 화면용 영어 문구 (12/05: 화면 글자는 영어)
     boolean real;             // DECOY는 false (점수의 힌트 수에 안 셈)
 }
 
@@ -282,8 +291,9 @@ final class GameEvent {
 
 | Mode | 화면 | 들어가기 | 나가기 |
 |---|---|---|---|
-| MAP | 방 (세미 탑뷰) | 시작, 다른 모드에서 나옴 | 조사 물건 앞 가운데 → INSPECT, 금고 앞 → SAFE, 키패드 문 앞 → KEYPAD |
+| MAP | 방 (세미 탑뷰) | 시작, 다른 모드에서 나옴 | 조사 물건 앞 가운데 → INSPECT, 경비원 책상 앞 → RADIO, 금고 앞 → SAFE, 키패드 문 앞 → KEYPAD |
 | INSPECT | 물건 확대 | 조사 물건 앞에서 가운데 | 가운데 → MAP |
+| RADIO | 경비원 책상 무전기 확대 (`obj_c_guard_desk`) | 경비원 책상(`hint=PATROL`) 앞에서 가운데 (`RADIO_ENABLED`) | 수신 성공 → MAP (순찰 경로 표시), 가운데 → MAP |
 | SAFE | 금고 화면 (다이얼) | 잠긴 금고 앞에서 가운데 | 아래 → MAP, 잠금이 풀리면 OPENING |
 | KEYPAD | 키패드 확대 | 잠긴 키패드 문 앞에서 가운데 | 3키 입력 후 판정 → MAP 또는 OPENING, `KEYPAD_IDLE_MS` 무입력 → MAP |
 | OPENING | 금고·문 열림 연출 (약 2초) | 잠금이 풀림 | MAP. 메인 금고면 ESCAPE (`ESCAPE_ENABLED`) |
@@ -421,7 +431,7 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 | EXCLUDE | 답이 없는 쪽 구간 (수집가가 고용한 열쇠공 메모) | `S1 !<40` | 40 아래는 전부 해 봄 |
 | SMUDGE | 키패드 지문 자국 (키패드 화면에서 손전등으로 보임, §5.10) | `K UDC` | — |
 | ORDER | 키패드 누르는 순서 (화살표 표식) | `K C>U>D` | 화살표 그림 |
-| PATROL | 경비원 순찰 경로를 20초간 맵에 점선으로 표시 | — | 순찰 일지 |
+| PATROL | 경비원 순찰 경로를 `PATROL_SHOW_MS`(20초) 동안 맵에 점선으로 표시 | `PATROL` | 무전 도청 성공 (§5.12). `RADIO_ENABLED=false`면 순찰 일지를 조사하면 바로 |
 | DECOY | 단서 없음, 할아버지의 한마디 | — | "잘 왔다" 같은 한 줄 |
 | TENS | 금고만 버전: 금고에 입김 → 십의 자리 | `HINT: 3x` | — |
 
@@ -443,7 +453,7 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 |---|---|---|---|
 | 작은 금고 `safe_small` (DIAL) | workroom | §5.5 | 청진기 획득 (`stethoOwned`) |
 | 키패드 문 `keypad_door` (KEYPAD) | storage ↔ vault | 아래 | vault로 가는 길이 열림 |
-| 메인 금고 `safe_main` (DIAL) | vault | §5.5 | 노트·편지 획득 → ESCAPE |
+| 메인 금고 `safe_main` (DIAL) | vault | §5.5 | 마스터 장부·편지 획득 → ESCAPE ([story.md](story.md) §3.1) |
 
 맵 버전 난이도 (§5.6의 금고만 버전 표와 따로 둠, 잠정):
 
@@ -469,6 +479,16 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 4. 경비원과 거리 < `CATCH_PX` → CAUGHT. 손전등을 끄고 시야에서 벗어나 `GUARD_LOSE_MS`가 지나면 경비원이 놓칩니다.
 5. `corridor`의 `exit`에 닿으면 CLEAR(`escaped=true`). `escapeLeftMs`가 0이면 TIMEOUT.
 6. 지름길 다이얼(뒷문, 숫자 1개)은 우선순위 3입니다 ([story.md §7.3](story.md#73-메인-금고)).
+
+### 5.12 무전 도청 (RADIO, 맵 버전, 우선순위 3)
+
+[story.md](story.md) §6.1 (12/05 채택). 잠금이 아니라 PATROL 힌트를 얻는 화면입니다.
+
+- 판이 시작될 때 목표 주파수 `radioTarget`를 정합니다 (`CODE_MIN`~`CODE_MAX`, 금고 정답과 따로).
+- RADIO 화면에서는 다이얼 값이 주파수입니다. 진동은 쓰지 않고 **피에조 삑 소리**로만 알려 줍니다: 거리 `d = |dial - radioTarget|`에서 세기를 구해 삑 간격(`RADIO_BEEP_MS`)과 음높이(`RADIO_NOTE`)를 정합니다. 피에조 수정 드라이버(길이 지정, §7.3.2)가 있어야 제대로 들리며, 기존 드라이버면 RADIO 대신 순찰 일지로 둡니다 (`RADIO_ENABLED=false`처럼).
+- `d ≤ RADIO_RANGE`로 `RADIO_HOLD_MS` 머물면 수신 성공: 무전 소리(짧은 3음), PATROL 힌트 획득(`hintCount` +1), MAP으로 돌아가 `PATROL_SHOW_MS` 동안 순찰 경로 표시. 범위를 벗어나면 머문 시간을 처음부터 셉니다.
+- 틀린 확정이 없어 의심도 벌점은 없습니다. 다만 맵 위에 서 있는 것과 같아서 경비원·시간은 계속 흐르고, 다이얼을 `NOISE_SPEED`보다 빨리 돌리면 평소처럼 소음(`DIAL_NOISE_PX`)이 납니다.
+- 한 번 성공하면 다시 들어가도 바로 순찰 경로를 다시 보여 줍니다 (`revealed`).
 
 ---
 
@@ -622,6 +642,7 @@ struct piezo_tone {
 | B4 아래 (`Down`) | 아래 항목 | 아래로 걷기 | — | 금고에서 나가기 (맵 버전) | 키 D | 재시작 | 건너뛰기 |
 | B5 왼쪽 (`Left`) | — | 왼쪽으로 걷기 | — | 직전 확정 취소 (의심도 +5, 잠정) | 키 L | 타이틀로 | 이전 글자 |
 
+- RADIO(무전 도청, §5.12): 다이얼로 주파수를 맞추고, 가운데 = 맵으로 돌아가기, 가운데 길게 = 일시정지. 다른 버튼은 쓰지 않습니다.
 - 이니셜 글자는 다이얼(VR)을 돌려 A~Z 중에서 고릅니다.
 - "길게"와 "짧게"를 구분하려면 뗌 이벤트가 필요합니다 (버튼 드라이버 수정, §7.2). 수정 전에는 화면 구석 터치로 일시정지합니다.
 - 드라이버 문자열과 실제 위치가 일치함을 확인했습니다 (12/04). 수정 드라이버의 `id`는 B번호와 같게 맞춥니다.
@@ -641,6 +662,7 @@ struct piezo_tone {
 | Text LCD (키패드) | 1줄: 입력 진행 | `KEYPAD  * * _` |
 | Text LCD (조사) | 1줄: 물건 이름(영문), 2줄: 입김 상태 | `WORKBENCH` / `BREATH 23s` |
 | Text LCD (탈출) | 고정 문구 | `!! ALARM !!` / `RUN TO EXIT` |
+| Text LCD (무전) | 1줄: 주파수 (다이얼 0~99를 88.0~97.9로 보여 줌), 2줄: 신호 막대 8칸 | `RADIO  93.7 MHz` / `SIG ######     ` |
 | 피에조 | TICK 짧은 고음, WARN 저음 2회, SIREN 두 음 반복, OPEN 상승 3음, CLEAR 멜로디 | |
 | 진동 | §5.5 | |
 | 스텝모터 | 금고 열림 회전 | |

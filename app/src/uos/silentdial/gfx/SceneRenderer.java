@@ -72,6 +72,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         tOpen = texture(Art.or(assets, "safe_small_open", Art.safeOpen()));
         tMenu = texture(Art.or(assets, "ui_title_bg", Art.menuBg()));
         tWhite = texture(Art.white());
+        overlay.setLogo(Art.load(assets, "ui_logo"));
         tOverlay = texture(overlay.bitmap);
         overlay.update(source.snapshot());
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOverlay);

@@ -44,6 +44,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         knob = Art.or(ctx.getAssets(), "safe_dial_knob", Art.dialKnob());
         open = Art.or(ctx.getAssets(), "safe_small_open", Art.safeOpen());
         menu = Art.or(ctx.getAssets(), "ui_title_bg", Art.menuBg());
+        overlay.setLogo(Art.load(ctx.getAssets(), "ui_logo"));
         getHolder().addCallback(this);
     }
 

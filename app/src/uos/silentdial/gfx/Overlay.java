@@ -15,7 +15,7 @@ import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 
 /**
- * 글자 층 800×1280 (화면 글은 한국어, game-schema §1). 그림에 글자를 굽지 않는 계약(contract §2)에 따라
+ * 글자 층 800×1280 (화면 글은 영어, game-schema §1 규칙 7). 그림에 글자를 굽지 않는 계약(contract §2)에 따라
  * 글은 모두 여기서 Canvas로 그린다. 내용 키가 바뀔 때만 다시 그려 텍스처로 올린다.
  * 금고 화면은 HUD 없이 보드가 HUD 역할 (reference/README.md 화면 원칙).
  */
@@ -26,14 +26,19 @@ final class Overlay {
             small = text(26, Typeface.NORMAL), mono = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private String key = "";
+    private Bitmap logo;   // ui_logo.png 640×118 (없으면 글자로)
 
-    private static final String[] TITLE_MENU = { "시작", "하는 방법", "기록" };
-    private static final String[] LEVEL_NAME = { "쉬움", "보통", "어려움", "극한" };
+    /** 렌더러가 그림을 불러온 뒤 넣는다. */
+    void setLogo(Bitmap b) { logo = b; key = ""; }
+
+    private static final String[] TITLE_MENU = { "START", "HOW TO PLAY", "RECORDS" };
+    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "EXTREME" };
     private static final String[] INTRO = {
-            "새벽 두 시, 문 닫힌 사무실.",
-            "금고 세 개, 다이얼은 손끝으로만 읽힌다.",
-            "경비원이 다가오면 불을 끄고 숨을 죽여라.",
-            "들키지 말 것. 그리고 빨리.",
+            "2 a.m. Grandfather's sealed workshop.",
+            "Three safes. The last one holds his ledger:",
+            "how to open every safe he ever built.",
+            "At dawn the collector takes it all.",
+            "Feel the dial. Kill the light. Don't get seen.",
     };
 
     Overlay() {
@@ -79,22 +84,22 @@ final class Overlay {
         switch (s.phase) {
             case BOOT:
             case TITLE: drawTitle(s); break;
-            case HOW_TO: drawHowTo(); break;
-            case RANKING: drawRanking(s, 360); hint("가운데: 돌아가기"); break;
-            case DIFFICULTY: drawDifficulty(s); break;
-            case INTRO: drawIntro(); break;
+            case HOW_TO: panel(); drawHowTo(); break;
+            case RANKING: panel(); drawRanking(s, 360); hint("CENTER: BACK"); break;
+            case DIFFICULTY: panel(); drawDifficulty(s); break;
+            case INTRO: panel(); drawIntro(); break;
             case READY:
-                c.drawText("준비", 400, 560, title);
+                c.drawText("GET READY", 400, 560, title);
                 c.drawText(String.valueOf(Math.max(1, (s.readyLeftMs + 999) / 1000)), 400, 680, title);
-                c.drawText("손전등 센서(CDS)를 가리지 마세요", 400, 800, mid);
+                c.drawText("Keep the light sensor (CDS) uncovered", 400, 800, mid);
                 break;
             case PLAYING: drawPlaying(s); break;
             case PAUSED:
                 dim(0xb0000000);
-                c.drawText("일시정지", 400, 520, title);
-                c.drawText("가운데  계속", 400, 640, mid);
-                c.drawText("아래  처음부터 다시", 400, 700, mid);
-                c.drawText("왼쪽  타이틀로", 400, 760, mid);
+                c.drawText("PAUSED", 400, 520, title);
+                c.drawText("CENTER   Resume", 400, 640, mid);
+                c.drawText("DOWN   Restart", 400, 700, mid);
+                c.drawText("LEFT   Title", 400, 760, mid);
                 break;
             case RESULT: drawResult(s); break;
             default: break;
@@ -103,36 +108,45 @@ final class Overlay {
     }
 
     private void drawTitle(RenderSnapshot s) {
-        c.drawText("사일런트 다이얼", 400, 420, title);
-        small.setColor(0xff9aa3ad);
-        c.drawText("SILENT DIAL", 400, 470, small);
+        // ui_title_bg는 위쪽(0~280)을 로고, 아래쪽(1050~)을 글자 자리로 비워 둠 (PR #29)
+        if (logo != null) c.drawBitmap(logo, (800 - logo.getWidth()) / 2f, 120, null);
+        else c.drawText("SILENT DIAL", 400, 200, title);
+        fill.setColor(0x99000000);
+        c.drawRect(0, 1030, 800, 1280, fill);
+        for (int i = 0; i < TITLE_MENU.length; i++) menuItem(TITLE_MENU[i], 1095 + i * 62, i == s.menuIndex);
+        small.setColor(0xff8a929c);
+        c.drawText("UP/DOWN: SELECT   CENTER: OK", 400, 1262, small);
         small.setColor(0xffe8e6e1);
-        for (int i = 0; i < TITLE_MENU.length; i++) menuItem(TITLE_MENU[i], 720 + i * 90, i == s.menuIndex);
-        hint("위·아래: 고르기   가운데: 확정");
-        if (s.presentation) { small.setColor(0xffd8c08a); c.drawText("발표 모드", 400, 1080, small); small.setColor(0xffe8e6e1); }
+        if (s.presentation) { small.setColor(0xffd8c08a); c.drawText("PRESENTATION MODE", 400, 290, small); small.setColor(0xffe8e6e1); }
+    }
+
+    /** 메뉴 화면은 밝은 타이틀 그림 위라서 글자 뒤에 어두운 판을 깐다. */
+    private void panel() {
+        fill.setColor(0xcc0c0d10);
+        c.drawRoundRect(new RectF(40, 170, 760, 1190), 24, 24, fill);
     }
 
     private void drawHowTo() {
-        c.drawText("하는 방법", 400, 260, big);
+        c.drawText("HOW TO PLAY", 400, 260, big);
         String[] lines = {
-                "다이얼을 돌리면 정답에 가까울수록 진동이 달라집니다.",
-                "맞다고 느끼면 가운데 버튼으로 확정.",
-                "빨리 돌리면 소리가 나고 경비원이 빨리 옵니다.",
-                "LED가 다 차면 경비원이 보는 중:",
-                "  CDS를 손으로 가리고 다이얼을 멈추세요.",
-                "금고에 입김을 불면 숫자의 십의 자리가 보입니다.",
-                "위 버튼: 청진기 (잠깐 쉬운 진동 + 정답에서 딸깍)",
-                "왼쪽 버튼: 방금 확정 취소",
-                "가운데 길게: 일시정지",
+                "Turn the dial. The vibration changes near the code.",
+                "Press CENTER when you think it is right.",
+                "Turning fast makes noise. The guard comes sooner.",
+                "All LEDs lit = the guard is watching:",
+                "  cover the light sensor and stop the dial.",
+                "Breathe on the safe to see the tens digit.",
+                "UP: stethoscope (easier vibration + click)",
+                "LEFT: undo the last number",
+                "Hold CENTER: pause",
         };
-        Paint p = new Paint(small); p.setTextAlign(Paint.Align.LEFT); p.setTextSize(28);
+        Paint p = new Paint(small); p.setTextAlign(Paint.Align.LEFT); p.setTextSize(26);
         for (int i = 0; i < lines.length; i++) c.drawText(lines[i], 70, 380 + i * 62, p);
-        hint("가운데: 돌아가기");
+        hint("CENTER: BACK");
     }
 
     private void drawRanking(RenderSnapshot s, float top) {
-        c.drawText("기록 TOP 5", 400, top - 90, big);
-        if (s.ranking == null || s.ranking.isEmpty()) { c.drawText("아직 기록이 없습니다", 400, top + 40, mid); return; }
+        c.drawText("TOP 5", 400, top - 90, big);
+        if (s.ranking == null || s.ranking.isEmpty()) { c.drawText("No records yet", 400, top + 40, mid); return; }
         Paint p = new Paint(mid); p.setTypeface(Typeface.MONOSPACE);
         for (int i = 0; i < s.ranking.size(); i++) {
             Ranking.Entry e = s.ranking.get(i);
@@ -142,26 +156,27 @@ final class Overlay {
     }
 
     private void drawDifficulty(RenderSnapshot s) {
-        c.drawText("난이도", 400, 300, big);
+        c.drawText("DIFFICULTY", 400, 300, big);
         Difficulty[] ds = Difficulty.values();
         for (int i = 0; i < ds.length; i++) {
             int n = 0; for (int d : ds[i].digits) n += d;
             menuItem(LEVEL_NAME[i], 480 + i * 130, i == s.menuIndex);
             small.setColor(0xff9aa3ad);
-            c.drawText("숫자 " + n + "개 · " + ds[i].timeLimitSec / 60 + "분" + (ds[i].timeLimitSec % 60 > 0 ? " " + ds[i].timeLimitSec % 60 + "초" : ""), 400, 528 + i * 130, small);
+            c.drawText(n + (n == 1 ? " number" : " numbers") + " · " + ds[i].timeLimitSec / 60 + " min" + (ds[i].timeLimitSec % 60 > 0 ? " " + ds[i].timeLimitSec % 60 + " s" : ""), 400, 528 + i * 130, small);
             small.setColor(0xffe8e6e1);
         }
-        hint("위·아래: 고르기   가운데: 확정   왼쪽: 뒤로");
+        hint("UP/DOWN: SELECT   CENTER: OK   LEFT: BACK");
     }
 
     private void drawIntro() {
-        for (int i = 0; i < INTRO.length; i++) c.drawText(INTRO[i], 400, 500 + i * 70, mid);
-        hint("가운데: 시작");
+        Paint p = new Paint(mid); p.setTextSize(30);   // 영어 문장이 길어서 한 단계 작게
+        for (int i = 0; i < INTRO.length; i++) c.drawText(INTRO[i], 400, 470 + i * 64, p);
+        hint("CENTER: START");
     }
 
     private void drawPlaying(RenderSnapshot s) {
         if (s.mode == Mode.OPENING) {
-            c.drawText(s.lockIndex + 1 < s.lockCount ? "금고 " + (s.lockIndex + 1) + " 열림" : "마지막 금고 열림", 400, 240, big);
+            c.drawText(s.lockIndex + 1 < s.lockCount ? "SAFE " + (s.lockIndex + 1) + " OPEN" : "THE LEDGER", 400, 240, big);
             return;
         }
         // 지금 몇 번째 금고인지만 작은 점으로 (나머지 정보는 보드 LCD·FND)
@@ -177,7 +192,7 @@ final class Overlay {
         }
         if (s.stethoActive) {
             Paint p = new Paint(small); p.setColor(0xffd8c08a);
-            c.drawText("청진기", 400, 190, p);
+            c.drawText("STETHOSCOPE", 400, 190, p);
         }
         if (!s.kernelButtons) {   // 버튼 드라이버 수정 전: 오른쪽 위 구석 터치로 일시정지
             fill.setColor(0x66e8e6e1);
@@ -187,20 +202,20 @@ final class Overlay {
 
     private void drawResult(RenderSnapshot s) {
         dim(0xc0000000);
-        String head = s.outcome == Outcome.CLEAR ? "금고를 모두 열었다" : s.outcome == Outcome.CAUGHT ? "들켰다" : "시간이 다 됐다";
+        String head = s.outcome == Outcome.CLEAR ? "You kept the ledger safe" : s.outcome == Outcome.CAUGHT ? "Caught. The ledger is lost" : "Dawn. The wreckers are here";
         c.drawText(head, 400, 300, big);
-        c.drawText(s.score + "점", 400, 420, title);
+        c.drawText(s.score + " pts", 400, 420, title);
         if (s.rankEntry) {
-            c.drawText("기록에 이름을 남기세요", 400, 580, mid);
+            c.drawText("New record! Enter your initials", 400, 580, mid);
             StringBuilder b = new StringBuilder(s.initials);
             b.append(s.currentLetter);
             while (b.length() < 3) b.append('_');
             Paint p = new Paint(title); p.setTypeface(Typeface.MONOSPACE);   // setLetterSpacing은 API 21
             c.drawText(b.charAt(0) + " " + b.charAt(1) + " " + b.charAt(2), 400, 700, p);
-            hint("다이얼: 글자   가운데: 확정   왼쪽: 지우기   아래: 건너뛰기");
+            hint("DIAL: LETTER  CENTER: OK  LEFT: DEL  DOWN: SKIP");
         } else {
             drawRanking(s, 640);
-            hint("가운데: 타이틀로");
+            hint("CENTER: TITLE");
         }
     }
 
@@ -224,14 +239,14 @@ final class Overlay {
         c.drawRoundRect(new RectF(30, 1170, 390, 1260), 18, 18, fill);
         fill.setColor(0x80303540);
         c.drawRoundRect(new RectF(410, 1170, 770, 1260), 18, 18, fill);
-        c.drawText(s.lightCovered ? "손전등 켜기" : "손전등 가리기", 210, 1228, mid);
-        c.drawText("입김", 590, 1228, mid);
+        c.drawText(s.lightCovered ? "LIGHT ON" : "COVER LIGHT", 210, 1228, mid);
+        c.drawText("BREATHE", 590, 1228, mid);
     }
 
     private void menuItem(String label, float y, boolean selected) {
         if (selected) {
             fill.setColor(0x33e8e6e1);
-            c.drawRoundRect(new RectF(220, y - 52, 580, y + 20), 14, 14, fill);
+            c.drawRoundRect(new RectF(220, y - 46, 580, y + 16), 14, 14, fill);
         }
         Paint p = selected ? big : mid;
         c.drawText(label, 400, y, p);
