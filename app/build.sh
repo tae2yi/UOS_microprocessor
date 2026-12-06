@@ -4,7 +4,10 @@
 # Windows (Git Bash): ANDROID_HOME, ANDROID_NDK(…/ndk/25.x), JAVA_HOME(JDK 11)을 지정
 # 사용: sh build.sh          → app/silentdial.apk
 #       sh build.sh install  → 빌드 후 adb install -r 과 실행
-# 그림: ../art/render/*.png 를 assets/art/ 로, 글꼴 fonts/*.ttf 를 assets/font/ 로, 좌표표 ../art/map/*.csv, ../art/inspect/inspect.csv 를 assets/map/ 으로
+#       sh build.sh emu      → 장치 라이브러리(armeabi-v7a)를 뺀 silentdial_emu.apk 를 만들어 에뮬레이터(x86_64 등)에 설치·실행
+#                              (보드가 아니라서 화면·소리만 돈다. 여러 대면 ANDROID_SERIAL 로 고름)
+# 환경 변수: SD_ART = art 폴더 (기본 ../art. 다른 작업 폴더의 그림·소리·모델로 빌드할 때)
+# 그림: $ART/render/*.png 를 assets/art/ 로, 글꼴 fonts/*.ttf 를 assets/font/ 로, 좌표표 $ART/map/*.csv, $ART/inspect/inspect.csv 를 assets/map/ 으로
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -24,6 +27,8 @@ APKSIGNER() { "$JAVA" -jar "$BT/lib/apksigner.jar" "$@"; }
 # Windows의 python3는 Store 안내 껍데기일 수 있음 → 되는 쪽을 씀
 PY=python3; "$PY" -c "" 2>/dev/null || PY=py
 KS=${KEYSTORE:-$HOME/.android/debug.keystore}
+ART=${SD_ART:-../art}
+[ -x "$SDK/platform-tools/adb" ] || [ -x "$SDK/platform-tools/adb.exe" ] && PATH="$SDK/platform-tools:$PATH"
 
 rm -rf build/apk && mkdir -p build/apk/classes build/apk/dex build/apk/root/lib/armeabi-v7a build/apk/assets/art build/apk/assets/map
 
@@ -38,26 +43,29 @@ echo "[2/5] Java → dex"
 D8 --min-api 19 --lib "$JAR" --output build/apk/dex $(find build/apk/classes -name '*.class')
 
 echo "[3/5] 그림"
-if ls ../art/render/*.png >/dev/null 2>&1; then
+if ls $ART/render/*.png >/dev/null 2>&1; then
     if [ -f ../tools/check_assets.py ]; then "$PY" ../tools/check_assets.py || { echo "check_assets 실패" >&2; exit 1; }; fi
-    cp ../art/render/*.png build/apk/assets/art/
+    cp $ART/render/*.png build/apk/assets/art/
 fi
 echo "    $(ls build/apk/assets/art | wc -l | tr -d ' ')장"
 # 맵 좌표표 (없으면 앱은 금고만 버전)
-if [ -f ../art/map/objects.csv ]; then
-    cp ../art/map/rooms.csv ../art/map/objects.csv build/apk/assets/map/
-    [ -f ../art/inspect/inspect.csv ] && cp ../art/inspect/inspect.csv build/apk/assets/map/
-    for f in camera lens; do [ -f ../art/map/$f.csv ] && cp ../art/map/$f.csv build/apk/assets/map/; done
+if [ -f $ART/map/objects.csv ]; then
+    cp $ART/map/rooms.csv $ART/map/objects.csv build/apk/assets/map/
+    [ -f $ART/inspect/inspect.csv ] && cp $ART/inspect/inspect.csv build/apk/assets/map/
+    for f in camera lens; do [ -f $ART/map/$f.csv ] && cp $ART/map/$f.csv build/apk/assets/map/; done
 fi
 # 글꼴 (OFL, fonts/CREDITS.md)
 if ls fonts/*.ttf >/dev/null 2>&1; then mkdir -p build/apk/assets/font && cp fonts/*.ttf build/apk/assets/font/; fi
+# 소리 (art/audio/*.ogg → assets/audio, art/audio/README.md)와 3D 캐릭터 (art/model/* → assets/model, contract §3.9)
+if ls $ART/audio/*.ogg >/dev/null 2>&1; then mkdir -p build/apk/assets/audio && cp $ART/audio/*.ogg build/apk/assets/audio/; fi
+if ls $ART/model/*.sdm >/dev/null 2>&1; then mkdir -p build/apk/assets/model && cp $ART/model/*.sdm $ART/model/*.png build/apk/assets/model/; fi
 # 인트로 영상 (media/CREDITS.md). MediaPlayer가 assets에서 바로 열도록 압축하지 않음 (aapt -0 mp4)
 if ls media/*.mp4 >/dev/null 2>&1; then mkdir -p build/apk/assets/video && cp media/*.mp4 build/apk/assets/video/; fi
 
 echo "[4/5] apk"
-"$BT"/aapt package -f -0 mp4 -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
+"$BT"/aapt package -f -0 mp4 -0 ogg -M AndroidManifest.xml -A build/apk/assets -I "$JAR" -F build/apk/unsigned.apk
 (cd build/apk/dex && "$BT"/aapt add ../unsigned.apk classes.dex >/dev/null)
-(cd build/apk/root && "$BT"/aapt add ../unsigned.apk lib/armeabi-v7a/libsilentdial.so >/dev/null)
+[ "$1" = "emu" ] || (cd build/apk/root && "$BT"/aapt add ../unsigned.apk lib/armeabi-v7a/libsilentdial.so >/dev/null)
 "$BT"/zipalign -f 4 build/apk/unsigned.apk build/apk/aligned.apk
 
 echo "[5/5] 서명"
@@ -66,9 +74,15 @@ if [ ! -f "$KS" ]; then
   [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias androiddebugkey \
     -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
 fi
-APKSIGNER sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out silentdial.apk build/apk/aligned.apk
-ls -l silentdial.apk
+APK=silentdial.apk; [ "$1" = "emu" ] && APK=silentdial_emu.apk
+APKSIGNER sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out $APK build/apk/aligned.apk
+ls -l $APK
 
+if [ "$1" = "emu" ]; then
+    # 새 안드로이드는 targetSdk 19 앱 설치를 막으므로 풀어서 넣는다
+    adb install -r --bypass-low-target-sdk-block $APK || adb install -r $APK
+    adb shell am start -n uos.silentdial/.MainActivity
+fi
 if [ "$1" = "install" ]; then
     adb install -r silentdial.apk
     adb shell am start -n uos.silentdial/.MainActivity

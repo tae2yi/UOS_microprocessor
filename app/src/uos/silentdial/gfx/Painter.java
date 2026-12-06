@@ -40,6 +40,18 @@ interface Painter {
     /** 고리 (소음 원). */
     void ring(float cx, float cy, float r, int argb);
 
+    /** 부드러운 타원 빛·그늘 (가운데가 argb, 가장자리로 투명). additive면 더하기 (빛). */
+    void glow(float cx, float cy, float rx, float ry, int argb, boolean additive);
+
+    /** 부드러운 점 n개를 한 번에 (먼지·불티). v = [x, y, 반지름, 알파] × n, 색 rgb. Canvas는 원으로. */
+    void blobs(float[] v, int n, int rgb, boolean additive);
+
+    /** 3D 캐릭터 모델 (GL만, assets/model/<name>.sdm). 없으면 null → 스프라이트로 그린다. */
+    Sdm model(String name);
+
+    /** beginRoom 이후: 모델을 지금 패스(색·노멀·깊이)에 그린다. 위치·방향·키프레임은 Actor에서. */
+    void drawModel(Actor a);
+
     /** 장면을 손전등 빛으로 덮을 준비: 이후 그리는 것은 endLit()에서 한꺼번에 빛을 입는다. lightOn=false면 흑백. */
     void beginLit(boolean lightOn);
 
@@ -86,6 +98,7 @@ interface Painter {
         float gx, gy, gdx, gdy;      // 경비원 렌즈 위치와 화면 방향
         float pLensVis, gLensVis;    // 렌즈 반짝임이 보이는지 (등을 보이면 몸에 가려 0)
         boolean on;                  // 플레이어 손전등 켜짐
+        float dark;                  // 꺼진 정도 0..1 (GFX_DARK_FADE_MS 동안 부드럽게): 발 둘레 GFX_DARK_RADIUS_M 밖의 밤 빛을 줄임
         boolean guard;               // 경비원이 같은 방
         float red;                   // 탈출 중 붉은 톤 0..1
         float fade;                  // 문 지날 때 검게 0..1
@@ -95,5 +108,19 @@ interface Painter {
         MapCamera cam;
         float scrollX, scrollY;
         boolean roomDepth;           // 방 깊이 그림이 있음 (빈 곳 = 방 밖)
+        // 아래는 GL만 (Canvas는 무시)
+        String ambient;              // 밤 빛 그림 이름 (bg_room_<room>_a), 없으면 null → 방 그림 × 푸른 20%
+        float ambientGain = 1;
+        float zoom = 1, viewCx = 400, viewCy = 640, viewOffX, viewOffY;   // 화면 = 가운데 + (G버퍼 − 가운데) × zoom + off
+        float time;                  // 초 (빛줄기 일렁임, 필름 잡음)
+        final float[] pHit = new float[3];   // 플레이어 빛줄기 가운데가 닿는 곳 (월드 m): 따뜻한 되비침
+        boolean pModel, gModel;      // 3D 캐릭터로 그림 (발밑 그림자를 빛 셰이더가 만듦)
+        float pLensD, gLensD;        // 렌즈의 깊이 (m): 가구·몸에 가려지면 렌즈 번짐을 끔
+        float seen;                  // 들키는 중: 붉은 비네트 0..1
+        float flash;                 // 잡히는 순간: 경비원 빛으로 하얗게 0..1
+        int coneRgb = 0xffffff;      // 경비원 시야 색과 세기 (0이면 안 그림)
+        float cone, coneCos = 0.82f, coneRange = 380;
+        float gGameX, gGameY, gFwdX = 1, gFwdY;   // 경비원 위치·보는 방향 (게임 좌표: 시야 판정과 같은 좌표로 그리려고)
+        float hiX, hiY, hiW, hiH, hiK;            // 가까운 물건의 발자국 (게임 좌표: 가운데, 반폭·반높이)과 강조 세기 0..1
     }
 }

@@ -38,8 +38,7 @@ public final class MapHints {
     private static final HintKind[][][] KINDS = {
             { { HintKind.RANGE, HintKind.DIGIT }, { HintKind.RANGE, HintKind.DIGIT } },
             { { HintKind.RANGE, HintKind.DIGIT }, { HintKind.RANGE, HintKind.RELATION } },
-            { { HintKind.DIGIT, HintKind.EXCLUDE }, { HintKind.RELATION, HintKind.EXCLUDE } },
-            { { HintKind.EXCLUDE, HintKind.RANGE }, { HintKind.RELATION, HintKind.EXCLUDE } },
+            { { HintKind.EXCLUDE, HintKind.RANGE }, { HintKind.RELATION, HintKind.EXCLUDE } },   // HARD (예전 EXTREME 줄)
     };
 
     private static final String[] DECOY_LINES = {

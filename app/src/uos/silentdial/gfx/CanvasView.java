@@ -43,6 +43,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
     private final MapScene mapScene;
     private final CanvasPainter painter = new CanvasPainter();
     private final Bitmap knob, fallbackBg, fallbackOpen;
+    private final SafeFx safeFx = new SafeFx();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix m = new Matrix();
@@ -127,7 +128,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.clipRect(0, 0, 800, 1280);
         painter.c = c;
 
-        boolean mapView = mapScene != null && mapScene.handles(s);
+        boolean mapView = mapScene != null && mapScene.handles(s, now);
         boolean safeScene = !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
                 || s.phase == Phase.READY || s.phase == Phase.RESULT);
         float k = 1 - (float) Math.exp(-dt * 8);
@@ -139,7 +140,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         red += ((playing ? (s.watching ? 1f : s.guardLevel >= 3 ? 0.35f : 0f) : 0f) - red) * k;
 
         if (mapView) mapScene.draw(painter, s, now, dt);
-        else if (safeScene) drawSafe(c, s, dt);
+        else if (safeScene) drawSafe(c, s, now, dt);
         else stage.drawBackground(painter, s, now);
         stage.preload(painter, s);
 
@@ -156,6 +157,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             c.drawRect(0, 0, 800, 1280, fx);
         }
         fx.setShader(null);
+        if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
 
         if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.stethoActive && s.mode == Mode.SAFE) {
             fx.setColor(0xcc404040); c.drawRect(300, 210, 500, 218, fx);
@@ -169,12 +171,16 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.restore();
     }
 
-    private void drawSafe(Canvas c, RenderSnapshot s, float dt) {
+    private void drawSafe(Canvas c, RenderSnapshot s, long now, float dt) {
         boolean main = s.map && "safe_main".equals(s.safeName);
         Bitmap bg = img(main ? "safe_main_bg" : "safe_small_bg");
         if (bg == null) bg = fallbackBg;
         float target = -s.dialValue * 360f / (GameConfig.DIAL_MAX + 1);
-        shownAngle += (target - shownAngle) * (1 - (float) Math.exp(-dt * 25));
+        safeFx.update(s, now, dt, target);   // 다이얼 스프링과 카메라 (GL 쪽과 같은 값)
+        shownAngle = safeFx.angle;
+        float z = safeFx.zoom, cx = safeFx.camX, cy = safeFx.camY;
+        float bx = cx - SafeFx.ART_CX * z, by = cy - SafeFx.ART_CY * z, bw = SafeFx.ART_W * z, bh = SafeFx.ART_H * z;
+        cache.remove(main ? "safe_small_bg" : "safe_main_bg");   // 큰 그림(1200×1920)은 한 번에 하나만
         paint.setColorFilter(gray > 0.01f || dark > 0.01f ? dimFilter(gray, dark, 0xffffffff) : null);
 
         float sx = 1, extraAngle = 0;
@@ -186,14 +192,16 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             extraAngle = -540 * e;
         }
         m.reset();
-        m.setScale(sx * 800f / bg.getWidth(), 1280f / bg.getHeight());
+        m.setScale(bw / bg.getWidth(), bh / bg.getHeight());
+        m.postTranslate(bx, by);
+        m.postScale(sx, 1);
         c.drawBitmap(bg, m, paint);
         m.reset();
-        float ks = 400f / knob.getWidth();
+        float ks = SafeFx.KNOB_D * z / knob.getWidth();
         m.postTranslate(-knob.getWidth() / 2f, -knob.getHeight() / 2f);
         m.postRotate(shownAngle + extraAngle);
         m.postScale(ks * sx, ks);
-        m.postTranslate(400 * sx, 620);
+        m.postTranslate((cx + safeFx.knobDx) * sx, cy + safeFx.knobDy);
         c.drawBitmap(knob, m, paint);
         paint.setColorFilter(null);
     }
@@ -311,14 +319,19 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         public void endLit(Light l) {
             litGray = false;
             int sc = c.saveLayer(0, 0, 800, 1280, null, Canvas.ALL_SAVE_FLAG);
-            c.drawColor(l.on ? 0xd6000000 : 0xbc000000);
+            // 켜짐 0xd6 → 꺼짐 (1 − GFX_DARK_FAR)까지 어둡게 (l.dark로 부드럽게)
+            c.drawColor((int) (0xd6 + (255 * (1 - GameConfig.GFX_DARK_FAR) - 0xd6) * l.dark) << 24);
             if (l.on) {
                 cut.setShader(new RadialGradient(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
                 c.drawCircle(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, cut);
                 cone(l.px, l.py, l.pdx, l.pdy, 560, 25);
-            } else {   // 꺼져 있어도 발밑 약 1m는 희미하게 (걸을 수는 있게)
-                cut.setShader(new RadialGradient(l.bodyX, l.bodyY + 40, 110, 0x58000000, 0x00000000, Shader.TileMode.CLAMP));
-                c.drawCircle(l.bodyX, l.bodyY + 40, 110, cut);
+            }
+            if (l.dark > 0.02f) {   // 꺼지면 발 둘레 GFX_DARK_RADIUS_M만 희미하게 (걸을 수는 있게), 그 밖은 거의 검정
+                float rad = GameConfig.GFX_DARK_RADIUS_M * (l.cam != null ? l.cam.ppm : 90f);
+                int a0 = (int) (0x70 * l.dark), a1 = (int) (0x40 * l.dark);
+                cut.setShader(new RadialGradient(l.bodyX, l.bodyY + 40, rad, new int[] { a0 << 24, a1 << 24, 0x00000000 },
+                        new float[] { 0f, 0.5f, 1f }, Shader.TileMode.CLAMP));
+                c.drawCircle(l.bodyX, l.bodyY + 40, rad, cut);
             }
             if (l.guard) cone(l.gx, l.gy, l.gdx, l.gdy, GameConfig.GUARD_VIEW_DIST, GameConfig.GUARD_VIEW_ANGLE / 2f);
             cut.setShader(null);
@@ -363,6 +376,20 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             solid.setShader(null);
             c.restore();
         }
+
+        public void glow(float cx, float cy, float rx, float ry, int argb, boolean additive) { blob(cx, cy, rx, ry, argb, 0); }
+
+        public void blobs(float[] v, int n, int rgb, boolean additive) {
+            solid.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < n; i++) {
+                solid.setColor(((int) (Math.min(1f, v[i * 4 + 3]) * 160) << 24) | (rgb & 0xffffff));
+                c.drawCircle(v[i * 4], v[i * 4 + 1], v[i * 4 + 2] * 0.6f, solid);
+            }
+        }
+
+        // Canvas는 3D 캐릭터 없이 스프라이트만
+        public Sdm model(String name) { return null; }
+        public void drawModel(Actor a) {}
 
         // Canvas는 깊이 그림을 쓰지 않음: 사람은 늘 방 그림 위에 (대체 렌더러)
         public void beginRoom(uos.silentdial.core.MapCamera cam, float scrollX, float scrollY, String depth) {}

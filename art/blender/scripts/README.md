@@ -7,9 +7,10 @@
 ```
 python3 tools/check_assets.py                # art/ 검사 (에셋 PR 전에 꼭)
 python3 tools/check_assets.py --strict       # 표에서 가리키는 그림이 하나라도 없으면 실패 (최종 확인)
-python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 50여 개 실패, 노멀맵·카메라 B 포함)
+python3 tools/test_check_assets.py -v        # 검사기 시험 (예시 통과 + 일부러 틀린 예시 60여 개 실패, 노멀맵·카메라 B·밤 분위기 층 포함)
 
-python3 tools/render.py room workroom        # art/blender/room_workroom.blend → bg_room_workroom.png + _n + _z, camera.csv 의 workroom 줄
+python3 tools/render.py room workroom        # art/blender/room_workroom.blend → bg_room_workroom.png + _n + _z + _a(밤 분위기 층), camera.csv 의 workroom 줄
+python3 tools/render.py room workroom --only-ambient      # 밤 분위기 층(_a)만 다시 (조명만 고쳤을 때. 색·노멀·깊이·좌표표는 그대로)
 python3 tools/render.py room workroom --sync-footprints   # objects.csv 의 x, y, w, h 도 블렌더 물체에서 다시 씀
 python3 tools/render.py still art/blender/safe_small.blend safe_small_bg
 python3 tools/render.py selftest             # 카메라 B·노멀·깊이 자체 시험 (임시 폴더)
@@ -67,24 +68,29 @@ python3 tools/render.py selftest             # 카메라 B·노멀·깊이 자�
 ```
 blender -b --factory-startup -P art/blender/scripts/build_safe.py -- small      # → art/blender/safe_small.blend
 blender -b --factory-startup -P art/blender/scripts/build_safe.py -- main       # → art/blender/safe_main.blend
-py tools/render.py still art/blender/safe_small.blend safe_small_bg            # 장면 이름 = 그림 이름
-py tools/render.py still art/blender/safe_small.blend safe_small_open
-py tools/render.py still art/blender/safe_small.blend safe_dial_knob
-py tools/render.py still art/blender/safe_main.blend safe_main_bg
-py tools/render.py still art/blender/safe_main.blend safe_main_open
+py tools/render.py still art/blender/safe_small.blend safe_small_bg --samples 256      # 장면 이름 = 그림 이름
+py tools/render.py still art/blender/safe_small.blend safe_small_open --samples 256
+py tools/render.py still art/blender/safe_small.blend safe_dial_knob --samples 256
+py tools/render.py still art/blender/safe_main.blend safe_main_bg --samples 256
+py tools/render.py still art/blender/safe_main.blend safe_main_open --samples 256
 blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
     art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
 blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- --all art/preview/safes.jpg
 ```
 
-- 배경 장면은 1px = 1mm, 다이얼 중심이 월드 원점이고 화면 픽셀 (400, 620)입니다.
-- **손잡이 그림의 약속:** 512×512 캔버스를 손잡이 원이 꽉 채우고(지름 504px, 가장자리 4px 여유), 앱은 이 캔버스 전체를 지름 400px로 줄여 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
-- 손잡이는 정면에서 고르게 비춰서 돌려도 빛 방향이 어색하지 않습니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다 (둥글어서 돌려도 그림자가 같음).
-- 링 안쪽 반지름은 207px라 손잡이(200px)와 링 사이에 7px 어두운 홈이 보입니다.
-- 메인 금고(`main`)는 같은 다이얼 자리와 링 안쪽 반지름에 두꺼운 문, 문 둘레 테두리, 왼쪽 큰 경첩 2개, 리벳, 글씨 없는 이름판, 다이얼 아래 바퀴 손잡이를 더했습니다. 손잡이 그림(`safe_dial_knob.png`)은 두 금고가 같이 씁니다.
-- 열린 그림(`safe_*_open`)은 닫힌 문을 그대로 만든 뒤 왼쪽 경첩 축으로 70° 돌립니다. 원근 카메라로 살짝 위에서 내려다보므로 닫힌 그림과 구도가 다릅니다 (스토리보드 sb_12 구도). 문 옆면에는 잠금 막대가 보입니다.
-- 열린 그림의 빛은 오른쪽 위 손전등(스포트; 열린 문이 왼쪽 빛을 가림), 문 바깥면을 비추는 왼쪽 앞 빛, 금고 천장의 은은한 빛입니다.
-- 작은 금고 선반에는 청진기, 메인 금고 선반에는 노트(가죽 표지, 고무줄)와 밀랍 봉인 편지 봉투가 있고 글씨는 없습니다. 메인 금고 선반 아래에는 서랍 두 칸이 있습니다.
+- **모습 (12/06 다시 만듦):** 밤의 작업실에서 손전등으로 비춘 오래된 금고. 초록 에나멜 칠이 모서리와 군데군데 벗겨져 붉은 밑칠·쇠·녹이 보이고, 다이얼 둘레에는 둥글게 긁힌 자국과 기름 묻어 번들거리는 곳, 틈에는 때와 먼지가 있습니다. 황동은 변색되고 닳은 곳만 반짝입니다. 재질은 모두 노드로 만든 절차적 재질이라 외부 텍스처가 필요 없습니다 (`mat_paint`, `mat_metal`, `mat_enamel`). 모서리 닳음은 Bevel 노드 + Pointiness, 구석의 때는 AO 노드로 잡습니다.
+- **좌표:** "배치 px" = 화면 800×1280 기준 좌표, 1 배치 px = 1mm, 다이얼 중심이 월드 원점이고 배치 px (400, 620)입니다.
+- **닫힌 그림은 화면보다 큽니다: 1200×1920** (배치 × 1.5, `BG_SCALE`). 그림 픽셀로 다이얼 중심 (600, 930), 손잡이 자리 지름 600px, 링 안쪽 반지름 310.5px. 앱이 이 그림을 1.25배쯤 확대해 800×1280 창으로 보고 카메라를 움직입니다 (`app/.../gfx/SafeFx.java` 의 상수, contract §3.1). `preview_safe.py --all` 의 가운데 칸이 앱 화면에 보이는 모습입니다 (`APP_ZOOM`, `APP_DIAL_Y` 를 SafeFx 와 같게).
+- 닫힌 그림 카메라는 정면의 약한 원근(거리 1.8m)입니다. 카메라 축이 문에 수직이고 다이얼 링 안쪽 테 높이에서 정확히 1px = 1mm 라, 다이얼 자리는 찌그러지지 않은 원이고 리벳·손잡이 옆면만 살짝 보입니다.
+- 빛: 보는 사람 쪽 왼쪽 위의 따뜻한 손전등(좁은 중심 + 넓은 주변 스포트), 오른쪽 아래에서 스치는 희미한 찬 빛. 가장자리는 어둠으로 잦아듭니다. 필름 그레인은 장면 속성 `sd_grain` 을 `render.py still` 이 읽어 렌더 뒤에 더합니다 (씨앗 고정, 어두운 그러데이션의 띠도 가려 줌).
+- **손잡이 그림의 약속:** 640×640 캔버스를 손잡이 원이 꽉 채우고(지름 630px, 가장자리 5px 여유), 앱은 이 캔버스 전체를 배치 지름 400px로 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
+- 손잡이: 황동 테, 비스듬한 검은 에나멜 눈금 띠(새겨서 크림색으로 채운 눈금 100개와 10마다 숫자), 톱니 낸 황동 손잡이. 빛은 축을 둘러싼 고리 모양이라(가까운 고리·먼 고리·낮은 고리) 돌려도 빛 방향이 어색하지 않습니다. 축 바로 위의 빛은 평평한 면이 하얗게 날아가서 쓰지 않고, 손전등이 비친 반짝임은 앱이 화면에 고정해 덧그립니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다.
+- 다이얼 자리: 나사 8개로 고정한 받침 테 → 볼록한 바깥 벽 → 윗면 → 안쪽 빗면 → 깎아 낸 안쪽 턱(반지름 207px) → 우묵한 바닥. 위쪽 고정 눈금은 빗면에 새긴 검은 화살표입니다. 손잡이(그림에서 반지름 197px)와 턱 사이에 어두운 홈이 보입니다.
+- 작은 금고(`small`): 바랜 올리브색, 칠이 많이 벗겨짐, 낮은 문틀 턱, 타원 이름판, 레버 손잡이, 열쇠 구멍 덮개, 작은 경첩 2개. 메인 금고(`main`): 짙은 초록, 육각 볼트를 박은 두꺼운 문틀, 문 가장자리 리벳 줄과 닳은 금색 줄, 네모 이름판, 살 5개 바퀴 손잡이, 큰 경첩 2개. 이름판에는 글씨가 없습니다 (contract §2). 손잡이 그림(`safe_dial_knob.png`)은 두 금고가 같이 씁니다.
+- 열린 그림(`safe_*_open`, 800×1280)은 닫힌 문을 그대로 만든 뒤 왼쪽 경첩 축으로 70° 돌립니다. 원근 카메라로 살짝 위에서 내려다보므로 닫힌 그림과 구도가 다릅니다 (스토리보드 sb_12 구도). 손전등이 선반 위 물건을 비추고 나머지는 어둡습니다.
+- 작은 금고 선반에는 청진기, 메인 금고 선반에는 노트(가죽 표지, 고무줄)와 밀랍 봉인 편지 봉투가 있고 글씨는 없습니다. 메인 금고 선반 아래에는 서랍이 있습니다.
+- 눈금 숫자 글꼴은 Windows 의 Bahnschrift(`C:\Windows\Fonts\bahnschrift.ttf`)를 쓰고, 없으면 블렌더 기본 글꼴로 만듭니다 (`FONT`).
+- 최종 렌더는 `--samples 256` 으로 했습니다 (RTX 5060 Ti 에서 장당 1분쯤).
 
 ## 조사 물건 확대 그림 (`build_inspect.py`, `preview_inspect.py`)
 
@@ -136,11 +142,15 @@ blender -b --factory-startup -P art/blender/scripts/contact_sheet.py -- art/prev
 진짜 방 장면도 좌표표에서 만듭니다. 가구는 발자국(x, y, w, h) 안에 짓고, 높이는 스크립트 맨 위 `HEIGHT` 표에 있습니다.
 
 ```
-py tools/fetch_assets.py                                                        # 처음 한 번: Poly Haven CC0 에셋 (약 146MB, 저장소 밖)
+py tools/fetch_assets.py                                                        # 처음 한 번: Poly Haven CC0 에셋 (약 424MB, 저장소 밖. 없는 것만 받음)
 blender -b --factory-startup -P art/blender/scripts/build_rooms.py              # → art/blender/room_<방>.blend (4개)
-py tools/render.py room corridor                                                # → bg_room_corridor.png + _n + _z, camera.csv 복도 줄, objects.csv 복도 fg 열 비움
+blender -b --factory-startup -P art/blender/scripts/build_rooms.py -- vault     # 방 하나만
+py tools/render.py room corridor                                                # → bg_room_corridor.png + _n + _z + _a, camera.csv 복도 줄, objects.csv 복도 fg 열 비움
 blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/preview/room_corridor_b.jpg corridor
+blender -b --factory-startup -P art/blender/scripts/preview_night.py -- art/preview/rooms_night.jpg     # 방마다 [색 | 밤 | 게임 화면 흉내]
 ```
+
+방 넷을 처음부터 다시 뽑는 데 RTX 5060 Ti(OptiX)에서 약 2분 반입니다 (짓기 약 20초 + 평평한 렌더 128샘플 + 밤 렌더 768샘플, 방마다).
 
 - **고품질 (contract §2, 12/05):** 바닥·벽은 Poly Haven 텍스처(`ROOM_SURF`, `pbr()`), 가구는 Poly Haven 모델(`HQ_BUILDERS`, `place_asset()`)입니다. 모델은 발자국 너비·깊이와 `HEIGHT` 중 가장 작은 비율로 고르게 줄이고, 뒤쪽(벽 쪽)에 붙입니다. 너비가 모자란 긴 의자 같은 것은 `stretch_x`로 x 방향만 늘립니다.
   - 에셋은 저장소 밖에 둡니다: 환경 변수 `SD_ASSETS`, 없으면 저장소 옆 `../UOS_assets/polyhaven`. 출처는 [art/CREDITS.md](../../CREDITS.md).
@@ -153,6 +163,17 @@ blender -b --factory-startup -P art/blender/scripts/preview_room.py -- art/previ
 - 물건마다 만드는 함수가 `BUILDERS`(id별)와 `KIND_BUILDERS`(kind별)에 있습니다. 없으면 상자로 대신합니다.
 - 카메라는 물체의 **윗면, 앞면(−y), 오른쪽 면(+x)** 을 봅니다.
 - 바닥은 방 바깥 테두리(벽 바깥 면)까지만 깝니다. 뒤쪽 벽 오른쪽 끝처럼 잘린 단면은 어둡게 칠합니다.
+- **소품과 충돌 (12/06):** 걷는 바닥을 막거나 가리는 소품은 `objects.csv`에 `block` 줄을 두고 그 발자국 안에 짓습니다 (`HQ_BUILDERS`의 `c_chair` … `v_cases`, 높이는 `HEIGHT`). 줄이 없는 장식(`DECO`의 `deco_<방>()`)은 벽에 붙이거나(`Wall("back"|"left")`의 `.box()`, `.asset()`), 이미 있는 가구 발자국 안·위에 놓거나, 바닥에 납작하게(3cm 아래: 양탄자 `rug()`, 표시선 `floor_line()`, 얼룩 `stain()`, 종이 `papers()`) 둡니다. 높이 h인 물건은 화면에서 바닥을 위쪽(−0.29h, +0.79h m)까지 가리므로, 줄 없는 장식은 걷는 바닥 위로 솟지 않게 합니다.
+  - 창은 `WINDOWS` 표(방, 벽, 게임 좌표 범위, 높이, 모양)에 있고 `m_wall()`이 벽을 그 자리만 비우고 짓습니다. 건물 배치는 작업실 | 복도 | 창고, 창고 뒤가 금고 방이라 바깥 벽은 복도 뒤쪽, 작업실 뒤쪽·왼쪽, 금고 방 뒤쪽·왼쪽입니다. 창고는 바깥 벽이 없어 천창으로 달빛이 듭니다.
+  - 왼쪽 벽의 문(`m_door`)은 문 위 벽, 건너편 방 바닥 한 줄(x −0.33~0m, `NEIGHBOUR_FLOOR`), 활짝 열어 벽에 붙인 문짝 둘을 짓습니다. 오른쪽 벽의 문은 벽을 낮게 잘라 내므로 문턱과 낮은 문틀뿐입니다.
+  - 다른 좌표표로 지어 보려면 환경 변수 `SD_OBJECTS=다른 objects.csv` (렌더 쪽은 `--csv`, `--camera-csv`, `--out`).
+- **밤 분위기 층 `bg_room_<방>_a.png` (12/06, ingame spec §2):** 손전등을 끈 밤의 방입니다. 앱은 `최종 = _a × ambientGain + 색 그림 × Σ 손전등`으로 합칩니다. 색 그림(평평한 빛, 그림자 없음)과 **같은 장면·같은 카메라**로 렌더하므로 화소가 그대로 겹칩니다 (`render.py`가 두 렌더의 방 윤곽 차이를 세어 출력: 0이어야 함).
+  - 장면 약속: 평평한 렌더의 천장 빛은 `sd_flat` 컬렉션, 밤의 빛과 빛 가리개는 `sd_night` 컬렉션(평소 렌더에서 꺼 둠), 빛나는 재질(`glow()`: 창 유리, 전구, 등갓, 표시등)의 방출은 노드 그룹 `SD_Night`의 값 노드 `sd_night_value`(0 평평 / 1 밤)에 곱해져 있고, 밤 월드는 `world_night`입니다. `render.py`의 `night_mode()`가 이 넷을 한꺼번에 바꿉니다.
+  - 밤의 빛 (`night_setup()`, 방마다 세기는 `NIGHT_ROOM`): 달(`MOON_DIR`, 모든 방 같은 방향: 뒤쪽 왼쪽 위에서, 고도 약 24°)이 창으로 들어 창살 그림자를 바닥에 떨구고, 천장 아래 넓은 청록 빛(`FILL_COLOR`)이 방 전체를 어둡게 채웁니다. 실제 등은 켜 둔 벽등·책상 등·작업등·표시등(`sconce()`, `banker_lamp()`, `pendant()`, `bulkhead()`, `led()`), 옆방 빛이 문으로 새는 `door_spill`(복도: 왼쪽 작업실 문·오른쪽 창고 문, 작업실·창고: 복도 쪽 문), 복도 출구 위 비상구 등의 초록 빛입니다.
+  - 빛 가리개(`shell()`)는 카메라에 안 보이고 빛만 막는 상자입니다: 천장(창고는 천창 구멍과 살), 잘라 낸 앞벽·오른쪽 벽, 옆방. 이것이 없으면 달빛이 잘라 낸 벽 쪽에서 그대로 들어옵니다. 천장은 벽 바깥 면까지만 덮습니다 (더 나가면 처마가 되어 창으로 드는 달빛을 막음).
+  - 마무리(`finish_ambient()`): 벽·기둥의 잘린 윗면(높이 3.15m 위, 천장에 닿아 빛이 안 듦)은 색 그림을 어둡고 푸르게 한 값으로 바꾸고, 밝은 곳 둘레에 빛 번짐을 조금 더하고, 방 밖은 검정으로 지운 뒤 8bit RGB로 씁니다. 렌더는 OptiX 노이즈 제거를 거쳐 매끈합니다 (디더링 없음).
+  - 밝기 기준: 그늘진 바닥 약 6~14%, 달빛이 떨어진 자리 35~50% (sRGB 값). 방 안 평균은 8~12%이고 `check_assets.py`가 1.5% 아래·25% 위를 경고합니다. 지금 값: 복도 11.5%, 작업실 8.6%, 창고 10.7%, 금고 방 7.9%.
+- `preview_night.py`는 방마다 [색 그림 | `_a` | 게임 화면 흉내]를 나란히 붙입니다. 흉내는 앱의 합성식 그대로이고, 손전등은 깊이 그림에서 되살린 화소 위치와 노멀맵으로 계산한 따뜻한 원뿔 빛(가구 그림자는 깊이 그림을 따라가는 화면 공간 광선)입니다. 앱 셰이더와 값이 같지는 않습니다. `--dir 폴더`(다른 곳의 렌더), `--full 폴더`(방마다 원래 크기 JPG).
 - `preview_room.py`는 방 그림에 실제 스프라이트를 세우고 앱처럼 깊이 그림으로 화소마다 가린 그림, 노멀맵, 깊이(노랑 가까움 → 파랑 멂), 깊이에서 되살린 높이(회색 = 바닥)를 2×2로 붙입니다. 가림 규칙: 캐릭터는 발 위치에 선 세로 판(`d = F·f − cos40°·h`), 높이 3cm 아래 화소(바닥)는 가리지 않고, 그 밖은 방 화소가 2cm 넘게 가까우면 가림.
 
 ## 스프라이트 (`build_characters.py`, `build_sprites.py`, `preview_sprites.py`)
@@ -200,3 +221,24 @@ blender -b --factory-startup -P art/blender/scripts/preview_ui.py -- art/preview
 - `ui_letter_bg`: 세 번 접었다 편 오래된 편지지. 왼쪽 위에서 비스듬한 빛으로 접힌 자국이 보이고, 가장자리가 바랬습니다. 글은 앱이 씁니다.
 - `ui_logo`: "SILENT DIAL" 황동 글자 (Noto Serif Bold, OFL, 작은 대문자). 글꼴은 윈도우·맥 기본 위치에서 찾고, 그림으로 굳혀 넣으므로 앱에는 필요 없습니다.
 - `ui_icon_*`: 64×64 흰색 선(굵기 4px). 4배 격자에서 거리장으로 그린 뒤 줄입니다.
+
+## 실시간 3D 캐릭터 (`build_models.py`, `model_anim.py`, `preview_models.py`)
+
+```
+blender -b --factory-startup -P art/blender/scripts/build_models.py                 # 동작만 다시: models.blend → art/model/player.sdm|png, guard.sdm|png
+blender -b --factory-startup -P art/blender/scripts/build_models.py -- --mesh       # 메시·아틀라스부터 다시 (characters.blend + ../UOS_assets/mpfb 텍스처 필요)
+blender -b --factory-startup -P art/blender/scripts/build_models.py -- guard --clips walk,run --out C:/tmp/out   # 일부만, 다른 폴더로
+py tools/sdm_info.py art/model/player.sdm art/model/guard.sdm                        # 검사 (문제 있으면 종료 코드 1)
+blender -b --factory-startup -P art/blender/scripts/preview_models.py               # → art/preview/models.jpg (내보낸 .sdm 을 다시 읽어 그림)
+blender -b --factory-startup -P art/blender/scripts/preview_models.py -- C:/tmp/walk.jpg --rows player:walk:all:side guard:walk:8:game:90
+```
+
+- **형식**: SDM1 (ingame 규격 §1, 필드는 `tools/sdm_info.py` 머리말). 키프레임마다 꼭짓점 위치(int16)·노멀(int8)을 통째로 담고 앱이 꼭짓점 셰이더에서 두 키프레임을 섞습니다. 모델 공간은 m, Z 위, **−Y 가 앞**, 발바닥 Z=0, 제자리 동작.
+- **메시** (`build_models.py --mesh`): `characters.blend`의 리깅 캐릭터에서 옷에 가린 몸을 지우고 부위별로 삼각형을 줄여 메시 하나로 합칩니다 (도둑 6560, 경비원 6088 삼각형). 텍스처는 1024² 한 장(`--tex 512` 가능)에 색 + 부드러운 AO만 굽습니다 (방향 있는 빛 없음). 머리카락은 알파 없이 양면 메시라 **불투명으로 그리고 뒷면 지우기는 켜도 꺼도 됩니다** (켜기 권장). 결과는 `art/blender/models.blend`(메시 + 리그 + 구운 아틀라스, 약 2.4 MB)에 남고, `--mesh` 없이 돌리면 이 파일을 그대로 씁니다.
+- **장식** (12/06): 구울 때 쉼 자세의 위치·노멀·부위 번호도 같은 UV로 구워, 무늬를 3D 좌표로 아틀라스에 그립니다 (`paint`). 경비원은 넣어 입은 셔츠·넥타이·가슴 주머니 둘·왼가슴 금색 표장·이름표·바지 옆줄을 그리고, 실루엣이 필요한 것은 작은 메시로 붙입니다 (`guard_uniform`: 윗옷 겉면을 따라 두른 벨트 + 버클·무전기·주머니, 목둘레에서 접어 내린 깃, 견장, 모자 표장). 도둑은 앞머리를 눈썹 위로 올리고(`lift_fringe`), 회색 배낭 끈 + 버클, 후드 안감·끈, 소매 끝·밑단, 회색 밑창을 더합니다. 얼굴·목은 AO 바닥(`SKIN_AO`)을 두어 머리카락·깃 밑이 까맣게 죽지 않습니다.
+- **크기**: 스프라이트와 같은 배율(`SCALE`, `build_sprites.RIG_SCALE`)이라 모델 키가 도둑 2.04 m, 경비원 2.07 m입니다 (카메라 B에서 127 / 132 px).
+- **동작** (`model_anim.py`): 블렌더 제약 없이 파이썬으로 뼈대를 풉니다 (다리·오른팔 2뼈 IK, 발은 뒤꿈치/발가락 뼈 머리를 축으로 굴림, 손전등은 오른손에 고정하고 겨눈 방향에서 손 방향을 구함). 걷기·뛰기는 `Gait` 한 벌의 숫자(주기 `T`, 속도 `speed`, 디딤 비율 `beta`, 발 기울기 곡선 `pitch`, 골반·가슴·팔 흔들림)로 만들고, 디딘 발은 정확히 `speed`로 뒤로 갑니다 (보폭 × 걸음 수 = 속도. 빌드가 출력하고 `sdm_info.py`가 내보낸 꼭짓점으로 다시 잼).
+- **클립** (`model_anim.CLIPS`): 도둑 `idle`(30키 12fps), `walk`(12키 20fps, 2.44 m/s), `interact`(11키 14fps, 한 번), `caught`(13키 15fps, 한 번) / 경비원 `idle`(28키 8.75fps), `walk`(16키 15fps, 1.33 m/s), `look`(30키 10fps), `run`(12키 18fps, 2.22 m/s), `alert`(10키 15fps, 한 번). 반복 클립은 위상의 주기 함수라 끝→처음이 그대로 이어집니다.
+- **소켓**: `lens`(손전등 렌즈 가운데 위치 + 빛이 나가는 단위 방향, 모델 공간), `head`(머리 꼭대기 + 얼굴이 보는 방향).
+- **미리보기**는 리그를 쓰지 않고 `.sdm`의 꼭짓점·노멀·UV·인덱스만으로 그립니다. 뒷면을 투명하게 그려 구멍이 있으면 보이고, 노란 막대가 `lens` 소켓입니다. 프레임에 `4.5`처럼 소수를 주면 앱처럼 두 키프레임 사이를 선형 보간한 모습을 봅니다. `--crop x0,y0,x1,y1`(0~1)로 시트의 한 부분만 크게 볼 수 있습니다 (`--ppm`을 올려서).
+- 파일이 5 MB를 넘으면 `sdm_info.py`가 경고합니다 (키프레임 수 × 꼭짓점 수 × 12 B). 키를 늘릴 때는 fps 를 낮춰 길이를 맞춥니다.

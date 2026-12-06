@@ -31,6 +31,9 @@ public enum VibProfile {
         return hitDuty;
     }
 
+    /** 정답 근처에서 연속 진동이 있는지 (P4는 틱 길이로만 알려 줌). */
+    public boolean continuous() { return lowDuty > 0 || midDuty > 0 || hitDuty > 0; }
+
     /** 칸을 넘을 때 틱 길이 ms. */
     public int tickMs(int d) {
         if (d >= farFrom) return farTick;

@@ -19,3 +19,7 @@ driver/*/test_interrupt
 driver/*/test_segment
 driver/*/test_piezo
 driver/*/test_step
+# Local secrets written by `elevenlabs onboard`
+/.env
+app/silentdial_emu.apk
+app/silentdial_emu.apk.idsig

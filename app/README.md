@@ -1,13 +1,35 @@
 # app — 사일런트 다이얼 앱
 
-규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전, **SAFES ONLY** = 금고만 버전 (발표 중 맵에 문제가 생기면 바로 넘어갈 수 있게). 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없으면 금고만 버전만 뜹니다.
+규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / NORMAL / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
+
+## 데모와 난이도
+
+**DEMO** (12/18 발표용, [game-schema §5.14](../docs/game-schema.md)): 난이도 화면 없이 (EASY 고정) START와 같은 인트로 컷신을 보고 시작합니다 (가운데 = 다음 장면, 아래 = 건너뛰기, 왼쪽 = 타이틀로). 인트로 영상은 타이틀에서 DEMO를 가리키는 동안 미리 준비합니다. 시드·정답·무전 주파수·키패드 순서·힌트 자리·경비원 동선이 고정이라 할 때마다 같은 판이고, 화면 아래 상자("DEMO · STEP n / 25")와 금색 목적지 표시가 다음에 할 일을 알려 줍니다. 컷신 뒤 게임 부분은 쉬지 않으면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초입니다.
+
+보드 장치를 모두 한 번씩 씁니다 (장치별 표는 §5.14):
+
+1. 빛 센서를 가려 손전등 끄기 (CDS) → 2. 경비원이 복도를 한 번 돌고 갈 때까지 기다리기 (LED 2 → 8개, 피에조 발소리) → 3. 손전등 켜기 → 4~6. 복도 왼쪽 위 경비원 책상의 무전기: 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 (VR, 피에조, LCD 주파수·신호) → 7~10. 복도 오른쪽 사진 탁자를 조사하고 입김으로 먼지 걷기 (SHT20, 메인 금고 범위 힌트) → 11~14. 오른쪽 문으로 창고, 오른쪽 아래 나무 상자 위 메모에서 키패드 순서 읽기 → 15~18. 위쪽 안쪽 문 키패드에 버튼 3개 (버튼, 스텝모터, FND 맨 앞 숫자) → 19~22. 메인 금고: 다이얼을 천천히 돌리며 진동이 가장 센 곳에서 확정 (VR, 진동 모터, 스텝모터 한 바퀴) → 23~25. 경보가 울리면 창고 → 복도 → 아래쪽 출구로 달리기 (LED 깜빡임, FND 탈출 초, 복도에 나오면 경비원이 작업실에서 쫓아 나옴).
+
+**정답은 화면에 나오지 않습니다.** 안내 글에는 메인 금고 숫자도, 돌릴 방향도, 키패드 순서도 없고, 다이얼이 정답 위에 있어도 글이 바뀌지 않습니다. 금고 화면·LCD·FND는 보통 판과 같습니다 (LCD `M __ 25-34`, 진동). 발표자용: 메인 금고 30, 무전 95.2 MHz (다이얼 72), 키패드 위 → 오른쪽 → 가운데 (`GameConfig.DEMO_MAIN_CODE` / `DEMO_RADIO_TARGET` / `DEMO_KEYPAD_CODE`). 키패드 순서는 메모를 읽은 뒤 맵 화면의 LCD에도 `K U>R>C`로 돌아가며 나옵니다.
+
+EEPROM만 데모 안에서 쓰지 않습니다 (데모 기록은 랭킹에 안 넣음). 켤 때 EEPROM에서 읽은 랭킹은 타이틀 RECORDS에서 보이고, 쓰기는 보통 판에서 랭킹에 들어 이니셜을 넣을 때 합니다. 기존 피에조 드라이버(500ms 고정) 보드에서는 무전 대신 순찰 일지 조사가 됩니다.
+
+봐주는 것: 의심도는 80까지만 오름(탈출 전에는 안 잡힘), 경비원은 대본대로만 움직임(소음을 들으러 오지 않음, 켜진 손전등은 봄), 청진기는 처음부터 있음(금고 화면에서 위 버튼), 제한 시간 10분, 탈출 90초에 경비원이 느림, 입김이 감지되지 않아도 8초 보고 있으면 먼지가 걷힘, 키패드 화면은 30초 동안 안 눌러야 닫힘, 틀려도 다시 하면 됨, 랭킹에 안 들어감. 값은 `core/GameConfig.java`의 `DEMO_*`.
+
+| 난이도 (맵 버전) | 경비원 | 작은 금고 / 메인 금고 숫자 | 진동 | 제한 시간 |
+|---|---|---|---|---|
+| EASY | 1 | 1 / 1 | P1 / P2 (정답 근처 연속 진동) | 5분 |
+| NORMAL | 1 | 1 / 2 | P1 / P2 | 5분 |
+| HARD (예전 EXTREME) | 2 | 2 / 2 | P4 / P4 (틱 길이만) | 7분 |
+
+HARD의 둘째 경비원은 같은 순찰 길을 반 바퀴 어긋나게 돕니다 (첫째가 작업실 쪽일 때 둘째는 창고 쪽, 복도에서 엇갈림). 같은 방에 둘이 같이 있으면 화면의 손전등 빛·시야는 한 명 것만 빛 셰이더가 그리고, 다른 한 명은 몸과 시야 테두리 선, '?'·'!'로 보입니다. 난이도 화면은 이 표의 값을 `Types.Difficulty`에서 읽어 두 줄로 보여 줍니다.
 
 ## 빌드와 실행
 
 Gradle 없이 SDK build-tools와 NDK로 만듭니다 (다운로드 없음, [board-check/gpubench](../board-check/gpubench/build.sh)와 같은 방식).
 
 ```bash
-sh app/test.sh            # PC에서 규칙 테스트 (안드로이드 없이 GameEngine만)
+sh app/test.sh            # PC에서 규칙 테스트 (안드로이드 없이 GameEngine + 소리 규칙 AudioDirector)
 sh app/build.sh           # app/silentdial.apk
 sh app/build.sh install   # 빌드 후 adb install -r, 실행
 ```
@@ -45,14 +67,104 @@ src/uos/silentdial/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
     Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
   gfx/
-    SceneRenderer        GLES 2.0 (흑백·어둡게, 문틈 빛줄기, 붉은 비네트, 맵은 색·노멀·깊이 FBO + 손전등 셰이더(월드 위치로 빛 계산, 빛줄기, 렌즈 반짝임, 사람 그림자), 카메라 B 방은 따라가는 화면과 깊이 그림 가림)
-    CanvasView           GLES 2.0이 없을 때 같은 화면을 Canvas로 (손전등은 saveLayer로 근사)
-    MapScene, Painter    맵·조사·키패드·무전기 화면. GL과 Canvas가 Painter로 같은 순서를 그림
-    Overlay              영어 글자 층 (그림에 글자를 굽지 않음)
+    SceneRenderer        GLES 2.0. 맵은 색·노멀·깊이 FBO(깊이 렌더버퍼 하나를 같이 씀)에 방 그림과 3D 캐릭터를 그리고,
+                         절반 해상도 그림자 패스 → 빛·합성 패스 한 번으로 화면에 낸다. 금고 화면은 흑백·어둡게, 문틈 빛줄기, 붉은 비네트
+    Shaders              GLSL ES 1.00 모음 (캐릭터, 그림자 걷기, 빛·합성). 확장 없이, mediump에서도 돌게 highp는 #ifdef로
+    Sdm, Actor           3D 캐릭터: assets/model/<name>.sdm(+.png) 읽기·검사 / 스냅샷 위치 보간, 방향 돌리기, 클립 고르기·겹치기
+    CanvasView           GLES 2.0이 없을 때 같은 화면을 Canvas로 (손전등은 saveLayer로 근사, 캐릭터는 스프라이트)
+    MapScene, Painter    맵·조사·키패드·무전기 화면. GL과 Canvas가 Painter로 같은 순서를 그림. 카메라(따라가기·다가가기·흔들림),
+                         경비원 시야·'?'·'!', 가까운 물건 고리와 안내 칩, 먼지, 문 지나기
+    Hud                  맵 HUD (남은 시간, 의심 게이지, 찾은 단서, 청진기, 손전등). 매 프레임 바뀌는 것은 사각형으로
+    SafeFx               금고 화면 연출 (다이얼 스프링·딸깍 불빛, 확정·틀림, 청진기 고리, 문 열림 빛)
+    Stage                메뉴·인트로 배경과 화면 전환 (잡힘 = 푸른 흰빛 번쩍, 탈출 = 따뜻한 빛)
+    IntroMovie           인트로 영상 (MediaPlayer → SurfaceTexture → GL). 난이도 화면에서 미리 준비하고, 처음 틀 때와 장면을 넘길 때는
+                         Stage가 검게 덮고(소리도 줄임) 탐색한 뒤 새 장면의 프레임이 올라오면 걷는다 (API 26+는 정확한 위치로 탐색)
+    Overlay, Fonts       영어 글자 층 (그림에 글자를 굽지 않음, 내용이 바뀔 때만 다시 올림)
     Art                  art/render PNG, 없으면 같은 규격으로 대신 그림
+  sfx/                   안드로이드 스피커 소리 (보드 피에조와 따로, 아래 "소리")
+    Mix, Cue             크기·박자 상수, 소리 이름표 (순수 Java)
+    AudioDirector        OutputCmd + RenderSnapshot 변화 → 어떤 소리를 언제 (순수 Java, PC 테스트 대상)
+    AudioEngine          SoundPool(효과음) + MediaPlayer(반복 배경), assets/audio 읽기
+    GameAudio            소리 스레드 하나 (40ms 주기), 생명주기, 시험 방송
 jni/JNIDriver.c          수정 드라이버가 있으면 ioctl, 없으면 기존 드라이버 방식으로 대신
-test/                    CoreTest + MapTest (JUnit 없이 main, 실제 좌표표를 읽음)
+test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실제 좌표표를 읽음)
 ```
+
+## 맵 화면 그리기 (GL)
+
+한 프레임: ① 색 버퍼(방 그림 + 캐릭터, 알파 0 = 캐릭터 화소) ② 노멀 버퍼 ③ 깊이 버퍼(16bit를 RG에, B = 0 방 / 0.25 플레이어 / 0.35 경비원 / 1 빈 곳)
+④ 그림자 버퍼(화면의 1/`GFX_SHADOW_DIV`, R = 플레이어 빛, G = 경비원 빛이 닿는 정도: 화소에서 렌즈 쪽으로 깊이 버퍼를 따라 걸음)
+⑤ 빛·합성 (밤 빛 `bg_room_<room>_a` × 세기 + 방 그림 × 손전등 × 그림자 + 되비침·테두리 빛·시야·빛줄기·렌즈 번짐·색 보정·비네트·필름 잡음, 화면 확대·흔들림도 여기서)
+⑥ 그 위에 먼지·안내 칩·표시·HUD·글자 층. 맵 한 프레임의 드로우콜은 15~30번입니다.
+
+- **3D 캐릭터**: `art/model/<name>.sdm`(+`.png`)이 apk의 `assets/model/`에 있으면 씁니다 (`py tools/sdm_info.py`로 검사). 없거나 규격에 안 맞으면 로그 한 줄 남기고 스프라이트로 그립니다.
+  키프레임 전체를 VBO 하나에 올려 두고 프레임마다 정점 속성의 시작 위치만 바꿉니다. 클립이 바뀔 때는 위치 4줄기(지금 클립 2 + 이전 클립 2)를 정점 셰이더에서 섞어 0.12~0.2초 겹칩니다.
+- **밤 빛 `_a`**: 없으면 셰이더가 방 그림 × 푸른 40%로 대신합니다 (그림 파일은 만들지 않음). 손전등을 끄면 밤 빛만, 조금 탈색해서.
+- **손전등을 껐을 때의 어둠**: 밤 빛에 `가까움 = mix(1, FAR + (1 − FAR) × (1 − smoothstep(0.25R, R, 발에서의 수평 거리)), 꺼진 정도)`를 곱합니다 (빛·합성 셰이더의 `uDk`, 패스 추가 없음).
+  발 둘레 R = `GFX_DARK_RADIUS_M`(1.4m) 안만 보이고 그 밖은 밤 빛의 `GFX_DARK_FAR`(4%)만 남습니다. 꺼진 정도는 `GFX_DARK_FADE_MS`(320ms) 동안 0↔1로 부드럽게 바뀝니다.
+  캐릭터도 같은 식(자기 화소의 월드 위치)이라 플레이어는 보이고, 멀리 있는 경비원은 옅은 테두리 빛(30%)만 남습니다. 경비원 손전등·시야 표시·렌즈 번짐·가까운 물건 고리는 줄이지 않습니다. Canvas는 검은 덮개를 96%까지 올리고 같은 반지름의 구멍을 냅니다.
+- 품질 스위치는 `core/GameConfig.java`의 `GFX_*`:
+
+| 상수 | 기본 | 뜻 |
+|---|---|---|
+| `GFX_MODELS` | true | 3D 캐릭터. false면 늘 스프라이트 |
+| `GFX_SHADOW_MARCH` | true | 깊이 버퍼를 따라 걷는 손전등 그림자 (가구·사람). false면 사람만 원기둥 그림자 (그림자 패스 없음) |
+| `GFX_SHADOW_DIV` | 2 | 그림자 버퍼 = 화면 ÷ 이 값 |
+| `GFX_SHADOW_STEPS` | 12 | 플레이어 빛의 걸음 수 (경비원 빛은 2 적게) |
+| `GFX_AMBIENT_HALF` | true | `_a`를 절반 해상도로 올림 (방마다 약 1.9MB) |
+| `GFX_GRAIN` | true | 필름 잡음 |
+| `GFX_DARK_RADIUS_M`, `GFX_DARK_FAR`, `GFX_DARK_FADE_MS` | 1.4, 0.04, 320 | 손전등을 껐을 때 보이는 발 둘레 반지름(m), 그 밖에 남기는 밤 빛의 비율, 켬↔끔 전환 시간(ms) |
+| `GFX_AUTO_FALLBACK`, `GFX_SLOW_FRAME_MS` | true, 24 | 맵 프레임의 70%가 24ms보다 느린 구간(2초)이 세 번 이어지면 그림자를 원기둥 식으로 낮춤. 낮춰도 20% 넘게 빨라지지 않으면 되돌림 |
+
+- **프레임 시간·드로우콜 보기**: `adb shell setprop log.tag.SilentDialFps DEBUG` 뒤 `adb logcat -s SilentDialFps SilentDial` (2초마다 fps, 프레임 ms, 렌더 스레드 ms, 드로우콜 수, 그림자 방식, GL 오류). 끄려면 `INFO`로.
+- 에뮬레이터에서 걷기: `adb shell input keyevent --duration 1500 KEYCODE_DPAD_UP` (누르고 있기가 되는 버전일 때).
+
+## 소리
+
+`art/audio/*.ogg`가 apk의 `assets/audio/`로 들어가고(`build.sh`), 앱이 그 폴더를 읽어 있는 파일만 씁니다. **파일은 모두 선택 사항**이라 하나도 없어도 앱은 그대로 돌고 그 소리만 안 납니다. 보드 피에조·진동(`hw/Hub`의 Output 스레드)은 그대로이고, 스피커 소리는 그 위에 따로 얹습니다.
+
+- **흐름**: 엔진 스레드가 `engine.handle()` 한 번에서 나온 PIEZO·PIEZO_TONE·VIB_TICK 명령을 그 직전·직후 `RenderSnapshot`과 함께 `Hub.OutputTap`으로 넘김 → `GameAudio`가 소리 스레드(`AudioThread`)로 옮김 → `AudioDirector`가 명령과 40ms마다의 스냅샷 변화로 소리를 고름 → `AudioEngine`이 냄. 엔진·그리기 스레드는 소리 때문에 멈추지 않습니다.
+- **효과음** (`sfx_*`, `vo_*`): `SoundPool`(동시 8개, 우선순위는 `Cue.PRIORITY`). 변형 `_1.._n`은 번갈아(같은 것 연달아 안 냄), 발소리·다이얼 틱·소음은 속도 ±4%. 풀어서 1MB가 넘는 파일은 4.4에서 잘리므로 `MediaPlayer`로 한 번만 틉니다.
+- **반복 배경** (`loop_*`): `MediaPlayer`, 크기는 소리 스레드가 부드럽게 바꿉니다. 잠입·긴장·탈출 음악(D단조 100 BPM 48초)은 같이 시작해 같이 돌리고 크기만 겹쳐 바꿉니다 (`Cue.SYNC_LOOPS`).
+- **크기 조정**: `sfx/Mix.java`의 묶음 값(`MASTER`, `SFX`, `UI`, `VOICE`, `MUSIC`, `AMBIENCE`)과 음악 줄이기(`DUCK_*`). 소리마다의 기본 크기는 `Cue.GAIN`·`Cue.LOOP_GAIN` (`art/audio/cues.json`의 `vol`을 옮긴 것, 파일을 다시 만들면 같이 고침).
+- **긴장**: 경비원 단계·'?'·'!'·감시에서 0..1 값을 만들어 심장 소리 간격(1.1초 → 0.45초)과 잠입 ↔ 긴장 음악 비율에 씁니다.
+- **경비원**: 같은 방이면 거리로 크기, 좌우 위치로 방향. 다른 방이면 작고 낮게(속도 × 0.86).
+
+| 언제 | 소리 |
+|---|---|
+| 메뉴 이동 / 확정 / 뒤로, 일시정지·계속 | `sfx_ui_move` / `sfx_ui_ok` / `sfx_ui_back` |
+| READY, 탈출 시작 | `sfx_ready`, `sfx_alarm_start` |
+| 결과 (성공 / 잡힘 / 시간 끝) | `sfx_clear` / `sfx_caught` / `sfx_timeout` |
+| 맵에서 걷기, 가구에 부딪힘·소음 | `sfx_step` (322ms마다), `sfx_noise` |
+| 손전등 가림 / 켬 | `sfx_light_off` / `sfx_light_on` |
+| 방 이동, 경비원이 방에 들어옴·나감, 키패드 안쪽 문 | `sfx_door` |
+| 조사·금고·키패드 화면 열기 / 맵으로 돌아오기 | `sfx_inspect` / `sfx_ui_back` |
+| 다이얼 한 칸 (VIB_TICK) | `sfx_dial_tick` |
+| 청진기로 가까움 (CLICK) / 자리 확정 (OK) / 틀림 (FAIL) | `sfx_dial_near` / `sfx_dial_set` / `sfx_dial_wrong` |
+| 금고 열림 (OPEN) | `sfx_safe_unlock` → 0.65초 뒤 `sfx_safe_open` |
+| 키패드 누름 / 맞음 / 틀림 | `sfx_key_press` / `sfx_key_ok` / `sfx_key_wrong` |
+| 입김으로 먼지 걷기, 힌트 / 가짜 힌트 | `sfx_blow`, `sfx_hint` / `sfx_decoy` |
+| 청진기 얻음·대기 | `sfx_item` |
+| 무전기 삑 (PIEZO_TONE, 음 높이 따라감) / 주파수 맞춤 | `sfx_radio_beep` / `sfx_radio_lock` + `vo_guard_radio` |
+| 경비원 발소리 | `sfx_gstep` (걷기 520ms, 추격 330ms, 금고만 버전은 단계 1~3) |
+| 경비원 '?' / 놓침 / '!'·감시 | `sfx_guard_q` + `vo_guard_q` / `vo_guard_lost` / `sfx_guard_alert` + `vo_guard_alert` |
+| 긴장 0.42 이상 | `sfx_heartbeat` |
+| 타이틀·메뉴 (결과 화면은 5초 뒤) | `loop_music_title` |
+| 플레이 | `loop_amb_night` + `loop_music_stealth` ↔ `loop_music_tense` |
+| 탈출 | `loop_music_escape` + `loop_alarm` (낮게) |
+| 무전기 화면 | `loop_radio_static` (신호가 맞을수록 작게) |
+
+**확인하기** (소리가 안 나는 에뮬레이터에서도): 기본은 조용하고, 켜면 소리마다 logcat 한 줄이 나옵니다.
+
+```bash
+adb shell setprop log.tag.SilentDialAudio DEBUG   # 앱을 다시 띄우면 적용 (Mix.DEBUG = true 도 같음)
+adb logcat -s SilentDialAudio                     # 있는 파일·없는 파일 목록, "cue sfx_step#2 g=45 pan=0 rate=102", "loop loop_music_tense -> 40 in 600ms" (값은 %)
+adb shell am broadcast -a uos.silentdial.AUDIO_TEST --es cue sfx_safe_open        # 소리 하나
+adb shell am broadcast -a uos.silentdial.AUDIO_TEST --es loop loop_alarm --ef vol 0.5
+adb shell am broadcast -a uos.silentdial.AUDIO_TEST --ez all true                 # 전부 한 번씩
+```
+
+시험 방송은 위 로그를 켰을 때만 받습니다. `sh app/test.sh`의 `audio*` 항목이 실제 `GameEngine`을 돌리며 위 표(메뉴, 금고만, 걷기, 경비원, 조사, 키패드, 무전기, 탈출, 결과)를 검사합니다.
 
 ## 기존 드라이버로 돌 때
 

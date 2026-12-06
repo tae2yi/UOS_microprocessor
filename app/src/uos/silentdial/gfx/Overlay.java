@@ -37,7 +37,7 @@ final class Overlay {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path path = new Path();
-    private String key = "";
+    private long key = Long.MIN_VALUE, h;   // 내용 키 (문자열을 만들지 않고 섞은 값으로: 프레임마다 가비지가 생기지 않게)
     private Bitmap logo;   // ui_logo.png 640×118 (없으면 글자로)
 
     // 움직임 상태 (렌더 스레드만)
@@ -55,6 +55,7 @@ final class Overlay {
         condMed = font(am, "BarlowCondensed-Medium", Typeface.SANS_SERIF);
         condSemi = font(am, "BarlowCondensed-SemiBold", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         mono = font(am, "IBMPlexMono-Medium", Typeface.MONOSPACE);
+        Fonts.condSemi = condSemi; Fonts.condMed = condMed; Fonts.mono = mono; Fonts.serif = serif;
         stroke.setStyle(Paint.Style.STROKE);
     }
 
@@ -65,10 +66,11 @@ final class Overlay {
     }
 
     /** 렌더러가 그림을 불러온 뒤 넣는다. */
-    void setLogo(Bitmap b) { logo = b; key = ""; }
+    void setLogo(Bitmap b) { logo = b; key = Long.MIN_VALUE; }
 
-    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "EXTREME" };
-    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard", "Extreme" };
+    /** 랭킹 flags bit3~4 → 이름. 3은 예전 EXTREME 기록 (12/06에 HARD로 합침). */
+    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "HARD" };
+    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard" };
     private static final String[] LETTER = {
             "My dear,",
             "",
@@ -98,8 +100,8 @@ final class Overlay {
     boolean update(RenderSnapshot s, long now, Stage st) {
         this.now = now; this.stage = st;
         boolean moving = animate(s);
-        String k = key(s) + (moving ? "|a" + now / 33 : "");
-        if (k.equals(key)) return false;
+        long k = key(s) * 1000003L + (moving ? now / 33 + 1 : 0);
+        if (k == key) return false;
         key = k;
         c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
         draw(s);
@@ -125,29 +127,34 @@ final class Overlay {
         return moving;
     }
 
-    private String key(RenderSnapshot s) {
-        StringBuilder b = new StringBuilder();
-        b.append(s.phase).append('|').append(s.menuIndex).append('|').append(s.presentation).append('|').append(s.kernelButtons)
-                .append('|').append(s.map).append('|').append(hiY);
+    private long key(RenderSnapshot s) {
+        h = 17;
+        k(s.phase); k(s.menuIndex); k(s.presentation); k(s.kernelButtons); k(s.map); k(Float.floatToIntBits(hiY));
         switch (s.phase) {
-            case INTRO: b.append(s.introShot); break;
+            case INTRO: k(s.introShot); break;
             case PLAYING:
             case ESCAPE:
-                b.append(s.mode).append(s.hintText).append(s.stethoActive).append(s.stethoLeft).append(s.lockIndex);
+                k(s.mode); k(s.hintText); k(s.stethoActive); k(s.stethoLeft); k(s.lockIndex);
+                k(s.tutorial); k(s.tutStep);
                 if (s.map) {
-                    b.append(s.focusId).append(s.focusRevealed).append(s.lightCovered).append(s.toast).append(s.stethoOwned)
-                            .append(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0)
-                            .append(s.keypadEntered == null ? -1 : s.keypadEntered.length);
-                    if (s.escape) b.append((s.escapeLeftMs + 999) / 1000);
+                    k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.stethoOwned);
+                    k(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0);
+                    k(s.keypadEntered == null ? -1 : s.keypadEntered.length);
+                    k(s.escape ? (s.escapeLeftMs + 999) / 1000 : -1);
                 }
                 break;
-            case RESULT: b.append(s.outcome).append(s.score).append(s.rankEntry).append(s.initials).append(s.currentLetter).append(s.ranking.size()); break;
-            case RANKING: b.append(s.ranking.size()); break;
+            case RESULT: k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size()); k(s.hintsUsed); break;
+            case RANKING: k(s.ranking.size()); break;
             default: break;
         }
-        if (s.presentation) b.append(s.led).append(s.fnd).append(s.lcd1).append(s.lcd2).append(s.lightCovered);
-        return b.toString();
+        if (s.presentation) { k(s.led); k(s.fnd); k(s.lcd1); k(s.lcd2); k(s.lightCovered); }
+        return h;
     }
+
+    private void k(long v) { h = h * 1000003L + v; }
+    private void k(boolean v) { k(v ? 1 : 2); }
+    private void k(String v) { k(v == null ? 7 : v.hashCode()); }
+    private void k(Enum<?> v) { k(v == null ? -1 : v.ordinal()); }
 
     private void draw(RenderSnapshot s) {
         switch (s.phase) {
@@ -161,6 +168,7 @@ final class Overlay {
             case PLAYING:
             case ESCAPE:
                 if (s.map) drawMap(s); else drawPlaying(s);
+                if (s.tutorial != null) drawTutorial(s);
                 break;
             case PAUSED: drawPaused(); break;
             case RESULT: drawResult(s); break;
@@ -198,23 +206,32 @@ final class Overlay {
         footer(1258, "updown", "SELECT", "center", "OK");
     }
 
-    private float difficultyY(int i) { return 440 + i * 150; }
+    private float difficultyY(int i) { return 430 + i * 190; }
+
+    /** 난이도 설명 두 줄 (값은 Types.Difficulty에서): 경비원 수·제한 시간 / 금고 숫자 수·진동 방식. */
+    private static String[] difficultyLines(Difficulty d, boolean map) {
+        int sec = map ? d.mapTimeSec : d.timeLimitSec;
+        String time = sec / 60 + " min" + (sec % 60 > 0 ? " " + sec % 60 + " s" : "");
+        StringBuilder nums = new StringBuilder();
+        for (int n : (map ? d.mapDigits : d.digits)) { if (nums.length() > 0) nums.append(" + "); nums.append(n); }
+        String feel = d.ticksOnly(map) ? "ticks only, no steady vibration" : "steady vibration near the code";
+        String first = map ? d.mapGuards + (d.mapGuards == 1 ? " guard" : " guards") + "   ·   " + time
+                : (map ? d.mapDigits : d.digits).length + " safes   ·   " + time;
+        return new String[] { first, "dial numbers " + nums + "   ·   " + feel };
+    }
 
     private void drawDifficulty(RenderSnapshot s) {
         header("Choose the Night", s.map ? "DIFFICULTY" : "DIFFICULTY  ·  SAFES ONLY", 250);
         Difficulty[] ds = Difficulty.values();
-        glow(hiY + 4, 120);
+        glow(hiY + 22, 150);
         for (int i = 0; i < ds.length; i++) {
             float y = difficultyY(i);
             boolean sel = i == s.menuIndex;
-            int n = 0;
-            for (int d : (s.map ? ds[i].mapDigits : ds[i].digits)) n += d;
-            int sec = s.map ? ds[i].mapTimeSec : ds[i].timeLimitSec;
             float w = text(LEVEL_TITLE[i], 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
             if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 30, y - 18, 7, BRASS); diamond(400 + w / 2 + 30, y - 18, 7, BRASS); }
-            String detail = n + (n == 1 ? " number" : " numbers") + (s.map ? " + keypad" : "") + "   ·   " + sec / 60 + " min"
-                    + (sec % 60 > 0 ? " " + sec % 60 + " s" : "");
-            text(detail.toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
+            String[] lines = difficultyLines(ds[i], s.map);
+            text(lines[0].toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
+            text(lines[1].toUpperCase(), 400, y + 78, cond, 22, sel ? 0xddeae4d6 : 0x808e8a82, Paint.Align.CENTER, 2, false);
         }
         footer(1200, "updown", "SELECT", "center", "OK", "left", "BACK");
     }
@@ -362,7 +379,8 @@ final class Overlay {
                 for (int i = 0; i < 3; i++) { if (i > 0) b.append(' '); b.append(i < n ? '*' : '_'); }
                 text(b.toString(), 400, 236, mono, 80, BRASS, Paint.Align.CENTER, 18, true);
                 bottomPanel(s, "KEYPAD", s.lightCovered ? "Light up the keys to see fingerprints." : "Press three keys in order.",
-                        null, "Wait 5 s to step back");
+                        null, "Wait " + (s.demo ? uos.silentdial.core.GameConfig.DEMO_KEYPAD_IDLE_MS : uos.silentdial.core.GameConfig.KEYPAD_IDLE_MS) / 1000
+                                + " s to step back");
                 break;
             }
             case RADIO:
@@ -385,8 +403,8 @@ final class Overlay {
         }
         if (s.escape) {
             long sec = (s.escapeLeftMs + 999) / 1000;
-            float y = s.presentation ? 240 : 120;   // 발표 모드는 위쪽 150px이 보드 미러 띠
-            text("0:" + (sec < 10 ? "0" : "") + sec, 400, y, mono, 84, RED, Paint.Align.CENTER, 2, true);
+            float y = s.presentation ? 240 : 196;   // 발표 모드는 위쪽 150px이 보드 미러 띠. 평소에는 HUD 단서 마름모 줄(y≈104) 아래
+            text(sec / 60 + ":" + (sec % 60 < 10 ? "0" : "") + sec % 60, 400, y, mono, 84, RED, Paint.Align.CENTER, 2, true);   // 데모는 90초 → 1:30
             text("RUN TO THE EXIT", 400, y + 42, condSemi, 24, 0xffffb0a0, Paint.Align.CENTER, 8, true);
         }
         if (toast != null && s.mode == Mode.MAP) {
@@ -394,7 +412,7 @@ final class Overlay {
             in = 1 - (1 - in) * (1 - in);
             tp.setTypeface(condMed); tp.setTextSize(30);
             float w = tp.measureText(toast) + 64;
-            float y = (s.escape ? 210 : 150) + (s.presentation ? 120 : 0) - (1 - in) * 24;
+            float y = (s.escape ? (s.presentation ? 236 : 312) : 186) + (s.presentation ? 120 : 0) - (1 - in) * 24;   // 위쪽 HUD 띠(탈출 중에는 남은 시간) 아래
             int a = (int) (255 * in);
             fill.setColor(((int) (0xd8 * in) << 24) | 0x0f1013);
             RectF r = new RectF(400 - w / 2, y - 36, 400 + w / 2, y + 16);
@@ -404,6 +422,26 @@ final class Overlay {
             text(toast, 400, y, condMed, 30, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 1, false);
         }
         pauseMark(s);
+    }
+
+    /**
+     * 데모 안내 (타이틀 DEMO, game-schema §5.14): "DEMO · STEP n / N" + 지금 할 일 (최대 2줄, 엔진이 정함).
+     * 화면마다 다른 안내와 겹치지 않는 자리: 맵은 맨 아래, 확대 화면은 아래 안내 판(1000~) 위, 금고는 아래 버튼 안내(1240) 위.
+     * GL·Canvas 렌더러가 같은 글자 층을 쓰므로 둘 다 나온다.
+     */
+    private void drawTutorial(RenderSnapshot s) {
+        String[] lines = s.tutorial.split("\n");
+        float o = s.presentation ? -190 : 0;   // 발표 모드: 아래 터치 버튼 위로
+        float cy = s.mode == Mode.MAP ? 1150 : s.mode == Mode.INSPECT || s.mode == Mode.KEYPAD || s.mode == Mode.RADIO ? 1010 : 1090;   // 확대 화면: 그림(무전기 다이얼, 키패드 아래 키) 아래, 안내 판 제목(1138) 위
+        float h = 64 + lines.length * 44, top = cy + o - h / 2;
+        RectF r = new RectF(40, top, 760, top + h);
+        fill.setColor(0xe80d0e11);
+        c.drawRoundRect(r, 22, 22, fill);
+        stroke.setStrokeWidth(2f); stroke.setColor(0xd0d4a85a);
+        c.drawRoundRect(r, 22, 22, stroke);
+        text("DEMO  ·  STEP " + s.tutStep + " / " + s.tutSteps, 400, top + 36, condSemi, 21, BRASS, Paint.Align.CENTER, 6, false);
+        for (int i = 0; i < lines.length; i++)
+            text(lines[i], 400, top + 82 + i * 44, condMed, 36, s.escape ? 0xffffd0c0 : INK, Paint.Align.CENTER, 0.5f, false);
     }
 
     /** 확대 화면 아래 안내. 발표 모드면 터치 버튼(1170~) 위로 올린다. cap이 null이면 help는 그냥 글. */
@@ -511,6 +549,18 @@ final class Overlay {
         else for (int i = 0; i < t.length(); i++) { c.drawText(t, i, i + 1, x0, y, tp); x0 += tp.measureText(t, i, i + 1) + tracking; }
         tp.clearShadowLayer();
         return w;
+    }
+
+    /** 글자 사이를 띄운 한 줄의 폭 (Paint의 글꼴·크기 그대로). */
+    static float tracked(Paint p, String t, float tracking) {
+        float w = 0;
+        for (int i = 0; i < t.length(); i++) w += p.measureText(t, i, i + 1);
+        return w + tracking * Math.max(0, t.length() - 1);
+    }
+
+    /** 글자 사이를 띄워 그린다 (왼쪽 기준). HUD·안내 칩처럼 글자 층 밖에서 만드는 비트맵용. */
+    static void drawTracked(Canvas c, Paint p, String t, float x, float y, float tracking) {
+        for (int i = 0; i < t.length(); i++) { c.drawText(t, i, i + 1, x, y, p); x += p.measureText(t, i, i + 1) + tracking; }
     }
 
     /** 화면 제목: 위에 작은 금색 라벨, 아래 세리프 제목, 장식 줄. */
