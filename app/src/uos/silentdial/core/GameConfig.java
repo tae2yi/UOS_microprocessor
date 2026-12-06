@@ -91,10 +91,15 @@ public final class GameConfig {
 
     // 데모 (타이틀 DEMO, game-schema §5.14): 발표용 고정 시나리오. 난이도 EASY, 시드·정답·힌트·경비원 동선 고정
     public static final long DEMO_SEED = 20261218L;
-    public static final int DEMO_MAIN_CODE = 30, DEMO_SMALL_CODE = 62;   // 메인 금고 숫자 1개 (대본). 작은 금고는 대본 밖
+    public static final int DEMO_MAIN_CODE = 30, DEMO_SMALL_CODE = 62;   // 메인 금고 숫자 1개 (대본, 안내 글에는 안 나옴). 작은 금고는 대본 밖
     public static final int DEMO_HINT_LO = 25, DEMO_HINT_HI = 34;        // 가족사진 힌트 "25 ~ 34"
     public static final String DEMO_CLUE_OBJ = "c_photo";
-    public static final int DEMO_TIME_SEC = 300, DEMO_ESCAPE_SEC = 90;   // 넉넉하게
+    /** 무전기: 경비원 책상, 주파수(다이얼 값) 고정. 안쪽 문 키패드: 순서 고정 (위 → 오른쪽 → 가운데), 순서 쪽지는 창고 나무 상자 위 메모. */
+    public static final String DEMO_RADIO_OBJ = "c_guard_desk", DEMO_KEY_OBJ = "s_crate_note";
+    public static final int DEMO_RADIO_TARGET = 72;
+    public static final int[] DEMO_KEYPAD_CODE = { Types.BTN_UP, Types.BTN_RIGHT, Types.BTN_CENTER };
+    public static final int DEMO_KEYPAD_IDLE_MS = 30000;                 // 키패드 화면에서 설명하다가 맵으로 튕기지 않게 (보통은 KEYPAD_IDLE_MS)
+    public static final int DEMO_TIME_SEC = 600, DEMO_ESCAPE_SEC = 90;   // 넉넉하게 (설명하면서 해도 시간 초과가 안 나게)
     public static final float DEMO_SUSPICION_MAX = 80f;                  // 의심도가 이 위로 안 올라감 (탈출 전에는 안 잡힘)
     public static final float DEMO_CHASE_SPEED = 110f;                   // 탈출 때 경비원 속도 (보통은 GUARD_CHASE_SPEED)
     public static final int DEMO_BREATH_AUTO_MS = 8000;                  // 입김이 감지되지 않아도 이만큼 보고 있으면 먼지가 걷힘
@@ -102,8 +107,6 @@ public final class GameConfig {
     public static final String DEMO_POST_ROOM = "workroom", DEMO_PASS_ROOM = "corridor";
     public static final int DEMO_POST_X = 640, DEMO_POST_Y = 680;
     public static final int[][] DEMO_PASS = { { 400, 700 }, { 400, 860 } };
-    /** 다이얼을 오른쪽(시계 방향)으로 돌리면 값이 커지는지: 데모 안내 글의 LEFT / RIGHT. 보드에서 반대면 false로. */
-    public static final boolean DIAL_RIGHT_INCREASES = true;
 
     // 그리기 품질 (gfx, 규칙과 무관). 보드에서 느리면 여기서 낮춘다 (app/README.md "그리기 품질")
     public static final boolean GFX_MODELS = true;        // 3D 캐릭터 (assets/model/*.sdm). false면 늘 스프라이트

@@ -18,7 +18,7 @@ import uos.silentdial.core.Types.Phase;
  * </ul>
  * 시간은 렌더 쪽 시계로 잰다 (스냅샷은 엔진 틱마다만 바뀌어서 그대로 쓰면 끊겨 보임).
  * 인트로 영상(Movie, GL만)이 있으면 그 영상을 컷신 틀(띠·그늘·자막) 안에 틀고, 없거나 실패하면 정지 그림으로 한다.
- * 영상은 난이도 화면에서 미리 준비하고, 처음 틀 때와 장면을 넘길 때는 새 프레임이 올라올 때까지 검게 덮었다가 걷는다 (stepCut).
+ * 영상은 난이도 화면에서 (DEMO는 난이도 화면이 없어 타이틀에서 DEMO를 가리킬 때) 미리 준비하고, 처음 틀 때와 장면을 넘길 때는 새 프레임이 올라올 때까지 검게 덮었다가 걷는다 (stepCut).
  */
 final class Stage {
     /** 인트로 영상 재생 (GL 렌더러가 넣음). 모두 렌더 스레드에서 부른다. */
@@ -39,7 +39,9 @@ final class Stage {
     void setMovie(Movie m) { movie = m; }
 
     /** GL 문맥을 새로 만든 뒤: 다음 track에서 지금 화면을 처음 들어온 것처럼 다룸 (인트로면 영상을 다시 틂). */
-    void restart() { phase = null; shot = -1; cut = CUT_NONE; stills = false; }
+    void restart() { phase = null; shot = -1; cut = CUT_NONE; stills = false; demoHover = false; }
+
+    private boolean demoHover;   // 타이틀에서 DEMO를 가리키는 중 (DEMO는 난이도 화면 없이 인트로로 가므로 여기서 미리 준비)
     static final int SHOT_FADE_MS = 700, UI_IN_MS = 380, BAR_PX = 72;
 
     private final Bitmap vignette = Art.vignette(), scrim = Art.scrim(), dot = Art.blob();
@@ -71,6 +73,16 @@ final class Stage {
             phase = s.phase; phaseAt = now; uiAt = now;
             if (s.phase == Phase.RESULT && s.outcome == Outcome.CAUGHT) flash(now, 0xf0dcecff, 900);
             if (s.phase == Phase.RESULT && s.outcome == Outcome.CLEAR) { flash(now, 0xf0ffe9c4, 1700); bloomAt = now; }
+        }
+        // DEMO: 난이도 화면이 없으니 타이틀에서 DEMO를 가리키면 영상을 미리 준비하고, 다른 항목으로 옮기면 내려놓는다
+        boolean hover = s.phase == Phase.TITLE && s.titleMenu != null && s.menuIndex >= 0 && s.menuIndex < s.titleMenu.length
+                && "DEMO".equals(s.titleMenu[s.menuIndex]);
+        if (hover != demoHover) {
+            demoHover = hover;
+            if (movie != null && !movie.failed()) {
+                if (hover) movie.prepare(IntroScript.VIDEO);
+                else if (s.phase == Phase.TITLE) movie.stop();
+            }
         }
         if (s.mode != mode) {
             Mode before = mode;
@@ -142,8 +154,8 @@ final class Stage {
             release = false; preloaded = 0;
             for (boolean m : new boolean[] { true, false }) for (IntroScript.Shot sh : IntroScript.of(m)) if (sh.image.startsWith("ui_intro")) p.forget(sh.image);
         }
-        if (s.phase != Phase.DIFFICULTY && s.phase != Phase.INTRO) return;
-        IntroScript.Shot[] shots = IntroScript.of(s.map);
+        if (s.phase != Phase.DIFFICULTY && s.phase != Phase.INTRO && !demoHover) return;
+        IntroScript.Shot[] shots = IntroScript.of(s.map || demoHover);
         if (preloaded >= shots.length) return;
         IntroScript.Shot sh = shots[preloaded++];
         if (!p.has(sh.image)) p.has(sh.fallback);

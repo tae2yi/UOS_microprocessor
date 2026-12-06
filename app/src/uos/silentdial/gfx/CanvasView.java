@@ -43,6 +43,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
     private final MapScene mapScene;
     private final CanvasPainter painter = new CanvasPainter();
     private final Bitmap knob, fallbackBg, fallbackOpen;
+    private final SafeFx safeFx = new SafeFx();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix m = new Matrix();
@@ -139,7 +140,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         red += ((playing ? (s.watching ? 1f : s.guardLevel >= 3 ? 0.35f : 0f) : 0f) - red) * k;
 
         if (mapView) mapScene.draw(painter, s, now, dt);
-        else if (safeScene) drawSafe(c, s, dt);
+        else if (safeScene) drawSafe(c, s, now, dt);
         else stage.drawBackground(painter, s, now);
         stage.preload(painter, s);
 
@@ -170,12 +171,16 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.restore();
     }
 
-    private void drawSafe(Canvas c, RenderSnapshot s, float dt) {
+    private void drawSafe(Canvas c, RenderSnapshot s, long now, float dt) {
         boolean main = s.map && "safe_main".equals(s.safeName);
         Bitmap bg = img(main ? "safe_main_bg" : "safe_small_bg");
         if (bg == null) bg = fallbackBg;
         float target = -s.dialValue * 360f / (GameConfig.DIAL_MAX + 1);
-        shownAngle += (target - shownAngle) * (1 - (float) Math.exp(-dt * 25));
+        safeFx.update(s, now, dt, target);   // 다이얼 스프링과 카메라 (GL 쪽과 같은 값)
+        shownAngle = safeFx.angle;
+        float z = safeFx.zoom, cx = safeFx.camX, cy = safeFx.camY;
+        float bx = cx - SafeFx.ART_CX * z, by = cy - SafeFx.ART_CY * z, bw = SafeFx.ART_W * z, bh = SafeFx.ART_H * z;
+        cache.remove(main ? "safe_small_bg" : "safe_main_bg");   // 큰 그림(1200×1920)은 한 번에 하나만
         paint.setColorFilter(gray > 0.01f || dark > 0.01f ? dimFilter(gray, dark, 0xffffffff) : null);
 
         float sx = 1, extraAngle = 0;
@@ -187,14 +192,16 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             extraAngle = -540 * e;
         }
         m.reset();
-        m.setScale(sx * 800f / bg.getWidth(), 1280f / bg.getHeight());
+        m.setScale(bw / bg.getWidth(), bh / bg.getHeight());
+        m.postTranslate(bx, by);
+        m.postScale(sx, 1);
         c.drawBitmap(bg, m, paint);
         m.reset();
-        float ks = 400f / knob.getWidth();
+        float ks = SafeFx.KNOB_D * z / knob.getWidth();
         m.postTranslate(-knob.getWidth() / 2f, -knob.getHeight() / 2f);
         m.postRotate(shownAngle + extraAngle);
         m.postScale(ks * sx, ks);
-        m.postTranslate(400 * sx, 620);
+        m.postTranslate((cx + safeFx.knobDx) * sx, cy + safeFx.knobDy);
         c.drawBitmap(knob, m, paint);
         paint.setColorFilter(null);
     }

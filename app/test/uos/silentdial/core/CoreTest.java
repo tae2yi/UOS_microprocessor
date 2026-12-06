@@ -60,6 +60,8 @@ public final class CoreTest {
         run("difficultyTable", MapTest::difficultyTable);
         run("twoGuardsOnHard", MapTest::twoGuardsOnHard);
         run("demoScenario", MapTest::demoScenario);
+        run("demoIntro", MapTest::demoIntro);
+        run("demoUsesEveryDevice", MapTest::demoUsesEveryDevice);
         run("demoDeterministic", MapTest::demoDeterministic);
         run("demoOneNumberSafe", MapTest::demoOneNumberSafe);
         run("demoIsForgiving", MapTest::demoIsForgiving);

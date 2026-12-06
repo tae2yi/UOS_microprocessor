@@ -373,23 +373,28 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         float target = -s.dialValue * 360f / (GameConfig.DIAL_MAX + 1);
         safeFx.update(s, now, dt, target);
         shownAngle = safeFx.angle;
-        float ox = safeFx.shakeX, oy = safeFx.shakeY, fl = safeFx.flicker;
+        float fl = safeFx.flicker;
+        // 카메라: 다이얼 중심이 화면 (cx, cy), 배치 1px = 화면 z px. 배경·손잡이·효과가 모두 이 값 하나로 움직인다
+        float z = safeFx.zoom, cx = safeFx.camX, cy = safeFx.camY;
+        float bx = cx - SafeFx.ART_CX * z, by = cy - SafeFx.ART_CY * z, bw = SafeFx.ART_W * z, bh = SafeFx.ART_H * z;
+        float kd = SafeFx.KNOB_D * z;
         painter.setDim(0, 0); painter.setFlat(false, 0);
+        painter.forget(main ? "safe_small_bg" : "safe_main_bg");   // 큰 그림(1200×1920)은 한 번에 하나만 올려 둠
         if (s.mode == Mode.OPENING && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE)) {
             // 문이 왼쪽 경첩을 축으로 열리는 것처럼 가로로 줄어듦. 안쪽에서 빛이 새어 나옴
             int tOpen = texOr(main ? "safe_main_open" : "safe_small_open", tFallbackOpen);
             float f = s.openingFrac;
             float e = f * f * (3 - 2 * f);
             drawQuad(tOpen, 0, 0, 800, 1280, 1, gray, Math.max(0, dark + 0.35f * (1 - e)));
-            float w = 800 * (1 - 0.88f * e);
-            float sx = w / 800f;
-            drawQuad(tBg, 0, 0, w, 1280, 1, gray, dark + 0.3f * e);
-            drawKnobSquashed(400 * sx, 620, 400, shownAngle - 540 * e, sx, gray, dark + 0.3f * e);
-            safeFx.drawOpening(painter, f, w);
+            float sx = 1 - 0.88f * e;
+            float w = Math.min(800, (bx + bw) * sx);
+            drawQuad(tBg, bx * sx, by, bw * sx, bh, 1, gray, dark + 0.3f * e);
+            drawKnobSquashed(cx * sx, cy, kd, shownAngle - 540 * e, sx, gray, dark + 0.3f * e);
+            safeFx.drawOpening(painter, f, w, sx);
             return;
         }
-        drawQuad(tBg, ox, oy, 800, 1280, 1, gray, dark + fl);
-        drawRotated(tKnob, 400 + ox, 620 + oy, 400, 400, shownAngle, gray, dark + fl, 1, 1, 1, 1);
+        drawQuad(tBg, bx, by, bw, bh, 1, gray, dark + fl);
+        drawRotated(tKnob, cx + safeFx.knobDx, cy + safeFx.knobDy, kd, kd, shownAngle, gray, dark + fl, 1, 1, 1, 1);
         safeFx.draw(painter, s, now);
     }
 

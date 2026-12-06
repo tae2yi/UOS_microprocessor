@@ -379,7 +379,8 @@ final class Overlay {
                 for (int i = 0; i < 3; i++) { if (i > 0) b.append(' '); b.append(i < n ? '*' : '_'); }
                 text(b.toString(), 400, 236, mono, 80, BRASS, Paint.Align.CENTER, 18, true);
                 bottomPanel(s, "KEYPAD", s.lightCovered ? "Light up the keys to see fingerprints." : "Press three keys in order.",
-                        null, "Wait 5 s to step back");
+                        null, "Wait " + (s.demo ? uos.silentdial.core.GameConfig.DEMO_KEYPAD_IDLE_MS : uos.silentdial.core.GameConfig.KEYPAD_IDLE_MS) / 1000
+                                + " s to step back");
                 break;
             }
             case RADIO:
@@ -402,8 +403,8 @@ final class Overlay {
         }
         if (s.escape) {
             long sec = (s.escapeLeftMs + 999) / 1000;
-            float y = s.presentation ? 240 : 120;   // 발표 모드는 위쪽 150px이 보드 미러 띠
-            text("0:" + (sec < 10 ? "0" : "") + sec, 400, y, mono, 84, RED, Paint.Align.CENTER, 2, true);
+            float y = s.presentation ? 240 : 196;   // 발표 모드는 위쪽 150px이 보드 미러 띠. 평소에는 HUD 단서 마름모 줄(y≈104) 아래
+            text(sec / 60 + ":" + (sec % 60 < 10 ? "0" : "") + sec % 60, 400, y, mono, 84, RED, Paint.Align.CENTER, 2, true);   // 데모는 90초 → 1:30
             text("RUN TO THE EXIT", 400, y + 42, condSemi, 24, 0xffffb0a0, Paint.Align.CENTER, 8, true);
         }
         if (toast != null && s.mode == Mode.MAP) {
@@ -411,7 +412,7 @@ final class Overlay {
             in = 1 - (1 - in) * (1 - in);
             tp.setTypeface(condMed); tp.setTextSize(30);
             float w = tp.measureText(toast) + 64;
-            float y = (s.escape ? 236 : 186) + (s.presentation ? 120 : 0) - (1 - in) * 24;   // 위쪽 HUD 띠 아래
+            float y = (s.escape ? (s.presentation ? 236 : 312) : 186) + (s.presentation ? 120 : 0) - (1 - in) * 24;   // 위쪽 HUD 띠(탈출 중에는 남은 시간) 아래
             int a = (int) (255 * in);
             fill.setColor(((int) (0xd8 * in) << 24) | 0x0f1013);
             RectF r = new RectF(400 - w / 2, y - 36, 400 + w / 2, y + 16);
@@ -431,7 +432,7 @@ final class Overlay {
     private void drawTutorial(RenderSnapshot s) {
         String[] lines = s.tutorial.split("\n");
         float o = s.presentation ? -190 : 0;   // 발표 모드: 아래 터치 버튼 위로
-        float cy = s.mode == Mode.MAP ? 1150 : s.mode == Mode.INSPECT || s.mode == Mode.KEYPAD || s.mode == Mode.RADIO ? 900 : 1090;
+        float cy = s.mode == Mode.MAP ? 1150 : s.mode == Mode.INSPECT || s.mode == Mode.KEYPAD || s.mode == Mode.RADIO ? 1010 : 1090;   // 확대 화면: 그림(무전기 다이얼, 키패드 아래 키) 아래, 안내 판 제목(1138) 위
         float h = 64 + lines.length * 44, top = cy + o - h / 2;
         RectF r = new RectF(40, top, 760, top + h);
         fill.setColor(0xe80d0e11);

@@ -105,12 +105,14 @@ final class AudioTest {
             }
         }
 
-        /** 타이틀 → DEMO (난이도·인트로 없이) → PLAYING. */
+        /** 타이틀 → DEMO (난이도 없이 인트로, 건너뜀) → PLAYING. */
         void startDemo() {
             run(100);
             press(BTN_DOWN);
             eq("DEMO", s().titleMenu[s().menuIndex], "DEMO item");
             press(BTN_CENTER);
+            eq(Phase.INTRO, s().phase, "intro");
+            press(BTN_DOWN);
             eq(Phase.READY, s().phase, "ready");
             run(GameConfig.READY_MS + 200);
             eq(Phase.PLAYING, s().phase, "playing");
@@ -428,13 +430,15 @@ final class AudioTest {
         check(b.rec.pans[Cue.GSTEP] < 0, "from the left: " + b.rec.pans[Cue.GSTEP]);
     }
 
-    /** 데모에서도 소리가 그대로: 준비, 손전등, 경비원이 복도를 지나감, 조사·입김, 다이얼, 금고, 경보, 추격, 탈출. */
+    /** 데모에서도 소리가 그대로: 준비, 손전등, 경비원이 복도를 지나감, 무전, 조사·입김, 키패드, 다이얼, 금고, 경보, 추격, 탈출. */
     static void audioDemo() throws Exception {
         Bench b = new Bench(3, true, true);
         b.run(100);
         b.press(BTN_DOWN);
         b.press(BTN_CENTER);
-        eq(Phase.READY, b.s().phase, "demo goes straight to READY");
+        eq(Phase.INTRO, b.s().phase, "demo plays the intro first");
+        b.press(BTN_DOWN);
+        eq(Phase.READY, b.s().phase, "READY after the intro");
         eq(1, b.rec.count("sfx_ready"), "ready sound");
         b.run(GameConfig.READY_MS + 200);
         eq(Phase.PLAYING, b.s().phase, "playing");
@@ -450,6 +454,19 @@ final class AudioTest {
         check(!b.rec.has("sfx_guard_alert") && !b.rec.has("sfx_guard_q"), "not noticed in the dark");
         b.cover(false);
         eq(1, b.rec.count("sfx_light_on"), "light on");
+        // 무전기: 주파수 고정, 가까워질수록 삑이 빨라지다가 잡힘
+        b.eng.placeForTest("corridor", 175, 440);
+        b.run(100);
+        b.rec.clear();
+        b.press(BTN_CENTER);
+        eq(Mode.RADIO, b.s().mode, "radio");
+        b.run(1000);
+        check(b.rec.has("sfx_radio_beep") && b.rec.loop[Cue.L_RADIO] > 0.5f, "beeps and static far from the signal");
+        b.dial(GameConfig.DEMO_RADIO_TARGET, 5);
+        b.run(1200);
+        eq(Mode.MAP, b.s().mode, "signal locked");
+        eq(1, b.rec.count("sfx_radio_lock"), "radio lock");
+        eq(0f, b.rec.loop[Cue.L_RADIO], "static off");
         b.eng.placeForTest("corridor", 600, 1000);
         b.run(100);
         b.rec.clear();
@@ -459,6 +476,17 @@ final class AudioTest {
         b.breath(); b.run(1500);
         check(b.rec.has("sfx_blow") && b.rec.has("sfx_hint"), "breath + clue: " + b.rec.cues);
         b.press(BTN_CENTER);
+        // 안쪽 문 키패드: 순서 고정
+        b.eng.placeForTest("storage", 400, 310);
+        b.run(100);
+        b.press(BTN_CENTER);
+        eq(Mode.KEYPAD, b.s().mode, "keypad");
+        b.rec.clear();
+        for (int k : GameConfig.DEMO_KEYPAD_CODE) b.press(k);
+        eq(3, b.rec.count("sfx_key_press"), "three keys");
+        eq(1, b.rec.count("sfx_key_ok"), "code accepted");
+        b.run(GameConfig.OPENING_MS + 200);
+        check(b.s().keypadOpen, "inner door open");
         b.eng.placeForTest("vault", 400, 410);
         b.run(100);
         b.press(BTN_CENTER);
