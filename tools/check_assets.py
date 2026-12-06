@@ -64,6 +64,7 @@ NORMAL_LEN_TOL = 0.1                    # §6 노멀맵: 디코드한 벡터 평
 CREDITS = "CREDITS.md"                  # §2 에셋 출처 (art/CREDITS.md)
 
 FULL = (SCREEN_W, SCREEN_H)
+SAFE_BG = (1200, 1920)                 # §3.1 닫힌 금고 그림 (화면 × 1.5)
 INTRO = (1080, 1728)                    # 이슈 #62 인트로 컷·타이틀 배경 (자막 자리 y>1300)
 # (이름 정규식, 정확한 크기 또는 None, 최대 크기 또는 None, 투명 필요 여부)  — 위에서부터 처음 맞는 것
 IMAGE_RULES = [
@@ -74,8 +75,10 @@ IMAGE_RULES = [
     (r"bg_room_(?P<room>[a-z0-9]+)_a", FULL, None, False),        # 밤 분위기 층: 방 그림과 같은 크기, RGB
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+_n", None, FULL, True),
     (r"spr_(player|guard)_n", SPRITE_SHEET, None, True),
-    (r"safe_(small|main)_(bg|open)", FULL, None, False),
-    (r"safe_dial_knob", (512, 512), None, True),
+    # 닫힌 금고 그림은 화면보다 크게(×1.5): 앱이 확대해서 800×1280 창으로 봄 (12/06). 다이얼 중심 (600, 930)
+    (r"safe_(small|main)_bg", SAFE_BG, None, False),
+    (r"safe_(small|main)_open", FULL, None, False),
+    (r"safe_dial_knob", (640, 640), None, True),
     (r"bg_room_(?P<room>[a-z0-9]+)", FULL, None, False),
     (r"bg_keypad", FULL, None, False),
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+", None, FULL, True),

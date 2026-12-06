@@ -31,14 +31,14 @@ public final class GameEngine {
 
     public static final long PRESENTATION_SEED = 20261205L;
     public static final String[] TITLE_SAFE = { "START", "HOW TO PLAY", "RECORDS" };
-    /** 맵 버전 타이틀. DEMO = 발표용 고정 시나리오 (§5.14, 난이도 화면 없이 바로 시작). 예전 SAFES ONLY 자리 (12/06). */
+    /** 맵 버전 타이틀. DEMO = 발표용 고정 시나리오 (§5.14, 난이도 화면 없이 인트로 → 시작). 예전 SAFES ONLY 자리 (12/06). */
     public static final String[] TITLE_MAP = { "START", "DEMO", "HOW TO PLAY", "RECORDS" };
     /** 금고만 버전 타이틀 항목 수 (맵 데이터가 없을 때). */
     public static final int TITLE_ITEMS = TITLE_SAFE.length;
     /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
     public static final int MAX_GUARDS = 2;
     /** 데모 안내 단계 수 (RenderSnapshot.tutSteps). */
-    public static final int DEMO_STEPS = 16;
+    public static final int DEMO_STEPS = 25;
 
     public static final class Lock {
         public final String name, objId;   // S1 / K / M (금고만 버전은 1..3)
@@ -238,11 +238,11 @@ public final class GameEngine {
                         mapMode = map != null;   // 맵 좌표표가 없으면 금고만 버전
                         enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal();
                     } else if (item.equals("DEMO")) {
-                        // 난이도 화면·인트로 없이 바로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
+                        // 난이도 화면 없이 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
                         demo = true; mapMode = true;
                         difficultyBeforeDemo = difficulty;
                         difficulty = Difficulty.EASY;
-                        newGame();
+                        enter(Phase.INTRO);
                     } else enter(item.equals("HOW TO PLAY") ? Phase.HOW_TO : Phase.RANKING);
                 }
                 break;
@@ -262,7 +262,10 @@ public final class GameEngine {
             case INTRO:
                 if (id == BTN_CENTER) nextShot();
                 else if (id == BTN_DOWN) newGame();          // 건너뛰기
-                else if (id == BTN_LEFT) { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                else if (id == BTN_LEFT) {
+                    if (demo) enterTitle();   // 데모는 난이도 화면이 없음
+                    else { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                }
                 break;
             case PLAYING:
             case ESCAPE:
@@ -569,7 +572,7 @@ public final class GameEngine {
         }
 
         if (mode == Mode.RADIO) radioTick();
-        if (mode == Mode.KEYPAD && now - keypadLastMs >= KEYPAD_IDLE_MS) leaveToMap();
+        if (mode == Mode.KEYPAD && now - keypadLastMs >= (demo ? DEMO_KEYPAD_IDLE_MS : KEYPAD_IDLE_MS)) leaveToMap();
         if (stethoUntilMs != 0 && now >= stethoUntilMs) { stethoUntilMs = 0; updateVib(); }
         for (int i = noises.size() - 1; i >= 0; i--) if (now - noises.get(i).t > NOISE_SHOW_MS) noises.remove(i);
 
@@ -667,6 +670,7 @@ public final class GameEngine {
 
     private void noise(String r, float x, float y, int radius) {
         noises.add(new Noise(r, x, y, radius, now));
+        if (demo) return;   // 데모 경비원은 대본대로만 움직인다: 소음은 화면·소리로만 (§5.14)
         for (int i = 0; i < guardCount; i++) guards[i].onNoise(r, x, y, radius, now);
     }
 
@@ -928,12 +932,14 @@ public final class GameEngine {
         for (int k : MapHints.LAYOUT) keys.add(k);
         int[] kc = new int[KEYPAD_LEN];
         for (int i = 0; i < KEYPAD_LEN; i++) kc[i] = keys.remove(r.nextInt(keys.size()));
+        if (demo) kc = DEMO_KEYPAD_CODE.clone();   // 키패드 순서 고정
         locks = new Lock[] {
                 new Lock("S1", "safe_small", false, sc, difficulty.mapProfiles[0]),
                 new Lock("K", "s_keypad", true, kc, null),
                 new Lock("M", "safe_main", false, mc, difficulty.mapProfiles[1]),
         };
         radioTarget = CODE_MIN + r.nextInt(CODE_MAX - CODE_MIN + 1);
+        if (demo) radioTarget = DEMO_RADIO_TARGET;   // 무전 주파수 고정
         hintSlots = MapHints.generate(map, sc, mc, KEYPAD_ENABLED ? kc : null, difficulty, r);
         gained.clear(); revealed.clear(); noises.clear(); keyEntered.clear(); grids.clear();
         MapData.Obj st = map.get("player_start");
@@ -960,12 +966,17 @@ public final class GameEngine {
     // =====================================================================
 
     /**
-     * 대본: 손전등 끄기 → 경비원이 복도를 한 번 돌고 감 → 손전등 켜기 → 가족사진(먼지, 입김) → 창고 → (열려 있는) 안쪽 문 →
-     * 메인 금고 숫자 1개 → 경보, 창고·복도를 지나 출구로. 키패드는 풀려 있고 청진기는 처음부터 갖고 있다.
+     * 대본: 손전등 끄기 → 경비원이 복도를 한 번 돌고 감 → 손전등 켜기 → 경비원 책상 무전기(다이얼로 주파수) → 가족사진(먼지, 입김) →
+     * 창고 → 나무 상자 위 메모(키패드 순서) → 안쪽 문 키패드 → 메인 금고 숫자 1개 → 경보, 창고·복도를 지나 출구로.
+     * 보드 장치를 모두 한 번씩 쓴다 (§5.14 표). 작은 금고(작업실)는 대본 밖이고 청진기는 처음부터 갖고 있다.
+     * 안내 글에는 메인 금고 정답도 키패드 순서도 넣지 않는다 (게임 안 힌트로 안내).
      */
     private void setUpDemo() {
-        openKeypad();
         stethoOwned = true; stethoLeft = STETHO_COUNT;
+        // 키패드 순서 쪽지: 보통 판에서는 작업실 공구함(먼지)에 있지만, 데모는 가는 길에 있는 창고 메모(손전등만 켜면 보임)에도 둔다
+        MapHints.Hint order = null;
+        for (MapHints.Hint h : hintSlots.values()) if (h.kind == HintKind.ORDER) order = h;
+        if (order != null) hintSlots.put(DEMO_KEY_OBJ, new MapHints.Hint(DEMO_KEY_OBJ, "K", HintKind.ORDER, order.memo, order.text, true, -1));
         timeLeftMs = DEMO_TIME_SEC * 1000L;
         locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P1);   // 가장 또렷한 진동
         hintSlots.put(DEMO_CLUE_OBJ, new MapHints.Hint(DEMO_CLUE_OBJ, "M", HintKind.RANGE,
@@ -1003,46 +1014,73 @@ public final class GameEngine {
             reveal(focus);
         }
 
-        boolean clue = revealed.contains(DEMO_CLUE_OBJ);
+        // 한 일: 무전(순찰 경로) → 사진(메인 금고 범위) → 메모(키패드 순서) → 안쪽 문. 안내 글에는 정답·순서를 쓰지 않는다
+        boolean radio = revealed.contains(DEMO_RADIO_OBJ), clue = revealed.contains(DEMO_CLUE_OBJ), note = revealed.contains(DEMO_KEY_OBJ);
+        int goal = keypadOpen ? 19 : !radio ? 4 : !clue ? 7 : !note ? 11 : 15;   // 지금 향하는 단계 (대본 밖 화면에서 쓸 번호)
         MapData.Obj near = mode == Mode.MAP ? nearestInteractable() : null;
         String nearId = near != null ? near.id : null;
         String focusId = focus != null ? focus.id : null;
+        boolean corridor = DEMO_PASS_ROOM.equals(room), storage = "storage".equals(room);
+        String back = storage ? "s_to_corr" : "vault".equals(room) ? "v_keypad" : "w_to_corr";   // 복도 쪽으로 나가는 문
         if (phase == Phase.ESCAPE) {
-            if ("vault".equals(room)) tut(14, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
-            else if ("storage".equals(room)) tut(15, "Keep running: LEFT door\nto the corridor", "s_to_corr");
-            else if ("corridor".equals(room)) tut(16, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
-            else tut(16, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
+            if ("vault".equals(room)) tut(23, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
+            else if (storage) tut(24, "Keep running: LEFT door\nto the corridor", "s_to_corr");
+            else if (corridor) tut(25, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
+            else tut(25, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
         } else if (mode == Mode.OPENING) {
-            tut(13, "The safe is open:\nGrandfather's ledger!", null);
+            if (lockIndex == 2) tut(22, "The safe is open:\nGrandfather's ledger!", null);
+            else if (lockIndex == 1) tut(18, "Code accepted:\nthe inner door unlocks", null);
+            else tut(goal, "The small safe is open", null);
         } else if (!demoPassStarted) {
             tut(1, "A guard patrols these halls.\nCOVER the light sensor: flashlight OFF", null);
         } else if (!demoPassDone) {
             tut(2, lightCovered ? "Stay dark and still\nuntil the guard walks away" : "He sees your light!\nCOVER the sensor again", null);
         } else if (mode == Mode.MAP && lightCovered) {
             tut(3, "All clear.\nUNCOVER the sensor: flashlight ON", null);
-        } else if (!clue) {
-            if (mode == Mode.INSPECT && DEMO_CLUE_OBJ.equals(focusId)) tut(6, "Covered in dust.\nBREATHE on the humidity sensor", null);
-            else if (mode != Mode.MAP) tut(4, "Not this one.\nStep back and find the photo table", null);
-            else if (DEMO_CLUE_OBJ.equals(nearId)) tut(5, "Press CENTER\nto inspect the photo", DEMO_CLUE_OBJ);
-            else if (DEMO_PASS_ROOM.equals(room)) tut(4, "Walk to the photo table\non the right side of the corridor", DEMO_CLUE_OBJ);
-            else tut(4, "Go back to the corridor\nand find the photo table", "storage".equals(room) ? "s_to_corr" : "w_to_corr");
-        } else if (mode == Mode.INSPECT || mode == Mode.RADIO || mode == Mode.KEYPAD) {
-            tut(7, DEMO_CLUE_OBJ.equals(focusId) ? "Clue: the code is " + DEMO_HINT_LO + " ~ " + DEMO_HINT_HI + ".\nPress CENTER to step back"
-                    : "Step back to the room\n(CENTER)", null);
+        } else if (mode == Mode.RADIO) {
+            tut(6, "Turn the dial: faster, higher beeps\nare closer. Hold the strongest signal", null);
+        } else if (mode == Mode.INSPECT) {
+            boolean shown = focusId != null && revealed.contains(focusId);
+            if (DEMO_CLUE_OBJ.equals(focusId)) {
+                if (shown) tut(10, "A clue for the main safe!\nPress CENTER to step back", null);
+                else tut(9, "Covered in dust.\nBREATHE on the humidity sensor", null);
+            } else if (DEMO_KEY_OBJ.equals(focusId)) {
+                if (shown) tut(14, "The door code: three keys, in order.\nRemember it, then CENTER to step back", null);
+                else tut(13, "Too dark to read.\nUNCOVER the light sensor", null);
+            } else if (DEMO_RADIO_OBJ.equals(focusId)) {   // 무전을 못 쓰는 보드(기존 피에조 드라이버): 순찰 일지
+                if (shown) tut(6, "Patrol log: his route is on the map.\nPress CENTER to step back", null);
+                else tut(6, "Too dark to read.\nUNCOVER the light sensor", null);
+            } else tut(goal, "Not this one.\nPress CENTER to step back", null);
+        } else if (mode == Mode.KEYPAD) {
+            tut(17, "Press the 3 keys in the note's order.\nWorn keys shine in your light", null);
         } else if (mode == Mode.SAFE) {
-            if (lockIndex != 2) tut(10, "This is the small safe.\nPress DOWN and go to the main safe", null);
-            else if (dialValue == DEMO_MAIN_CODE) tut(12, DEMO_MAIN_CODE + ": strongest vibration.\nPress CENTER to confirm", null);
-            else tut(11, "Turn the dial " + ((dialValue > DEMO_MAIN_CODE) == DIAL_RIGHT_INCREASES ? "LEFT" : "RIGHT") + " to " + DEMO_MAIN_CODE
-                    + "\nand feel the vibration grow", null);
-        } else if (DEMO_PASS_ROOM.equals(room)) {
-            tut(8, "Go through the RIGHT door\nto the storage room", "c_to_store");
-        } else if ("storage".equals(room)) {
-            tut(9, "The inner door at the TOP is unlocked.\nWalk through it", "s_keypad");
-        } else if ("vault".equals(room)) {
-            if ("safe_main".equals(nearId)) tut(10, "Press CENTER\nto crack the main safe", "safe_main");
-            else tut(10, "Walk up to the main safe", "safe_main");
+            if (lockIndex != 2) tut(goal, "This is the small safe.\nPress DOWN to step back", null);
+            else tut(21, "Turn the dial slowly and feel\nthe vibration. Then CENTER to confirm", null);
+        } else if (keypadOpen) {
+            if ("vault".equals(room)) {
+                if ("safe_main".equals(nearId)) tut(20, "Press CENTER\nto crack the main safe", "safe_main");
+                else tut(19, "Walk up to the main safe", "safe_main");
+            } else if (storage) tut(19, "The inner door is open.\nWalk through it", "s_keypad");
+            else if (corridor) tut(19, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else tut(19, "Wrong room: go back\nto the corridor", back);
+        } else if (!radio) {
+            if (!corridor) tut(4, "Go back to the corridor:\nthe guard's desk is at the top left", back);
+            else if (DEMO_RADIO_OBJ.equals(nearId)) tut(5, "Press CENTER\nto pick up the guard's radio", DEMO_RADIO_OBJ);
+            else tut(4, "Walk to the guard's desk\nat the top left of the corridor", DEMO_RADIO_OBJ);
+        } else if (!clue) {
+            if (!corridor) tut(7, "Go back to the corridor\nand find the photo table", back);
+            else if (DEMO_CLUE_OBJ.equals(nearId)) tut(8, "Press CENTER\nto inspect the photo", DEMO_CLUE_OBJ);
+            else tut(7, "Walk to the photo table\non the right side of the corridor", DEMO_CLUE_OBJ);
+        } else if (!note) {
+            if (corridor) tut(11, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else if (!storage) tut(11, "Wrong room: go back\nto the corridor", back);
+            else if (DEMO_KEY_OBJ.equals(nearId)) tut(13, "Press CENTER\nto read the note", DEMO_KEY_OBJ);
+            else tut(12, "Walk to the note on the crate\nat the bottom right", DEMO_KEY_OBJ);
         } else {
-            tut(8, "Wrong room: go back\nto the corridor", "w_to_corr");
+            if (corridor) tut(15, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else if (!storage) tut(15, "Wrong room: go back\nto the corridor", back);
+            else if ("s_keypad".equals(nearId)) tut(16, "Press CENTER\nto use the keypad", "s_keypad");
+            else tut(15, "Walk to the inner door\nat the TOP of the room", "s_keypad");
         }
     }
 

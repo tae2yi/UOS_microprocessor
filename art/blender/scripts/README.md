@@ -68,24 +68,29 @@ python3 tools/render.py selftest             # 카메라 B·노멀·깊이 자�
 ```
 blender -b --factory-startup -P art/blender/scripts/build_safe.py -- small      # → art/blender/safe_small.blend
 blender -b --factory-startup -P art/blender/scripts/build_safe.py -- main       # → art/blender/safe_main.blend
-py tools/render.py still art/blender/safe_small.blend safe_small_bg            # 장면 이름 = 그림 이름
-py tools/render.py still art/blender/safe_small.blend safe_small_open
-py tools/render.py still art/blender/safe_small.blend safe_dial_knob
-py tools/render.py still art/blender/safe_main.blend safe_main_bg
-py tools/render.py still art/blender/safe_main.blend safe_main_open
+py tools/render.py still art/blender/safe_small.blend safe_small_bg --samples 256      # 장면 이름 = 그림 이름
+py tools/render.py still art/blender/safe_small.blend safe_small_open --samples 256
+py tools/render.py still art/blender/safe_small.blend safe_dial_knob --samples 256
+py tools/render.py still art/blender/safe_main.blend safe_main_bg --samples 256
+py tools/render.py still art/blender/safe_main.blend safe_main_open --samples 256
 blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
     art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
 blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- --all art/preview/safes.jpg
 ```
 
-- 배경 장면은 1px = 1mm, 다이얼 중심이 월드 원점이고 화면 픽셀 (400, 620)입니다.
-- **손잡이 그림의 약속:** 512×512 캔버스를 손잡이 원이 꽉 채우고(지름 504px, 가장자리 4px 여유), 앱은 이 캔버스 전체를 지름 400px로 줄여 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
-- 손잡이는 정면에서 고르게 비춰서 돌려도 빛 방향이 어색하지 않습니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다 (둥글어서 돌려도 그림자가 같음).
-- 링 안쪽 반지름은 207px라 손잡이(200px)와 링 사이에 7px 어두운 홈이 보입니다.
-- 메인 금고(`main`)는 같은 다이얼 자리와 링 안쪽 반지름에 두꺼운 문, 문 둘레 테두리, 왼쪽 큰 경첩 2개, 리벳, 글씨 없는 이름판, 다이얼 아래 바퀴 손잡이를 더했습니다. 손잡이 그림(`safe_dial_knob.png`)은 두 금고가 같이 씁니다.
-- 열린 그림(`safe_*_open`)은 닫힌 문을 그대로 만든 뒤 왼쪽 경첩 축으로 70° 돌립니다. 원근 카메라로 살짝 위에서 내려다보므로 닫힌 그림과 구도가 다릅니다 (스토리보드 sb_12 구도). 문 옆면에는 잠금 막대가 보입니다.
-- 열린 그림의 빛은 오른쪽 위 손전등(스포트; 열린 문이 왼쪽 빛을 가림), 문 바깥면을 비추는 왼쪽 앞 빛, 금고 천장의 은은한 빛입니다.
-- 작은 금고 선반에는 청진기, 메인 금고 선반에는 노트(가죽 표지, 고무줄)와 밀랍 봉인 편지 봉투가 있고 글씨는 없습니다. 메인 금고 선반 아래에는 서랍 두 칸이 있습니다.
+- **모습 (12/06 다시 만듦):** 밤의 작업실에서 손전등으로 비춘 오래된 금고. 초록 에나멜 칠이 모서리와 군데군데 벗겨져 붉은 밑칠·쇠·녹이 보이고, 다이얼 둘레에는 둥글게 긁힌 자국과 기름 묻어 번들거리는 곳, 틈에는 때와 먼지가 있습니다. 황동은 변색되고 닳은 곳만 반짝입니다. 재질은 모두 노드로 만든 절차적 재질이라 외부 텍스처가 필요 없습니다 (`mat_paint`, `mat_metal`, `mat_enamel`). 모서리 닳음은 Bevel 노드 + Pointiness, 구석의 때는 AO 노드로 잡습니다.
+- **좌표:** "배치 px" = 화면 800×1280 기준 좌표, 1 배치 px = 1mm, 다이얼 중심이 월드 원점이고 배치 px (400, 620)입니다.
+- **닫힌 그림은 화면보다 큽니다: 1200×1920** (배치 × 1.5, `BG_SCALE`). 그림 픽셀로 다이얼 중심 (600, 930), 손잡이 자리 지름 600px, 링 안쪽 반지름 310.5px. 앱이 이 그림을 1.25배쯤 확대해 800×1280 창으로 보고 카메라를 움직입니다 (`app/.../gfx/SafeFx.java` 의 상수, contract §3.1). `preview_safe.py --all` 의 가운데 칸이 앱 화면에 보이는 모습입니다 (`APP_ZOOM`, `APP_DIAL_Y` 를 SafeFx 와 같게).
+- 닫힌 그림 카메라는 정면의 약한 원근(거리 1.8m)입니다. 카메라 축이 문에 수직이고 다이얼 링 안쪽 테 높이에서 정확히 1px = 1mm 라, 다이얼 자리는 찌그러지지 않은 원이고 리벳·손잡이 옆면만 살짝 보입니다.
+- 빛: 보는 사람 쪽 왼쪽 위의 따뜻한 손전등(좁은 중심 + 넓은 주변 스포트), 오른쪽 아래에서 스치는 희미한 찬 빛. 가장자리는 어둠으로 잦아듭니다. 필름 그레인은 장면 속성 `sd_grain` 을 `render.py still` 이 읽어 렌더 뒤에 더합니다 (씨앗 고정, 어두운 그러데이션의 띠도 가려 줌).
+- **손잡이 그림의 약속:** 640×640 캔버스를 손잡이 원이 꽉 채우고(지름 630px, 가장자리 5px 여유), 앱은 이 캔버스 전체를 배치 지름 400px로 그립니다. 숫자 n은 12시에서 시계 방향 n×3.6° 자리이므로, 값 n을 위쪽 고정 눈금에 맞추려면 **반시계 방향 n×3.6°** 돌립니다.
+- 손잡이: 황동 테, 비스듬한 검은 에나멜 눈금 띠(새겨서 크림색으로 채운 눈금 100개와 10마다 숫자), 톱니 낸 황동 손잡이. 빛은 축을 둘러싼 고리 모양이라(가까운 고리·먼 고리·낮은 고리) 돌려도 빛 방향이 어색하지 않습니다. 축 바로 위의 빛은 평평한 면이 하얗게 날아가서 쓰지 않고, 손전등이 비친 반짝임은 앱이 화면에 고정해 덧그립니다. 배경에는 손잡이 대신 보이지 않는 대역 물체가 그림자만 드리웁니다.
+- 다이얼 자리: 나사 8개로 고정한 받침 테 → 볼록한 바깥 벽 → 윗면 → 안쪽 빗면 → 깎아 낸 안쪽 턱(반지름 207px) → 우묵한 바닥. 위쪽 고정 눈금은 빗면에 새긴 검은 화살표입니다. 손잡이(그림에서 반지름 197px)와 턱 사이에 어두운 홈이 보입니다.
+- 작은 금고(`small`): 바랜 올리브색, 칠이 많이 벗겨짐, 낮은 문틀 턱, 타원 이름판, 레버 손잡이, 열쇠 구멍 덮개, 작은 경첩 2개. 메인 금고(`main`): 짙은 초록, 육각 볼트를 박은 두꺼운 문틀, 문 가장자리 리벳 줄과 닳은 금색 줄, 네모 이름판, 살 5개 바퀴 손잡이, 큰 경첩 2개. 이름판에는 글씨가 없습니다 (contract §2). 손잡이 그림(`safe_dial_knob.png`)은 두 금고가 같이 씁니다.
+- 열린 그림(`safe_*_open`, 800×1280)은 닫힌 문을 그대로 만든 뒤 왼쪽 경첩 축으로 70° 돌립니다. 원근 카메라로 살짝 위에서 내려다보므로 닫힌 그림과 구도가 다릅니다 (스토리보드 sb_12 구도). 손전등이 선반 위 물건을 비추고 나머지는 어둡습니다.
+- 작은 금고 선반에는 청진기, 메인 금고 선반에는 노트(가죽 표지, 고무줄)와 밀랍 봉인 편지 봉투가 있고 글씨는 없습니다. 메인 금고 선반 아래에는 서랍이 있습니다.
+- 눈금 숫자 글꼴은 Windows 의 Bahnschrift(`C:\Windows\Fonts\bahnschrift.ttf`)를 쓰고, 없으면 블렌더 기본 글꼴로 만듭니다 (`FONT`).
+- 최종 렌더는 `--samples 256` 으로 했습니다 (RTX 5060 Ti 에서 장당 1분쯤).
 
 ## 조사 물건 확대 그림 (`build_inspect.py`, `preview_inspect.py`)
 

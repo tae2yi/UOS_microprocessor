@@ -121,3 +121,8 @@ MPFB2는 도구로만 쓰고 저장소에 넣지 않습니다. 받기: `py tools
 
 `render/ui_intro_1~6.png`, `render/ui_title_bg.png`는 Dreamina **Seedream 5.5**(사용자 계정)로 만들었습니다. 참고 그림은 데스크탑의 블렌더 연출 렌더(#62, #63)와 Dreamina 캔버스의 캐릭터 턴어라운드(C1 도둑, C4 경비원)입니다. 2:3로 받아 5:8로 가운데를 잘라 1080×1728로 줄였습니다.
 `render/ui_intro_7.png`는 인트로 영상의 금고가 열리는 장면(Seedance 2.0 Fast)에서 뽑은 한 장면입니다. 영상은 [app/media/CREDITS.md](../app/media/CREDITS.md).
+
+## 금고 화면 (`safe_*`, 12/06 다시 만듦)
+
+외부 모델·텍스처를 쓰지 않았습니다. 모델과 재질은 모두 `art/blender/scripts/build_safe.py` 가 코드로 만듭니다 (절차적 재질).
+다이얼 눈금 숫자만 Windows 에 들어 있는 글꼴 Bahnschrift 로 렌더했습니다 (글꼴 파일은 저장소에 넣지 않음. 없으면 블렌더 기본 글꼴).

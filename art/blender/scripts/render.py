@@ -746,7 +746,25 @@ def cmd_still(args):
     print("[still] %s  장면=%s  %d×%d  %s  장치=%s" % (name, scene.name, w, h, "RGBA" if alpha else "RGB",
                                                     setup_gpu(scene)))
     apply_common(scene, w, h, alpha=alpha, samples=args.samples)
-    render_to(scene, os.path.join(args.out, name + ".png"))
+    path = os.path.join(args.out, name + ".png")
+    render_to(scene, path)
+    grain = float(scene.get("sd_grain", 0.0))
+    if grain > 0 and not alpha:
+        add_grain(path, grain)
+
+
+def add_grain(path, sigma):
+    """필름 그레인: 밝기 잡음(8비트 값 기준 표준편차 sigma)을 더합니다. 어두운 그러데이션의 띠도 가려 줍니다.
+    장면 속성 sd_grain 이 있을 때만 (금고 화면, build_safe.py). 씨앗이 고정이라 다시 렌더해도 같습니다."""
+    import numpy as np
+    img = _read_rgb(path)
+    rng = np.random.default_rng(1207)
+    h, w = img.shape[:2]
+    lum = rng.normal(0.0, sigma / 255.0, (h, w, 1)).astype(np.float32)
+    chroma = rng.normal(0.0, sigma * 0.35 / 255.0, (h, w, 3)).astype(np.float32)
+    out = np.clip(img + lum + chroma, 0.0, 1.0)
+    _write_png_u8(path, np.round(out * 255.0).astype(np.uint8))
+    print("[grain] %s (sigma %.2f)" % (path, sigma))
 
 
 def parse(argv):

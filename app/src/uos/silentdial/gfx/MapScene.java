@@ -941,14 +941,24 @@ final class MapScene {
         while (size > 12 && p.measureText(text) > maxW) { size -= 2; p.setTextSize(size); }
         if (size >= h * 0.34f || text.indexOf(' ') < 0) return one;
         // 두 줄: 가운데 가까운 공백에서 자름
-        int mid = text.length() / 2, cut = -1;
-        for (int d = 0; d < mid; d++) {
-            if (mid + d < text.length() && text.charAt(mid + d) == ' ') { cut = mid + d; break; }
-            if (text.charAt(mid - d) == ' ') { cut = mid - d; break; }
+        int mid = text.length() / 2, cut = -1, end = -1;
+        // 넓은 빈칸(2칸 이상)으로 묶음을 나눈 글("1 ↑   2 →   3 ●")은 묶음 사이에서만 자름 (번호와 화살표가 다른 줄로 갈리지 않게)
+        for (int i = text.indexOf("  "); i >= 0; ) {
+            int j = i;
+            while (j < text.length() && text.charAt(j) == ' ') j++;
+            if (cut < 0 || Math.abs((i + j) / 2 - mid) <= Math.abs((cut + end) / 2 - mid)) { cut = i; end = j; }
+            i = text.indexOf("  ", j);
+        }
+        if (cut < 0) {
+            for (int d = 0; d < mid; d++) {
+                if (mid + d < text.length() && text.charAt(mid + d) == ' ') { cut = mid + d; break; }
+                if (text.charAt(mid - d) == ' ') { cut = mid - d; break; }
+            }
+            end = cut + 1;
         }
         if (cut < 0) return one;
         List<String> two = new ArrayList<String>();
-        two.add(text.substring(0, cut)); two.add(text.substring(cut + 1));
+        two.add(text.substring(0, cut)); two.add(text.substring(end));
         size = h * 0.36f;
         p.setTextSize(size);
         while (size > 12 && Math.max(p.measureText(two.get(0)), p.measureText(two.get(1))) > maxW) { size -= 2; p.setTextSize(size); }

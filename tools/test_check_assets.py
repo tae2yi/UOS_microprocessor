@@ -96,9 +96,9 @@ ROOM_B = (240, 300)                  # 예시의 카메라 B 방 그림 크기 (
 FLOOR_B = (128, 209, 225)            # 카메라 B 에서 평평한 바닥 노멀 (§3.7)
 DEPTH_FILL = (10, 20, 0)             # 깊이 값 (R 위, G 아래, B = 0)
 COMMON_IMAGES = {   # 이름: (너비, 높이, 투명[, 채울 값])
-    "safe_small_bg.png": FULL + (False,),
-    "safe_main_bg.png": FULL + (False,),
-    "safe_dial_knob.png": (512, 512, True),
+    "safe_small_bg.png": (1200, 1920, False),      # 닫힌 금고 그림은 화면 × 1.5 (§3.1)
+    "safe_main_bg.png": (1200, 1920, False),
+    "safe_dial_knob.png": (640, 640, True),
     "spr_player.png": (960, 768, True),
     "spr_guard.png": (960, 768, True),
     "fx_smudge.png": (128, 128, True),
@@ -239,8 +239,8 @@ class CheckAssetsTest(unittest.TestCase):
     # ---- 그림
     def test_wrong_size(self):
         write_example(self.art)
-        write_png(os.path.join(self.art, "render", "safe_small_bg.png"), 801, 1280, False)
-        self.assertFails("크기 801×1280 (기대 800×1280)")
+        write_png(os.path.join(self.art, "render", "safe_small_bg.png"), 800, 1280, False)
+        self.assertFails("크기 800×1280 (기대 1200×1920)")
 
     def test_intro_shots_pass(self):
         write_example(self.art)
@@ -276,7 +276,7 @@ class CheckAssetsTest(unittest.TestCase):
 
     def test_rgb_where_alpha_expected(self):
         write_example(self.art)
-        write_png(os.path.join(self.art, "render", "safe_dial_knob.png"), 512, 512, False)
+        write_png(os.path.join(self.art, "render", "safe_dial_knob.png"), 640, 640, False)
         self.assertFails("투명이 필요한 그림인데 RGB")
 
     def test_palette_and_16bit(self):
