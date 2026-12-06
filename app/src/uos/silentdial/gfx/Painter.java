@@ -98,6 +98,7 @@ interface Painter {
         float gx, gy, gdx, gdy;      // 경비원 렌즈 위치와 화면 방향
         float pLensVis, gLensVis;    // 렌즈 반짝임이 보이는지 (등을 보이면 몸에 가려 0)
         boolean on;                  // 플레이어 손전등 켜짐
+        float dark;                  // 꺼진 정도 0..1 (GFX_DARK_FADE_MS 동안 부드럽게): 발 둘레 GFX_DARK_RADIUS_M 밖의 밤 빛을 줄임
         boolean guard;               // 경비원이 같은 방
         float red;                   // 탈출 중 붉은 톤 0..1
         float fade;                  // 문 지날 때 검게 0..1

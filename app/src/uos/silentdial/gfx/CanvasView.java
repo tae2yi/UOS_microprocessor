@@ -312,14 +312,19 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         public void endLit(Light l) {
             litGray = false;
             int sc = c.saveLayer(0, 0, 800, 1280, null, Canvas.ALL_SAVE_FLAG);
-            c.drawColor(l.on ? 0xd6000000 : 0xbc000000);
+            // 켜짐 0xd6 → 꺼짐 (1 − GFX_DARK_FAR)까지 어둡게 (l.dark로 부드럽게)
+            c.drawColor((int) (0xd6 + (255 * (1 - GameConfig.GFX_DARK_FAR) - 0xd6) * l.dark) << 24);
             if (l.on) {
                 cut.setShader(new RadialGradient(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, 0xff000000, 0x00000000, Shader.TileMode.CLAMP));
                 c.drawCircle(l.bodyX, l.bodyY, GameConfig.LIGHT_RADIUS_PX, cut);
                 cone(l.px, l.py, l.pdx, l.pdy, 560, 25);
-            } else {   // 꺼져 있어도 발밑 약 1m는 희미하게 (걸을 수는 있게)
-                cut.setShader(new RadialGradient(l.bodyX, l.bodyY + 40, 110, 0x58000000, 0x00000000, Shader.TileMode.CLAMP));
-                c.drawCircle(l.bodyX, l.bodyY + 40, 110, cut);
+            }
+            if (l.dark > 0.02f) {   // 꺼지면 발 둘레 GFX_DARK_RADIUS_M만 희미하게 (걸을 수는 있게), 그 밖은 거의 검정
+                float rad = GameConfig.GFX_DARK_RADIUS_M * (l.cam != null ? l.cam.ppm : 90f);
+                int a0 = (int) (0x70 * l.dark), a1 = (int) (0x40 * l.dark);
+                cut.setShader(new RadialGradient(l.bodyX, l.bodyY + 40, rad, new int[] { a0 << 24, a1 << 24, 0x00000000 },
+                        new float[] { 0f, 0.5f, 1f }, Shader.TileMode.CLAMP));
+                c.drawCircle(l.bodyX, l.bodyY + 40, rad, cut);
             }
             if (l.guard) cone(l.gx, l.gy, l.gdx, l.gdy, GameConfig.GUARD_VIEW_DIST, GameConfig.GUARD_VIEW_ANGLE / 2f);
             cut.setShader(null);

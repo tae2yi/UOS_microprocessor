@@ -139,7 +139,7 @@ final class Shaders {
     /**
      * 빛·합성 패스 (§5.7, contract §3.2·§3.7·§3.8). 화소마다 월드 위치 P를 되살려:
      * <pre>
-     * 색 = 밤 빛(_a × 세기, 없으면 방 그림 × 푸른 20%) + 방 그림 × (플레이어 손전등 + 경비원 손전등) × 그림자
+     * 색 = 밤 빛(_a × 세기, 없으면 방 그림 × 푸른 20%) × 가까움(손전등을 끄면 발 둘레만, uDk) + 방 그림 × (플레이어 손전등 + 경비원 손전등) × 그림자
      *      + 닿은 곳 둘레의 따뜻한 되비침 + 캐릭터 테두리 빛 + 방 밖 바탕 + 경비원 시야 + 공기 중 빛줄기·렌즈 번짐
      *      → 탈출 붉은 톤 → 청록/주황 색 보정 → 비네트(들키면 붉게) → 필름 잡음 → 번쩍임
      * </pre>
@@ -152,7 +152,7 @@ final class Shaders {
             "varying vec2 vUV, vG; uniform sampler2D uTex, uNrm, uZ, uAmb, uShd, uNoise;\n" + CAM_UNIFORMS +
             "uniform vec2 uImg; uniform float uBgZ, uHasN, uHasA;\n" +
             "uniform vec3 uPL, uPD, uGL, uGD, uPHit; uniform vec2 uPFoot, uGFoot, uFootSh;\n" +
-            "uniform float uOn, uGuard, uRed, uPVis, uGVis, uTime, uSeen, uFlash, uAmbK;\n" +
+            "uniform float uOn, uGuard, uRed, uPVis, uGVis, uTime, uSeen, uFlash, uAmbK; uniform vec3 uDk;\n" +
             "uniform vec3 uLensS, uGLensS; uniform vec2 uDirS, uGDirS, uNoiseOff;\n" +
             "uniform vec4 uCone, uGView, uHi; uniform vec2 uGViewK; uniform float uHiK;\n" + DEC +
             "float lam(vec3 N, vec3 L){ vec3 c=vec3(dot(L,uR),dot(L,uU),-dot(L,uF)); return clamp(dot(N,c)*2.2,0.0,1.2); }\n" +
@@ -187,22 +187,25 @@ final class Shaders {
             " vec3 ambC=c.rgb*mix(vec3(0.34,0.47,0.70),av*3.2+vec3(0.05,0.07,0.10),uHasA)*(0.75+0.5*N.y);\n" +
             " vec3 amb=mix(ambS,ambC,ch)*uAmbK; float al=dot(amb,vec3(0.299,0.587,0.114));\n" +
             " amb=mix(amb,vec3(al)*vec3(0.90,1.0,1.12),0.40*(1.0-uOn))*mix(1.0,0.72,uOn);\n" +
-            // 발밑 닿는 그림자 (3D 캐릭터일 때), 꺼졌을 때 발밑 약 1m는 조금 더
+            // 손전등을 끄면 (uDk.x → 1) 발 둘레 uDk.y m 안에서만 밤 빛이 보이고, 그 밖은 uDk.z배만 남김. 손전등·경비원 시야는 그대로
+            " float nr=1.0-smoothstep(uDk.y*0.25,uDk.y,length(fp)); float vis=mix(1.0,uDk.z+(1.0-uDk.z)*nr,uDk.x);\n" +
+            " amb*=vis;\n" +
+            // 발밑 닿는 그림자 (3D 캐릭터일 때), 꺼졌을 때 발 둘레는 방 그림 색을 조금 더 (dim)
             " float low=1.0-smoothstep(0.0,0.35,P.z);\n" +
             " float ao=1.0-low*(uFootSh.x*0.60*exp(-dot(fp,fp)*10.0)+uFootSh.y*0.60*exp(-dot(fg,fg)*9.0));\n" +
-            " float dim=(1.0-uOn)*(1.0-smoothstep(0.5,1.4,length(fp)))*0.11;\n" +
+            " float dim=uDk.x*nr*0.11;\n" +
             " vec3 col=amb*ao+c.rgb*dim*vec3(0.75,0.88,1.0)+c.rgb*(ao*(1.0+0.9*ch))*(pl*vec3(1.0,0.88,0.70)*0.95+gcl*vec3(0.80,0.90,1.05)*0.85);\n" +
             // 빛이 닿은 곳 둘레의 따뜻한 되비침 (그림자 속도 조금 밝힘)
             " vec3 hv=P-uPHit; col+=c.rgb*vec3(1.0,0.78,0.52)*(uOn*0.13*exp(-dot(hv,hv)*0.8));\n" +
             " col+=c.rgb*vec3(1.0,0.74,0.48)*(ch*uOn*0.85*lam(N,normalize(-hv+vec3(0.0,0.0,0.5)))*exp(-dot(hv,hv)*0.10));\n" +
             // 캐릭터 테두리 빛: 어둠 속에서도 윤곽이 읽히게 (차가운 색, 약하게)
             " float rim=ch*pow(1.0-clamp(N.z,0.0,1.0),3.0)*(0.45+0.55*N.y);\n" +
-            " col+=vec3(0.20,0.30,0.47)*rim*(0.55+0.45*uOn);\n" +
+            " col+=vec3(0.20,0.30,0.47)*rim*(0.55+0.45*uOn)*mix(1.0,0.30+0.70*nr,uDk.x);\n" +
             // 방 밖: 아주 어두운 청회색 바닥 + 방 둘레로 옅은 안개, 2m 격자가 희미하게
             " vec2 rq=abs(P.xy-vec2(4.44,7.05))-vec2(4.55,7.15); float od=length(max(rq,0.0));\n" +
             " vec2 gr=abs(fract(P.xy*0.5+0.5)-0.5); float grid=1.0-smoothstep(0.0,0.018,min(gr.x,gr.y));\n" +
             " vec3 vc=vec3(0.020,0.027,0.040)*(0.55+1.5*exp(-od*0.55)*smoothstep(0.0,0.9,od))+vec3(0.030,0.040,0.055)*grid*exp(-od*0.45);\n" +
-            " col=mix(col,vc,vd);\n" +
+            " col=mix(col,vc*(0.35+0.65*vis),vd);\n" +
             // 경비원 시야 (바닥과 낮은 가구에, 가구·벽 뒤는 그림자 버퍼로 끊김): 평소 옅게, '?' 노랑, '!' 빨강
             " vec2 gp=vec2(P.x*90.0,1280.0-P.y*73.72)-uGView.xy; float gl2=length(gp); float cs=dot(gp/max(gl2,1.0),uGView.zw); float rr=gl2/uGViewK.y;\n" +
             " float inc=smoothstep(uGViewK.x-0.02,uGViewK.x+0.02,cs)*(1.0-smoothstep(0.97,1.0,rr));\n" +

@@ -55,10 +55,14 @@ final class MapScene {
     private static final float ICON_UP = 1.55f, GUARD_ICON_UP = 2.35f;
 
     // 그리기 쪽 상태 (렌더 스레드만)
-    private final Actor player = new Actor(false), guard = new Actor(true);
+    private final Actor player = new Actor(false);
+    /** guard = 스냅샷의 대표 경비원 (손전등·시야를 빛 셰이더가 그림). guard2 = 같은 방에 둘 다 있을 때의 나머지 (HARD, 몸과 표시만). */
+    private Actor guard = new Actor(true), guard2 = new Actor(true);
+    private int lastGuardIdx;
+    private boolean guard2First;
     private RenderSnapshot lastSnap;
     private String camRoom;
-    private float camX, camY, camVx, camVy, zoom = 1, lightK = 1, seenK, coneK, coneR = 0.75f, coneG = 0.85f, coneB = 1f;
+    private float camX, camY, camVx, camVy, zoom = 1, lightK = 1, darkK, seenK, coneK, coneR = 0.75f, coneG = 0.85f, coneB = 1f;
     private float viewCx = 400, viewCy = 640, viewOffX, viewOffY, hiK;
     private Mode mode;                 // 지난 프레임의 mode
     private Mode fromMode;
@@ -137,7 +141,7 @@ final class MapScene {
 
     private void drawRoom(Painter p, RenderSnapshot s, long now, float dt) {
         MapCamera cam = map.camera(s.room);
-        player.model = p.model("player"); guard.model = p.model("guard");
+        player.model = p.model("player"); guard.model = p.model("guard"); guard2.model = guard.model;
         boolean enter = entering(s, now), caught = s.phase == Phase.RESULT && s.outcome == Types.Outcome.CAUGHT;
         actors(s, now, s.phase == Phase.PAUSED ? 0 : dt, enter, caught);
         camera(cam, s, now, dt, enter, caught);
@@ -155,7 +159,9 @@ final class MapScene {
         // 먼 것부터 (깊이가 큰 것부터). 카메라 B 방은 fg 없이 방 그림 + 깊이 그림 → 사람 둘의 순서만 (객체를 만들지 않음)
         sorted.clear();
         guardFirst = s.guardVisible && footDepth(cam, guard.gx, guard.gy) > footDepth(cam, player.gx, player.gy);
+        guard2First = s.guard2Visible && footDepth(cam, guard2.gx, guard2.gy) > footDepth(cam, player.gx, player.gy);
         if (!cam.camB) {
+            if (s.guard2Visible) sorted.add(new Object[] { -footDepth(cam, guard2.gx, guard2.gy), "guard2" });
             for (MapData.Obj o : map.in(s.room)) if (o.fg != null) sorted.add(new Object[] { -footDepth(cam, o.x + o.w / 2f, o.y + o.h), o });
             sorted.add(new Object[] { -footDepth(cam, player.gx, player.gy), "player" });
             if (s.guardVisible) sorted.add(new Object[] { -footDepth(cam, guard.gx, guard.gy), "guard" });
@@ -197,7 +203,9 @@ final class MapScene {
         }
         dust(p, cam, sx, sy, now);
         prompt(p, s, cam, sx, sy, now);
+        tutorMark(p, s, cam, sx, sy, now);
         guardMarks(p, s, cam, sx, sy, now);
+        guard2Marks(p, s, cam, sx, sy, now);
         if (s.fade > 0) doorWipe(p, s.fade, cam, sx, sy);
         if (enter) {   // 다가가며 어두워짐 → 확대 화면이 검정에서 밝아짐 (drawOver)
             float f = Math.min(1f, (now - modeAt) / (float) ENTER_MS);
@@ -210,7 +218,18 @@ final class MapScene {
         if (s != lastSnap) {
             lastSnap = s;
             player.sample(s.tMs, s.room, s.px, s.py);
+            if (s.guardIdx != lastGuardIdx) {   // 대표 경비원이 바뀜 (한 명이 방을 나감 등): 캐릭터를 맞바꿔 움직임이 이어지게
+                lastGuardIdx = s.guardIdx;
+                Actor t = guard; guard = guard2; guard2 = t;
+            }
             if (s.guardVisible) guard.sample(s.tMs, s.room, s.gx, s.gy); else guard.reset();
+            if (s.guard2Visible) guard2.sample(s.tMs, s.room, s.g2x, s.g2y); else guard2.reset();
+        }
+        if (s.guard2Visible) {
+            double a2 = Math.toRadians(s.g2DirDeg);
+            MapCamera.worldDir((float) Math.cos(a2), (float) Math.sin(a2), wd);
+            guard2.step(now, dt, Actor.yawOf(wd[0], wd[1]), 0.07f);
+            guard2.animateGuard(now, dt, s.g2Moving, s.guard2Icon);
         }
         MapCamera.worldDir(DIR[s.facing][0], DIR[s.facing][1], wd);
         player.step(now, dt, Actor.yawOf(wd[0], wd[1]), 0.045f);
@@ -303,9 +322,11 @@ final class MapScene {
             }
         }
         if (cam.camB) {
+            if (guard2First) person2(p, s, now, cam, pass, sx, sy);
             if (guardFirst) person(p, s, now, cam, true, pass, sx, sy);
             person(p, s, now, cam, false, pass, sx, sy);
             if (s.guardVisible && !guardFirst) person(p, s, now, cam, true, pass, sx, sy);
+            if (s.guard2Visible && !guard2First) person2(p, s, now, cam, pass, sx, sy);
             return;
         }
         for (Object[] d : sorted) {
@@ -317,8 +338,15 @@ final class MapScene {
                 if (pass == 1) img = pick(p, n, cam, false);
                 else if (pass == 2) p.setFlat(true, 0xffffff);
                 p.image(img, o.fgX, o.fgY, p.width(n), p.height(n), WHITE);
-            } else person(p, s, now, cam, !"player".equals(d[1]), pass, sx, sy);
+            } else if ("guard2".equals(d[1])) person2(p, s, now, cam, pass, sx, sy);
+            else person(p, s, now, cam, !"player".equals(d[1]), pass, sx, sy);
         }
+    }
+
+    /** 같은 방의 둘째 경비원 (HARD): 몸만 그린다. 손전등 빛·시야는 빛 셰이더가 대표 경비원 것만 그림 (guard2Marks가 시야 테두리를 대신). */
+    private void person2(Painter p, RenderSnapshot s, long now, MapCamera cam, int pass, float sx, float sy) {
+        if (guard2.model != null) p.drawModel(guard2);
+        else sprite(p, cam, "spr_guard", guard2.gx, guard2.gy, s.g2Facing, s.g2Moving, now, 0xff6b6f75, pass, 30, sx, sy);
     }
 
     private void person(Painter p, RenderSnapshot s, long now, MapCamera cam, boolean isGuard, int pass, float sx, float sy) {
@@ -375,6 +403,10 @@ final class MapScene {
         l.cam = cam; l.scrollX = sx; l.scrollY = sy; l.roomDepth = hasZ;
         l.on = !s.lightCovered;
         lightK += ((l.on ? 1 : 0) - lightK) * (1 - (float) Math.exp(-dt * 14));
+        // 꺼진 정도: 일정한 빠르기로 0↔1 (GFX_DARK_FADE_MS), 양 끝은 부드럽게
+        float dstep = dt * 1000f / Math.max(1, GameConfig.GFX_DARK_FADE_MS);
+        darkK = l.on ? Math.max(0f, darkK - dstep) : Math.min(1f, darkK + dstep);
+        l.dark = darkK * darkK * (3 - 2 * darkK);
         l.ambient = bgA; l.ambientGain = 1f;
         l.zoom = zoom; l.viewCx = viewCx; l.viewCy = viewCy; l.viewOffX = viewOffX; l.viewOffY = viewOffY;
         l.time = (now % 600000) / 1000f;
@@ -633,6 +665,63 @@ final class MapScene {
             p.line(tx, ty, tx - dx * 16 + nx * 12, ty - dy * 16 + ny * 12, 4, (a << 24) | col);
             p.line(tx, ty, tx - dx * 16 - nx * 12, ty - dy * 16 - ny * 12, 4, (a << 24) | col);
         }
+    }
+
+    /**
+     * 둘째 경비원 표시 (HARD, 같은 방에 둘 다 있을 때): 시야 원뿔의 테두리 선(규칙과 같은 게임 좌표)과 머리 위 '?'·'!'.
+     * 빛 셰이더는 경비원 한 명의 손전등·시야만 그리므로, 둘째는 선으로 알려 준다.
+     */
+    private void guard2Marks(Painter p, RenderSnapshot s, MapCamera cam, float sx, float sy, long now) {
+        if (!s.guard2Visible) return;
+        int col = s.guard2Icon == 2 ? 0xff5a3c : s.guard2Icon == 1 ? 0xffe08a : 0xbcd4ff;
+        int a = (s.guard2Icon > 0 ? 0xb0 : 0x70) << 24;
+        float half = GameConfig.GUARD_VIEW_ANGLE / 2f, range = GameConfig.GUARD_VIEW_DIST;
+        view(cam, guard2.gx, guard2.gy, 0.05f, sx, sy, pt);
+        float ox = pt[0], oy = pt[1], lx = 0, ly = 0;
+        for (int i = 0; i <= 4; i++) {   // 양 끝 선 + 호를 선분 4개로
+            double ang = Math.toRadians(s.g2DirDeg - half + i * half / 2);
+            view(cam, guard2.gx + (float) Math.cos(ang) * range, guard2.gy + (float) Math.sin(ang) * range, 0.05f, sx, sy, pt);
+            if (i == 0 || i == 4) p.line(ox, oy, pt[0], pt[1], 2.5f, a | col);
+            if (i > 0) p.line(lx, ly, pt[0], pt[1], 2.5f, a | col);
+            lx = pt[0]; ly = pt[1];
+        }
+        if (s.guard2Icon > 0) {
+            view(cam, guard2.gx, guard2.gy, GUARD_ICON_UP, sx, sy, pt);
+            String n = s.guard2Icon == 2 ? "ui_icon_alert" : "ui_icon_question";
+            float bob = (float) Math.sin(now / 220.0) * 4;
+            p.glow(pt[0], pt[1] + bob, 46, 46, 0x50000000, false);
+            if (p.has(n)) p.image(n, pt[0] - 32, pt[1] - 32 + bob, 64, 64, 0xff000000 | col);
+        }
+    }
+
+    /**
+     * 데모 안내의 목적지 (RenderSnapshot.tutTarget): 바닥에 금색 고리가 퍼지고 그 위에 아래를 가리키는 갈매기 표시가 까딱인다.
+     * 화면 밖이면 가장자리에 방향 표시. 가까이 가서 그 물건의 안내 칩이 뜨면 겹치지 않게 그리지 않는다.
+     */
+    private void tutorMark(Painter p, RenderSnapshot s, MapCamera cam, float sx, float sy, long now) {
+        if (!s.tutTarget || s.mode != Mode.MAP) return;
+        if (s.iconObj != null && s.iconObj.equals(s.tutObj)) return;
+        view(cam, s.tutX, s.tutY, 0.05f, sx, sy, pt);
+        float fx = pt[0], fy = pt[1];
+        float u = (now % 1200) / 1200f;
+        if (fx < 20 || fx > 780 || fy < 150 || fy > 1260) {   // 화면 밖: 가장자리 화살표 (경비원 것과 같은 모양, 금색)
+            float cx = Math.max(40, Math.min(760, fx)), cy = Math.max(176, Math.min(1040, fy));
+            float dx = fx - cx, dy = fy - cy, dl = (float) Math.sqrt(dx * dx + dy * dy);
+            if (dl < 1) return;
+            dx /= dl; dy /= dl;
+            float push = 8 * (float) Math.sin(now / 160.0);
+            float tx = cx + dx * (14 + push), ty = cy + dy * (14 + push), nx = -dy, ny = dx;
+            p.glow(cx, cy, 44, 44, 0x70000000 | BRASS, true);
+            p.line(tx, ty, tx - dx * 20 + nx * 15, ty - dy * 20 + ny * 15, 5, 0xff000000 | BRASS);
+            p.line(tx, ty, tx - dx * 20 - nx * 15, ty - dy * 20 - ny * 15, 5, 0xff000000 | BRASS);
+            return;
+        }
+        p.ring(fx, fy, 16 + 44 * u, ((int) ((1 - u) * 220) << 24) | BRASS);
+        p.glow(fx, fy, 30, 18, 0x60000000 | BRASS, true);
+        view(cam, s.tutX, s.tutY, 1.9f, sx, sy, pt);
+        float ax = pt[0], ay = Math.max(170, pt[1]) + 8 * (float) Math.sin(now / 180.0);
+        p.line(ax, ay + 16, ax - 16, ay - 4, 5, 0xff000000 | BRASS);
+        p.line(ax, ay + 16, ax + 16, ay - 4, 5, 0xff000000 | BRASS);
     }
 
     /** 문을 지날 때: 플레이어 자리에서 문 모양(세로로 긴 사각형)이 열리며 새 방이 보인다. f = 1 → 0. */
