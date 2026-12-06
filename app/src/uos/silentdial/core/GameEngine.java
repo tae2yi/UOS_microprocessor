@@ -31,9 +31,14 @@ public final class GameEngine {
 
     public static final long PRESENTATION_SEED = 20261205L;
     public static final String[] TITLE_SAFE = { "START", "HOW TO PLAY", "RECORDS" };
-    public static final String[] TITLE_MAP = { "START", "SAFES ONLY", "HOW TO PLAY", "RECORDS" };
+    /** 맵 버전 타이틀. DEMO = 발표용 고정 시나리오 (§5.14, 난이도 화면 없이 인트로 → 시작). 예전 SAFES ONLY 자리 (12/06). */
+    public static final String[] TITLE_MAP = { "START", "DEMO", "HOW TO PLAY", "RECORDS" };
     /** 금고만 버전 타이틀 항목 수 (맵 데이터가 없을 때). */
     public static final int TITLE_ITEMS = TITLE_SAFE.length;
+    /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
+    public static final int MAX_GUARDS = 2;
+    /** 데모 안내 단계 수 (RenderSnapshot.tutSteps). */
+    public static final int DEMO_STEPS = 25;
 
     public static final class Lock {
         public final String name, objId;   // S1 / K / M (금고만 버전은 1..3)
@@ -100,8 +105,17 @@ public final class GameEngine {
     private long hintUntilMs;
 
     // ---- 맵 버전 상태 (§5.7~§5.12) ----
-    private MapGuard mguard;
+    private final MapGuard[] guards = new MapGuard[MAX_GUARDS];   // 맵이 있으면 늘 다 만들어 두고, 판마다 guardCount명만 씀
+    private int guardCount = 1;
+    private boolean lightNoticed;       // 어느 경비원이든 켜진 손전등을 알아챔
     private final MapGuard.View view = new MapGuard.View();
+
+    // ---- 데모 (§5.14): 고정 시나리오 + 단계 안내 ----
+    private boolean demo;
+    private Difficulty difficultyBeforeDemo;
+    private boolean demoPassStarted, demoPassDone, demoChase;
+    private int tutStep;
+    private String tutText, tutObjId;
     private final Map<String, NavGrid> grids = new HashMap<String, NavGrid>();
     private String room;
     private float px, py;
@@ -145,7 +159,7 @@ public final class GameEngine {
         this.seeder = new Random(seed);
         this.ranking = ranking != null ? ranking : new Ranking();
         this.map = MAP_ENABLED ? map : null;
-        if (this.map != null) mguard = new MapGuard(this.map);
+        if (this.map != null) for (int i = 0; i < MAX_GUARDS; i++) guards[i] = new MapGuard(this.map);
         snapshot = buildSnapshot();
     }
 
@@ -177,6 +191,7 @@ public final class GameEngine {
             case TOUCH: onTouch(e.a); break;
         }
         if (mapMode && inPlay()) lightReveal();
+        if (demo && mapMode && inPlay()) demoStep();
         // 오답·적발로 100이 되면 다음 틱을 기다리지 않고 바로 CAUGHT (탈출 중에는 의심도 무관)
         if (phase == Phase.PLAYING && mode != Mode.OPENING && suspicion >= 100) finish(Outcome.CAUGHT);
         refreshBoard();
@@ -218,9 +233,16 @@ public final class GameEngine {
                 else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
                 else if (id == BTN_CENTER) {
                     String item = titleMenu()[menuIndex];
-                    if (item.equals("START") || item.equals("SAFES ONLY")) {
-                        mapMode = map != null && item.equals("START");
+                    if (item.equals("START")) {
+                        demo = false;
+                        mapMode = map != null;   // 맵 좌표표가 없으면 금고만 버전
                         enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal();
+                    } else if (item.equals("DEMO")) {
+                        // 난이도 화면 없이 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
+                        demo = true; mapMode = true;
+                        difficultyBeforeDemo = difficulty;
+                        difficulty = Difficulty.EASY;
+                        enter(Phase.INTRO);
                     } else enter(item.equals("HOW TO PLAY") ? Phase.HOW_TO : Phase.RANKING);
                 }
                 break;
@@ -240,7 +262,10 @@ public final class GameEngine {
             case INTRO:
                 if (id == BTN_CENTER) nextShot();
                 else if (id == BTN_DOWN) newGame();          // 건너뛰기
-                else if (id == BTN_LEFT) { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                else if (id == BTN_LEFT) {
+                    if (demo) enterTitle();   // 데모는 난이도 화면이 없음
+                    else { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                }
                 break;
             case PLAYING:
             case ESCAPE:
@@ -396,7 +421,8 @@ public final class GameEngine {
     }
 
     private void violate(int penalty) {
-        if (mapMode) mguard.markViolated(); else guard.markViolated();
+        if (mapMode) { for (int i = 0; i < guardCount; i++) if (guards[i].watching()) guards[i].markViolated(); }
+        else guard.markViolated();
         stats.caughtCount++;
         suspicion = clamp(suspicion + penalty);
         out.send(OutputCmd.piezo(Sound.WARN));
@@ -405,12 +431,16 @@ public final class GameEngine {
     /** 감시 중 (금고만: CycleGuard 4단계 / 맵: 금고·키패드 앞에서 경비원 시야 안). */
     private boolean watchingNow() {
         if (!mapMode) return guard.watching();
-        return (mode == Mode.SAFE || mode == Mode.KEYPAD) && mguard.watching();
+        if (mode != Mode.SAFE && mode != Mode.KEYPAD) return false;
+        for (int i = 0; i < guardCount; i++) if (guards[i].watching()) return true;
+        return false;
     }
 
     private boolean canViolate() {
         if (!mapMode) return guard.canViolate();
-        return (mode == Mode.SAFE || mode == Mode.KEYPAD) && mguard.canViolate(now);
+        if (mode != Mode.SAFE && mode != Mode.KEYPAD) return false;
+        for (int i = 0; i < guardCount; i++) if (guards[i].canViolate(now)) return true;
+        return false;
     }
 
     private boolean stethoActive() { return stethoUntilMs != 0 && now < stethoUntilMs; }
@@ -516,9 +546,17 @@ public final class GameEngine {
 
         fillView();
         int before = mapLevel;
-        mguard.tick(now, s, view);
-        mapLevel = mguard.ledLevel(view);
-        seen = mguard.seeing();
+        // 경비원이 여럿이면 가장 가까운 단계, 누구든 보면 seen, 누구든 빛을 알아채면 lightNoticed
+        mapLevel = 0; seen = false; lightNoticed = false;
+        float nearest = Float.MAX_VALUE;
+        for (int i = 0; i < guardCount; i++) {
+            MapGuard g = guards[i];
+            g.tick(now, s, view);
+            mapLevel = Math.max(mapLevel, g.ledLevel(view));
+            seen |= g.seeing();
+            lightNoticed |= g.lightSeen();
+            nearest = Math.min(nearest, g.distanceTo(view));
+        }
         if (before == 0 && mapLevel > 0) out.send(OutputCmd.piezo(Sound.STEP));
         updateVib();   // 감시 시작·끝에서 진동 정지·재개 (같은 값이면 안 보냄)
         if (canViolate() && !lightCovered) violate(CAUGHT_LIGHT_PENALTY);
@@ -526,19 +564,19 @@ public final class GameEngine {
         if (phase == Phase.PLAYING) {   // 탈출 중에는 의심도를 갱신하지 않음 (§5.11)
             boolean dialMode = mode == Mode.SAFE || mode == Mode.RADIO;
             if (dialMode && dialSpeed > NOISE_SPEED) suspicion += (dialSpeed - NOISE_SPEED) * NOISE_GAIN * s;
-            else if (mapLevel == 0 && !seen && !mguard.lightSeen()) suspicion -= SUSPICION_DECAY * s;
+            else if (mapLevel == 0 && !seen && !lightNoticed) suspicion -= SUSPICION_DECAY * s;
             if (seen) suspicion += SEEN_GAIN * s;
-            else if (mguard.lightSeen()) suspicion += LIGHT_GAIN * s;   // 빛만 들킴: 천천히 (§5.3.2)
+            else if (lightNoticed) suspicion += LIGHT_GAIN * s;   // 빛만 들킴: 천천히 (§5.3.2)
             suspicion = clamp(suspicion);
             if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
         }
 
         if (mode == Mode.RADIO) radioTick();
-        if (mode == Mode.KEYPAD && now - keypadLastMs >= KEYPAD_IDLE_MS) leaveToMap();
+        if (mode == Mode.KEYPAD && now - keypadLastMs >= (demo ? DEMO_KEYPAD_IDLE_MS : KEYPAD_IDLE_MS)) leaveToMap();
         if (stethoUntilMs != 0 && now >= stethoUntilMs) { stethoUntilMs = 0; updateVib(); }
         for (int i = noises.size() - 1; i >= 0; i--) if (now - noises.get(i).t > NOISE_SHOW_MS) noises.remove(i);
 
-        if (phase == Phase.ESCAPE && mguard.distanceTo(view) < CATCH_PX) finish(Outcome.CAUGHT);
+        if (phase == Phase.ESCAPE && nearest < CATCH_PX) finish(Outcome.CAUGHT);
         else if (phase == Phase.PLAYING && suspicion >= 100) finish(Outcome.CAUGHT);
         else if (phase == Phase.ESCAPE && escapeLeftMs <= 0) { escapeLeftMs = 0; finish(Outcome.TIMEOUT); }
         else if (phase == Phase.PLAYING && timeLeftMs <= 0) { timeLeftMs = 0; finish(Outcome.TIMEOUT); }
@@ -632,7 +670,8 @@ public final class GameEngine {
 
     private void noise(String r, float x, float y, int radius) {
         noises.add(new Noise(r, x, y, radius, now));
-        mguard.onNoise(r, x, y, radius, now);
+        if (demo) return;   // 데모 경비원은 대본대로만 움직인다: 소음은 화면·소리로만 (§5.14)
+        for (int i = 0; i < guardCount; i++) guards[i].onNoise(r, x, y, radius, now);
     }
 
     /** INTERACT_PX 안의 가장 가까운 조사 물건·금고·키패드 문 (§5.7). */
@@ -817,9 +856,10 @@ public final class GameEngine {
 
     private void startEscape() {
         enter(Phase.ESCAPE);
-        escapeLeftMs = ESCAPE_SEC * 1000L;
+        escapeLeftMs = (demo ? DEMO_ESCAPE_SEC : ESCAPE_SEC) * 1000L;
         fillView();
-        mguard.startChase(now, view);
+        // 데모: 경비원은 플레이어가 복도에 나올 때 작업실에서 뛰어나온다 (demoStep). 막다른 방에서 마주치지 않게
+        if (!demo) for (int i = 0; i < guardCount; i++) guards[i].startChase(now, view);
         out.send(OutputCmd.piezo(Sound.WARN));
         showToast("Silent alarm! Run to the exit");
     }
@@ -836,7 +876,14 @@ public final class GameEngine {
         updateVib();
     }
 
-    private void enterTitle() { enter(Phase.TITLE); menuIndex = 0; }
+    private void enterTitle() {
+        enter(Phase.TITLE); menuIndex = 0;
+        if (demo) {   // 데모가 끝남: 고르던 난이도로 되돌림
+            demo = false;
+            if (difficultyBeforeDemo != null) difficulty = difficultyBeforeDemo;
+        }
+        tutText = null; tutObjId = null; tutStep = 0;
+    }
 
     /** 인트로 다음 샷. 마지막 샷이면 게임 시작. */
     private void nextShot() {
@@ -855,7 +902,7 @@ public final class GameEngine {
     }
 
     private void newGame() {
-        seed = presentation ? PRESENTATION_SEED : seeder.nextLong();
+        seed = demo ? DEMO_SEED : presentation ? PRESENTATION_SEED : seeder.nextLong();
         Random r = new Random(seed);
         if (mapMode) newMapGame(r);
         else {
@@ -880,16 +927,19 @@ public final class GameEngine {
     private void newMapGame(Random r) {
         int[] sc = dialCode(r, difficulty.mapDigits[0]);
         int[] mc = dialCode(r, difficulty.mapDigits[1]);
+        if (demo) { sc = new int[] { DEMO_SMALL_CODE }; mc = new int[] { DEMO_MAIN_CODE }; }   // 정답 고정, 숫자 1개씩
         List<Integer> keys = new ArrayList<Integer>();
         for (int k : MapHints.LAYOUT) keys.add(k);
         int[] kc = new int[KEYPAD_LEN];
         for (int i = 0; i < KEYPAD_LEN; i++) kc[i] = keys.remove(r.nextInt(keys.size()));
+        if (demo) kc = DEMO_KEYPAD_CODE.clone();   // 키패드 순서 고정
         locks = new Lock[] {
                 new Lock("S1", "safe_small", false, sc, difficulty.mapProfiles[0]),
                 new Lock("K", "s_keypad", true, kc, null),
                 new Lock("M", "safe_main", false, mc, difficulty.mapProfiles[1]),
         };
         radioTarget = CODE_MIN + r.nextInt(CODE_MAX - CODE_MIN + 1);
+        if (demo) radioTarget = DEMO_RADIO_TARGET;   // 무전 주파수 고정
         hintSlots = MapHints.generate(map, sc, mc, KEYPAD_ENABLED ? kc : null, difficulty, r);
         gained.clear(); revealed.clear(); noises.clear(); keyEntered.clear(); grids.clear();
         MapData.Obj st = map.get("player_start");
@@ -900,10 +950,141 @@ public final class GameEngine {
         mode = Mode.MAP;
         timeLeftMs = difficulty.mapTimeSec * 1000L;
         escapeLeftMs = 0;
-        mguard.reset();
-        mapLevel = 0; seen = false;
+        guardCount = Math.max(1, Math.min(MAX_GUARDS, demo ? 1 : difficulty.mapGuards));
+        guards[0].reset();
+        // 둘째부터는 같은 순찰 길을 반 바퀴 어긋나게 (플레이어가 시작하는 방은 피해서 시작)
+        for (int i = 1; i < guardCount; i++) guards[i].resetOffset(map.patrol().size() * i / guardCount, st.room);
+        mapLevel = 0; seen = false; lightNoticed = false;
         buildPatrolSegs();
+        demoPassStarted = demoPassDone = demoChase = false;
+        tutText = null; tutObjId = null; tutStep = 0;
+        if (demo) setUpDemo();
     }
+
+    // =====================================================================
+    // 데모 (§5.14): 발표용 고정 시나리오. 같은 입력이면 늘 같은 판 (시드·정답·힌트·경비원 동선 고정)
+    // =====================================================================
+
+    /**
+     * 대본: 손전등 끄기 → 경비원이 복도를 한 번 돌고 감 → 손전등 켜기 → 경비원 책상 무전기(다이얼로 주파수) → 가족사진(먼지, 입김) →
+     * 창고 → 나무 상자 위 메모(키패드 순서) → 안쪽 문 키패드 → 메인 금고 숫자 1개 → 경보, 창고·복도를 지나 출구로.
+     * 보드 장치를 모두 한 번씩 쓴다 (§5.14 표). 작은 금고(작업실)는 대본 밖이고 청진기는 처음부터 갖고 있다.
+     * 안내 글에는 메인 금고 정답도 키패드 순서도 넣지 않는다 (게임 안 힌트로 안내).
+     */
+    private void setUpDemo() {
+        stethoOwned = true; stethoLeft = STETHO_COUNT;
+        // 키패드 순서 쪽지: 보통 판에서는 작업실 공구함(먼지)에 있지만, 데모는 가는 길에 있는 창고 메모(손전등만 켜면 보임)에도 둔다
+        MapHints.Hint order = null;
+        for (MapHints.Hint h : hintSlots.values()) if (h.kind == HintKind.ORDER) order = h;
+        if (order != null) hintSlots.put(DEMO_KEY_OBJ, new MapHints.Hint(DEMO_KEY_OBJ, "K", HintKind.ORDER, order.memo, order.text, true, -1));
+        timeLeftMs = DEMO_TIME_SEC * 1000L;
+        locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P1);   // 가장 또렷한 진동
+        hintSlots.put(DEMO_CLUE_OBJ, new MapHints.Hint(DEMO_CLUE_OBJ, "M", HintKind.RANGE,
+                "M " + DEMO_HINT_LO + "-" + DEMO_HINT_HI, DEMO_HINT_LO + " ~ " + DEMO_HINT_HI, true, 0));
+        // 경비원: 작업실 문 옆에 서 있다가(순찰 안 함) 대본에 따라 움직인다
+        MapGuard g = guards[0];
+        g.placeAt(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y, 0);
+        List<MapData.Obj> post = new ArrayList<MapData.Obj>();
+        post.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
+        g.script(post, 0);
+        g.setChaseSpeed(DEMO_CHASE_SPEED);
+    }
+
+    /** 대본의 사건(경비원 출발·추격)과 지금 보여 줄 안내. 상태에서 바로 정하므로 순서를 벗어나도 맞는 안내가 나온다. */
+    private void demoStep() {
+        MapGuard g = guards[0];
+        if (phase == Phase.PLAYING && !demoPassStarted && lightCovered) {
+            demoPassStarted = true;
+            List<MapData.Obj> pass = new ArrayList<MapData.Obj>();
+            for (int[] p : DEMO_PASS) pass.add(MapData.Obj.point(DEMO_PASS_ROOM, p[0], p[1]));
+            pass.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
+            g.script(pass, 0);
+        } else if (demoPassStarted && !demoPassDone && g.scriptDone()) {
+            demoPassDone = true;
+        }
+        if (phase == Phase.ESCAPE && !demoChase && DEMO_PASS_ROOM.equals(room)) {
+            demoChase = true;
+            fillView();
+            g.startChase(now, view);
+        }
+        // 먼지 낀 물건: 입김 센서가 반응하지 않아도 잠시 보고 있으면 걷힘 (발표가 막히지 않게)
+        if (mode == Mode.INSPECT && focus != null && "inspect_dust".equals(focus.kind) && !revealed.contains(focus.id)
+                && now - modeStartMs >= DEMO_BREATH_AUTO_MS) {
+            dustStartMs = now;
+            reveal(focus);
+        }
+
+        // 한 일: 무전(순찰 경로) → 사진(메인 금고 범위) → 메모(키패드 순서) → 안쪽 문. 안내 글에는 정답·순서를 쓰지 않는다
+        boolean radio = revealed.contains(DEMO_RADIO_OBJ), clue = revealed.contains(DEMO_CLUE_OBJ), note = revealed.contains(DEMO_KEY_OBJ);
+        int goal = keypadOpen ? 19 : !radio ? 4 : !clue ? 7 : !note ? 11 : 15;   // 지금 향하는 단계 (대본 밖 화면에서 쓸 번호)
+        MapData.Obj near = mode == Mode.MAP ? nearestInteractable() : null;
+        String nearId = near != null ? near.id : null;
+        String focusId = focus != null ? focus.id : null;
+        boolean corridor = DEMO_PASS_ROOM.equals(room), storage = "storage".equals(room);
+        String back = storage ? "s_to_corr" : "vault".equals(room) ? "v_keypad" : "w_to_corr";   // 복도 쪽으로 나가는 문
+        if (phase == Phase.ESCAPE) {
+            if ("vault".equals(room)) tut(23, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
+            else if (storage) tut(24, "Keep running: LEFT door\nto the corridor", "s_to_corr");
+            else if (corridor) tut(25, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
+            else tut(25, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
+        } else if (mode == Mode.OPENING) {
+            if (lockIndex == 2) tut(22, "The safe is open:\nGrandfather's ledger!", null);
+            else if (lockIndex == 1) tut(18, "Code accepted:\nthe inner door unlocks", null);
+            else tut(goal, "The small safe is open", null);
+        } else if (!demoPassStarted) {
+            tut(1, "A guard patrols these halls.\nCOVER the light sensor: flashlight OFF", null);
+        } else if (!demoPassDone) {
+            tut(2, lightCovered ? "Stay dark and still\nuntil the guard walks away" : "He sees your light!\nCOVER the sensor again", null);
+        } else if (mode == Mode.MAP && lightCovered) {
+            tut(3, "All clear.\nUNCOVER the sensor: flashlight ON", null);
+        } else if (mode == Mode.RADIO) {
+            tut(6, "Turn the dial: faster, higher beeps\nare closer. Hold the strongest signal", null);
+        } else if (mode == Mode.INSPECT) {
+            boolean shown = focusId != null && revealed.contains(focusId);
+            if (DEMO_CLUE_OBJ.equals(focusId)) {
+                if (shown) tut(10, "A clue for the main safe!\nPress CENTER to step back", null);
+                else tut(9, "Covered in dust.\nBREATHE on the humidity sensor", null);
+            } else if (DEMO_KEY_OBJ.equals(focusId)) {
+                if (shown) tut(14, "The door code: three keys, in order.\nRemember it, then CENTER to step back", null);
+                else tut(13, "Too dark to read.\nUNCOVER the light sensor", null);
+            } else if (DEMO_RADIO_OBJ.equals(focusId)) {   // 무전을 못 쓰는 보드(기존 피에조 드라이버): 순찰 일지
+                if (shown) tut(6, "Patrol log: his route is on the map.\nPress CENTER to step back", null);
+                else tut(6, "Too dark to read.\nUNCOVER the light sensor", null);
+            } else tut(goal, "Not this one.\nPress CENTER to step back", null);
+        } else if (mode == Mode.KEYPAD) {
+            tut(17, "Press the 3 keys in the note's order.\nWorn keys shine in your light", null);
+        } else if (mode == Mode.SAFE) {
+            if (lockIndex != 2) tut(goal, "This is the small safe.\nPress DOWN to step back", null);
+            else tut(21, "Turn the dial slowly and feel\nthe vibration. Then CENTER to confirm", null);
+        } else if (keypadOpen) {
+            if ("vault".equals(room)) {
+                if ("safe_main".equals(nearId)) tut(20, "Press CENTER\nto crack the main safe", "safe_main");
+                else tut(19, "Walk up to the main safe", "safe_main");
+            } else if (storage) tut(19, "The inner door is open.\nWalk through it", "s_keypad");
+            else if (corridor) tut(19, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else tut(19, "Wrong room: go back\nto the corridor", back);
+        } else if (!radio) {
+            if (!corridor) tut(4, "Go back to the corridor:\nthe guard's desk is at the top left", back);
+            else if (DEMO_RADIO_OBJ.equals(nearId)) tut(5, "Press CENTER\nto pick up the guard's radio", DEMO_RADIO_OBJ);
+            else tut(4, "Walk to the guard's desk\nat the top left of the corridor", DEMO_RADIO_OBJ);
+        } else if (!clue) {
+            if (!corridor) tut(7, "Go back to the corridor\nand find the photo table", back);
+            else if (DEMO_CLUE_OBJ.equals(nearId)) tut(8, "Press CENTER\nto inspect the photo", DEMO_CLUE_OBJ);
+            else tut(7, "Walk to the photo table\non the right side of the corridor", DEMO_CLUE_OBJ);
+        } else if (!note) {
+            if (corridor) tut(11, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else if (!storage) tut(11, "Wrong room: go back\nto the corridor", back);
+            else if (DEMO_KEY_OBJ.equals(nearId)) tut(13, "Press CENTER\nto read the note", DEMO_KEY_OBJ);
+            else tut(12, "Walk to the note on the crate\nat the bottom right", DEMO_KEY_OBJ);
+        } else {
+            if (corridor) tut(15, "Go through the RIGHT door\nto the storage room", "c_to_store");
+            else if (!storage) tut(15, "Wrong room: go back\nto the corridor", back);
+            else if ("s_keypad".equals(nearId)) tut(16, "Press CENTER\nto use the keypad", "s_keypad");
+            else tut(15, "Walk to the inner door\nat the TOP of the room", "s_keypad");
+        }
+    }
+
+    private void tut(int step, String text, String targetObj) { tutStep = step; tutText = text; tutObjId = targetObj; }
 
     /** 순찰 경로를 방별 선분으로 (문을 지나는 구간은 문 가운데까지). 무전 도청 성공 후 화면에 그림. */
     private void buildPatrolSegs() {
@@ -958,7 +1139,7 @@ public final class GameEngine {
         if (breathReadyAtMs != 0) breathReadyAtMs += d;
         doorFadeMs += d; lastBumpMs += d; lastDialNoiseMs += d;
         for (Noise z : noises) z.t += d;
-        if (mguard != null) mguard.shiftClock(d);
+        for (MapGuard g : guards) if (g != null) g.shiftClock(d);
     }
 
     private int opened() {
@@ -973,7 +1154,7 @@ public final class GameEngine {
         boolean clear = o == Outcome.CLEAR;
         score = score(opened(), clear, (int) (timeLeftMs / 1000), mapMode ? (int) (escapeLeftMs / 1000) : 0, stats.escaped,
                 Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount, stats.stethoUsed);
-        rankEntry = ranking.qualifies(score);
+        rankEntry = !demo && ranking.qualifies(score);   // 데모 기록은 랭킹에 넣지 않음
         initials.setLength(0);
         enter(Phase.RESULT);
         out.send(OutputCmd.piezo(clear ? Sound.CLEAR : o == Outcome.CAUGHT ? Sound.SIREN : Sound.FAIL));
@@ -1012,7 +1193,11 @@ public final class GameEngine {
         return Math.max(0, Math.min(65535, s));
     }
 
-    private static float clamp(float v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
+    /** 의심도 범위. 데모는 DEMO_SUSPICION_MAX까지만 (게이지는 오르지만 탈출 전에는 잡히지 않음). */
+    private float clamp(float v) {
+        float max = demo ? DEMO_SUSPICION_MAX : 100;
+        return v < 0 ? 0 : v > max ? max : v;
+    }
 
     // =====================================================================
     // 보드 출력 (§8.2)
@@ -1211,7 +1396,8 @@ public final class GameEngine {
         r.lightCovered = lightCovered;
         r.suspicion = suspicion;
         r.timeLeftMs = timeLeftMs;
-        r.timeLimitMs = (mapMode ? difficulty.mapTimeSec : difficulty.timeLimitSec) * 1000L;
+        r.timeLimitMs = (demo ? DEMO_TIME_SEC : mapMode ? difficulty.mapTimeSec : difficulty.timeLimitSec) * 1000L;
+        r.demo = demo;
         boolean playing = inPlay() || phase == Phase.PAUSED;
         if (mapMode) {
             r.guardLevel = playing ? mapLevel : 0;
@@ -1234,15 +1420,45 @@ public final class GameEngine {
         r.led = lastLed; r.fnd = lastFnd; r.lcd1 = lastL1; r.lcd2 = lastL2;
         r.hintsUsed = stats.hintCount; r.escaped = stats.escaped;
         r.breathWaitMs = inPlay() ? Math.max(0, breathReadyAtMs - now) : 0;
+        r.wrongs = stats.wrongCount + stats.keypadWrong; r.violations = stats.caughtCount;
+        r.stethoNear = r.stethoActive && dialing() && !watchingNow() && locks != null && !locks[lockIndex].keypad
+                ? Math.min(1f, profile().duty(distance()) / 45f) : 0;
         if (mapMode && room != null) mapSnapshot(r);
         return r;
     }
 
     private void mapSnapshot(RenderSnapshot r) {
         r.room = room; r.px = px; r.py = py; r.facing = facing; r.moving = moving;
-        r.guardVisible = room.equals(mguard.room);
+        // 대표 경비원: 같은 방에 있는 첫 경비원, 없으면 '?'·'!'가 뜬 쪽 → 방 거리가 가까운 쪽 (RenderSnapshot 설명)
+        int pi = 0, second = -1;
+        boolean inRoom = false;
+        float best = Float.MAX_VALUE;
+        for (int i = 0; i < guardCount; i++) {
+            MapGuard g = guards[i];
+            if (room.equals(g.room)) {
+                if (!inRoom) { inRoom = true; pi = i; } else if (second < 0) second = i;
+                continue;
+            }
+            if (inRoom || guardCount == 1) continue;
+            float d = map.roomDistance(g.room, g.x, g.y, room, px, py) - g.icon() * 100000f;
+            if (d < best) { best = d; pi = i; }
+        }
+        MapGuard mguard = guards[pi];
+        r.guardCount = guardCount; r.guardIdx = pi;
+        r.guardVisible = inRoom;
         r.gx = mguard.x; r.gy = mguard.y; r.gDirDeg = mguard.dirDeg; r.gFacing = mguard.facing(); r.gMoving = mguard.moving;
         r.guardIcon = mguard.icon();
+        if (second >= 0) {
+            MapGuard g2 = guards[second];
+            r.guard2Visible = true;
+            r.g2x = g2.x; r.g2y = g2.y; r.g2DirDeg = g2.dirDeg; r.g2Facing = g2.facing(); r.g2Moving = g2.moving;
+            r.guard2Icon = g2.icon();
+        }
+        if (demo && tutText != null && (phase == Phase.PLAYING || phase == Phase.ESCAPE)) {
+            r.tutorial = tutText; r.tutStep = tutStep; r.tutSteps = DEMO_STEPS;
+            MapData.Obj t = tutObjId != null ? map.get(tutObjId) : null;
+            if (t != null && t.room.equals(room)) { r.tutTarget = true; r.tutX = t.cx(); r.tutY = t.cy(); r.tutObj = t.id; }
+        }
         r.seen = seen;
         r.escape = escapeShown();
         r.escapeLeftMs = escapeLeftMs;
@@ -1252,7 +1468,7 @@ public final class GameEngine {
         if (mode == Mode.MAP) {
             MapData.Obj o = nearestInteractable();
             if (o != null) {
-                r.iconObj = o.id;
+                r.iconObj = o.id; r.iconName = englishName(o);
                 r.iconKind = o.kind.startsWith("safe") ? "safe" : o.kind.equals("keypad_door") ? "keypad" : "inspect";
                 r.iconX = o.cx(); r.iconY = o.y;
             } else if (phase == Phase.ESCAPE) {
@@ -1277,6 +1493,7 @@ public final class GameEngine {
             }
         }
         if (locks != null) r.safeName = lockIndex == 2 ? "safe_main" : "safe_small";
+        for (MapHints.Hint h : hintSlots.values()) if (h.real) r.hintsTotal++;
         if (mode == Mode.KEYPAD) {
             r.keypadEntered = new int[keyEntered.size()];
             for (int i = 0; i < keyEntered.size(); i++) r.keypadEntered[i] = keyEntered.get(i);
@@ -1308,7 +1525,9 @@ public final class GameEngine {
     // 테스트용
     Lock lockForTest(int i) { return locks[i]; }
     CycleGuard guardForTest() { return guard; }
-    MapGuard mapGuardForTest() { return mguard; }
+    MapGuard mapGuardForTest() { return guards[0]; }
+    MapGuard mapGuardForTest(int i) { return guards[i]; }
+    int guardCountForTest() { return guardCount; }
     Stats statsForTest() { return stats; }
     long seedForTest() { return seed; }
     int radioTargetForTest() { return radioTarget; }

@@ -57,10 +57,14 @@ NAME_RE = re.compile(r"^[a-z0-9_]+\.png$")
 ID_RE = re.compile(r"^[a-z0-9_]+$")
 NORMAL_RE = re.compile(r"^(bg_room_[a-z0-9]+|fg_[a-z0-9]+_[a-z0-9_]+|spr_(player|guard))_n\.png$")
 DEPTH_RE = re.compile(r"^bg_room_([a-z0-9]+)_z\.png$")            # §3.8 깊이
+AMBIENT_RE = re.compile(r"^bg_room_([a-z0-9]+)_a\.png$")          # 밤 분위기 층 (12/06 ingame spec §2). 방마다 있어도 없어도 됨
+AMBIENT_LUM_MIN, AMBIENT_LUM_MAX = 0.015, 0.25     # 방 안 평균 밝기(sRGB 값)가 이 밖이면 경고: 너무 어둡거나 밝음
+AMBIENT_OUTSIDE_MAX = 8                 # 방 밖(깊이 그림의 빈 곳)은 검정: 채널 값이 이보다 크면 오류
 NORMAL_LEN_TOL = 0.1                    # §6 노멀맵: 디코드한 벡터 평균 길이가 1 ± 이 값
 CREDITS = "CREDITS.md"                  # §2 에셋 출처 (art/CREDITS.md)
 
 FULL = (SCREEN_W, SCREEN_H)
+SAFE_BG = (1200, 1920)                 # §3.1 닫힌 금고 그림 (화면 × 1.5)
 INTRO = (1080, 1728)                    # 이슈 #62 인트로 컷·타이틀 배경 (자막 자리 y>1300)
 # (이름 정규식, 정확한 크기 또는 None, 최대 크기 또는 None, 투명 필요 여부)  — 위에서부터 처음 맞는 것
 IMAGE_RULES = [
@@ -68,10 +72,13 @@ IMAGE_RULES = [
     # bg_room_* 의 크기는 camera.csv 에 있는 방(카메라 B)이면 그 width, height (check_render)
     (r"bg_room_(?P<room>[a-z0-9]+)_n", FULL, None, False),
     (r"bg_room_(?P<room>[a-z0-9]+)_z", FULL, None, False),
+    (r"bg_room_(?P<room>[a-z0-9]+)_a", FULL, None, False),        # 밤 분위기 층: 방 그림과 같은 크기, RGB
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+_n", None, FULL, True),
     (r"spr_(player|guard)_n", SPRITE_SHEET, None, True),
-    (r"safe_(small|main)_(bg|open)", FULL, None, False),
-    (r"safe_dial_knob", (512, 512), None, True),
+    # 닫힌 금고 그림은 화면보다 크게(×1.5): 앱이 확대해서 800×1280 창으로 봄 (12/06). 다이얼 중심 (600, 930)
+    (r"safe_(small|main)_bg", SAFE_BG, None, False),
+    (r"safe_(small|main)_open", FULL, None, False),
+    (r"safe_dial_knob", (640, 640), None, True),
     (r"bg_room_(?P<room>[a-z0-9]+)", FULL, None, False),
     (r"bg_keypad", FULL, None, False),
     (r"fg_(?P<room>[a-z0-9]+)_[a-z0-9_]+", None, FULL, True),
@@ -320,7 +327,8 @@ def check_render(art, rep, camera=None):
         mem += w * h * 4
         if name.startswith("ui_intro_"):
             intro_count += 1                     # §5 인트로 샷은 25장에 안 셈 (인트로가 끝나면 앱이 내림)
-        elif (w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name):   # 노멀·깊이도 안 셈
+        elif ((w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name)
+              and not AMBIENT_RE.match(name)):                                 # 노멀·깊이·밤 분위기 층도 안 셈
             full_count += 1
         if depth != 8:
             rep.error("비트 깊이 %d (8bit 로 저장)" % depth, path)
@@ -891,6 +899,77 @@ def check_depth(art, rep, images, camera):
         rep.info("깊이 %s: 빈 곳 %.0f%%" % (name, 100.0 * empty / (w * h)))
 
 
+def check_ambient(art, rep, images):
+    """밤 분위기 층 `bg_room_<방>_a.png` (ingame spec §2, 방마다 선택): 짝이 되는 방 그림과 같은 크기 (RGB 는
+    check_render), 방 안 평균 밝기가 너무 어둡거나 밝으면 경고, 방 밖(깊이 그림의 빈 곳)이 검정이 아니면 오류."""
+    render = os.path.join(art, "render")
+    names = sorted(n for n in images if AMBIENT_RE.match(n))
+    notes = []
+    for name in names:
+        path = os.path.join(render, name)
+        base = name[:-6] + ".png"
+        if base not in images:
+            rep.error("짝이 되는 그림 %s 이 없음" % base, path)
+            continue
+        if images[base][:2] != images[name][:2]:
+            rep.error("크기 %d×%d 가 %s(%d×%d)와 다름" % (images[name][:2] + (base,) + images[base][:2]), path)
+            continue
+        try:
+            w, h, ch, rows = read_png_rows(path)
+        except (ValueError, zlib.error, struct.error, OSError) as e:
+            rep.error("밤 분위기 층을 읽을 수 없음: %s" % e, path)
+            continue
+        if ch != 3:
+            continue                              # RGB 가 아니면 check_render 가 이미 오류
+        zrows = None                              # 깊이 그림이 있으면 그 빈 곳(B = 255)이 방 밖
+        zname = name[:-6] + "_z.png"
+        if zname in images and images[zname][:2] == (w, h):
+            try:
+                _, _, zch, zrows = read_png_rows(os.path.join(render, zname))
+                if zch != 3:
+                    zrows = None
+            except (ValueError, zlib.error, struct.error, OSError):
+                zrows = None
+        total = 0.0
+        count = outside_bad = 0
+        step = 4                                  # 두 줄에 한 줄, 네 픽셀에 한 픽셀이면 충분
+        for y in range(0, h, 2):
+            r = rows[y]
+            rr, gg, bb = r[0::3 * step], r[1::3 * step], r[2::3 * step]
+            if zrows is None:
+                total += 0.2126 * sum(rr) + 0.7152 * sum(gg) + 0.0722 * sum(bb)
+                count += len(rr)
+                continue
+            zb = zrows[y][2::3 * step]
+            if 255 not in zb:
+                total += 0.2126 * sum(rr) + 0.7152 * sum(gg) + 0.0722 * sum(bb)
+                count += len(rr)
+                continue
+            for i, e in enumerate(zb):
+                if e == 255:
+                    if max(rr[i], gg[i], bb[i]) > AMBIENT_OUTSIDE_MAX:
+                        outside_bad += 1
+                else:
+                    total += 0.2126 * rr[i] + 0.7152 * gg[i] + 0.0722 * bb[i]
+                    count += 1
+        if outside_bad:
+            rep.error("방 밖(깊이 그림의 빈 곳)인데 검정이 아닌 픽셀 (표본 %d개). 방 그림과 같은 카메라로 렌더하고 "
+                      "방 밖은 검정으로 (ingame spec §2)" % outside_bad, path)
+        if not count:
+            rep.warn("방 안 픽셀이 없어 밝기를 재지 못함", path)
+            continue
+        mean = total / count / 255.0
+        if mean > AMBIENT_LUM_MAX:
+            rep.warn("방 안 평균 밝기 %.1f%% 가 %.0f%% 를 넘음: 밤 분위기 층이 너무 밝음 (손전등 빛이 묻힘)"
+                     % (mean * 100.0, AMBIENT_LUM_MAX * 100.0), path)
+        elif mean < AMBIENT_LUM_MIN:
+            rep.warn("방 안 평균 밝기 %.1f%% 가 %.1f%% 보다 낮음: 밤 분위기 층이 너무 어두움 (손전등 밖이 안 보임)"
+                     % (mean * 100.0, AMBIENT_LUM_MIN * 100.0), path)
+        notes.append("%s %.1f%%" % (AMBIENT_RE.match(name).group(1), mean * 100.0))
+    if names:
+        rep.info("밤 분위기 층 %d장 (방 안 평균 밝기: %s)" % (len(names), ", ".join(notes) or "-"))
+
+
 def check_lens(art, rep, images):
     """art/map/lens.csv: 두 스프라이트 × 방향 4개, 칸 안의 픽셀 (§3.3)."""
     path = os.path.join(art, "map", "lens.csv")
@@ -936,6 +1015,7 @@ def run(art, strict=False, root=None):
     images = check_render(art, rep, camera)
     check_normals(art, rep, images)
     check_depth(art, rep, images, camera)
+    check_ambient(art, rep, images)
     check_lens(art, rep, images)
     check_blender(art, rep)
     check_fonts(art, rep)

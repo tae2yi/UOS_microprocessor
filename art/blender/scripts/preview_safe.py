@@ -3,7 +3,7 @@
     blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- \
         art/render/safe_small_bg.png art/render/safe_dial_knob.png art/preview/safe_small.jpg 0 37
 
-금고 그림 네 장을 2×2 로 (작은 금고 닫힘·열림 / 메인 금고 닫힘·열림):
+금고마다 한 줄로 (닫힌 그림 전체 / 앱 화면에 보이는 모습 / 열린 그림), 작은 금고와 메인 금고:
 
     blender -b --factory-startup -P art/blender/scripts/preview_safe.py -- --all art/preview/safes.jpg
 
@@ -18,8 +18,8 @@ import sys
 import bpy
 import numpy as np
 
-DIAL = (400.0, 620.0)
 KNOB_DRAWN_PX = 400.0
+APP_ZOOM, APP_DIAL_Y = 1.25, 600.0     # 앱의 기본 금고 카메라 (SafeFx.ZOOM, SafeFx.DIAL_Y)
 MAX_W = 1200
 GAP = 16
 
@@ -45,10 +45,13 @@ def bilinear(img, x, y):
 
 
 def composite(bg, knob, value):
+    """배경(닫힌 그림, 800×1280 의 몇 배든) 위에 손잡이를 얹음. 다이얼 자리는 배치 좌표 (400, 620) × 배율."""
     out = bg.copy()
     kh, kw = knob.shape[:2]
-    scale = kw / KNOB_DRAWN_PX          # 512 캔버스 전체를 지름 400px 로 줄여 그림
-    half = KNOB_DRAWN_PX / 2 + 2
+    k = bg.shape[1] / 800.0             # 닫힌 그림 배율 (1200×1920 이면 1.5)
+    DIAL = (400.0 * k, 620.0 * k)
+    scale = kw / (KNOB_DRAWN_PX * k)    # 캔버스 전체를 배치 지름 400px 로 그림
+    half = KNOB_DRAWN_PX * k / 2 + 2
     x0, x1 = int(DIAL[0] - half), int(DIAL[0] + half)
     y0, y1 = int(DIAL[1] - half), int(DIAL[1] + half)
     ys, xs = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
@@ -73,7 +76,7 @@ def composite(bg, knob, value):
 def save_jpg(arr, path):
     h, w = arr.shape[:2]
     im = bpy.data.images.new("preview", w, h, alpha=False)
-    im.pixels.foreach_set(np.ascontiguousarray(arr[::-1]).ravel())
+    im.pixels.foreach_set(np.ascontiguousarray(arr[::-1], dtype=np.float32).ravel())
     if w > MAX_W:
         im.scale(MAX_W, int(round(h * MAX_W / w)))
     im.filepath_raw = os.path.abspath(path)
@@ -104,13 +107,32 @@ def grid(rows):
     return sheet
 
 
+def window(img, x0, y0, w, h, out_w=800, out_h=1280):
+    """그림의 (x0, y0) 에서 w×h 영역을 out_w×out_h 로 (줄일 때는 2×2 점 평균)."""
+    ys, xs = np.mgrid[0:out_h, 0:out_w].astype(np.float32)
+    acc = 0
+    for oy in (0.25, 0.75):
+        for ox in (0.25, 0.75):
+            acc = acc + bilinear(img, x0 + (xs + ox) * w / out_w - 0.5, y0 + (ys + oy) * h / out_h - 0.5)
+    return acc / 4
+
+
+def app_view(bg, zoom=APP_ZOOM, dial_y=APP_DIAL_Y):
+    """앱 금고 화면의 기본 카메라로 본 모습 (SafeFx.ZOOM, DIAL_Y 와 같은 값): 다이얼을 화면 (400, dial_y) 에 두고 zoom 배."""
+    k = bg.shape[1] / 800.0
+    w, h = 800.0 / zoom * k, 1280.0 / zoom * k
+    return window(bg, 400.0 * k - 400.0 / zoom * k, 620.0 * k - dial_y / zoom * k, w, h)
+
+
 def main_all(out):
+    """금고마다 한 줄: 닫힌 그림 전체(손잡이 얹음) / 앱 화면에 보이는 모습 / 열린 그림."""
     render = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "render")
     knob = load(os.path.join(render, "safe_dial_knob.png"))
     rows = []
     for variant, value in (("small", 0.0), ("main", 37.0)):
         bg = composite(load(os.path.join(render, "safe_%s_bg.png" % variant)), knob, value)
-        rows.append([bg, load(os.path.join(render, "safe_%s_open.png" % variant))])
+        full = window(bg, 0, 0, bg.shape[1], bg.shape[0])
+        rows.append([full, app_view(bg), load(os.path.join(render, "safe_%s_open.png" % variant))])
     save_jpg(grid(rows), out)
 
 

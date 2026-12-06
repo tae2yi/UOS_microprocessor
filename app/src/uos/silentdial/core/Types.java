@@ -27,16 +27,17 @@ public final class Types {
     /** 버튼 id = B번호 (§8.1). 수정 드라이버의 id도 같게 맞춘다. */
     public static final int BTN_CENTER = 1, BTN_UP = 2, BTN_RIGHT = 3, BTN_DOWN = 4, BTN_LEFT = 5;
 
-    /** 난이도. 금고만 버전 (§5.6)과 맵 버전 (§5.10, 작은 금고 / 메인 금고) 배분을 함께 둔다. */
+    /**
+     * 난이도 (12/06 사용자 결정: EASY / NORMAL / HARD 셋. 예전 EXTREME이 HARD가 되고, 맵 버전 HARD는 경비원이 2명).
+     * 금고만 버전 (§5.6)과 맵 버전 (§5.10, 작은 금고 / 메인 금고) 배분을 함께 둔다.
+     */
     public enum Difficulty {
         EASY(new int[] { 1, 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P1, VibProfile.P2 }, 300,
-                new int[] { 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300),
+                new int[] { 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300, 1),
         NORMAL(new int[] { 1, 2, 2 }, new VibProfile[] { VibProfile.P1, VibProfile.P2, VibProfile.P3 }, 300,
-                new int[] { 1, 2 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300),
-        HARD(new int[] { 2, 2, 2 }, new VibProfile[] { VibProfile.P2, VibProfile.P3, VibProfile.P3 }, 300,
-                new int[] { 2, 2 }, new VibProfile[] { VibProfile.P2, VibProfile.P3 }, 300),
-        EXTREME(new int[] { 2, 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4, VibProfile.P4 }, 420,
-                new int[] { 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4 }, 420);
+                new int[] { 1, 2 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300, 1),
+        HARD(new int[] { 2, 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4, VibProfile.P4 }, 420,
+                new int[] { 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4 }, 420, 2);
 
         public final int[] digits;
         public final VibProfile[] profiles;
@@ -44,10 +45,19 @@ public final class Types {
         public final int[] mapDigits;            // 작은 금고, 메인 금고
         public final VibProfile[] mapProfiles;
         public final int mapTimeSec;
+        public final int mapGuards;              // 맵 버전 경비원 수 (1~2)
 
-        Difficulty(int[] digits, VibProfile[] profiles, int timeLimitSec, int[] mapDigits, VibProfile[] mapProfiles, int mapTimeSec) {
+        Difficulty(int[] digits, VibProfile[] profiles, int timeLimitSec, int[] mapDigits, VibProfile[] mapProfiles, int mapTimeSec,
+                   int mapGuards) {
             this.digits = digits; this.profiles = profiles; this.timeLimitSec = timeLimitSec;
             this.mapDigits = mapDigits; this.mapProfiles = mapProfiles; this.mapTimeSec = mapTimeSec;
+            this.mapGuards = mapGuards;
+        }
+
+        /** 진동이 모두 틱 길이뿐인지 (연속 진동 없음, P4). 난이도 화면 설명용. */
+        public boolean ticksOnly(boolean map) {
+            for (VibProfile p : (map ? mapProfiles : profiles)) if (p.continuous()) return false;
+            return true;
         }
     }
 }

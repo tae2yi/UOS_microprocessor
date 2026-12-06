@@ -78,6 +78,30 @@ public final class RenderSnapshot {
     public boolean escaped;
     public long breathWaitMs;          // 입김을 다시 감지할 수 있을 때까지 (0이면 준비됨, §5.8)
 
+    // 그리기 연출용 (읽기만, 규칙에는 쓰지 않음)
+    public String iconName;            // 가까운 물건(iconObj)의 영어 이름 (안내 칩)
+    public int hintsTotal;             // 이 판의 진짜 힌트 수 (HUD: 찾은 수 hintsUsed / 전체)
+    public int wrongs;                 // 틀린 횟수 (금고 + 키패드): 늘어나는 순간 화면이 흔들림
+    public int violations;             // 감시 중 적발 횟수: 늘어나는 순간 붉게 번쩍
+    public float stethoNear;           // 청진기 사용 중 정답에 가까운 정도 0..1 (진동 세기와 같은 정보)
+
+    // 경비원이 2명일 때 (HARD). 위의 gx·gy·guardIcon…은 "대표" 경비원: 같은 방에 있는 경비원(둘 다면 번호가 앞선 쪽),
+    // 같은 방에 없으면 '?'·'!'가 뜬 쪽 → 가까운 쪽. 아래는 같은 방에 둘 다 있을 때의 나머지 한 명.
+    public int guardCount;             // 이 판의 경비원 수
+    public int guardIdx;               // 대표 경비원 번호 (바뀌면 그리기 쪽이 캐릭터를 맞바꿈)
+    public boolean guard2Visible;
+    public float g2x, g2y, g2DirDeg;
+    public int g2Facing, guard2Icon;
+    public boolean g2Moving;
+
+    // 데모 (타이틀 DEMO, §5.14): 지금 할 일 안내
+    public boolean demo;
+    public String tutorial;            // 안내 글 (줄 바꿈 '\n', 최대 2줄). 없으면 null
+    public int tutStep, tutSteps;      // 지금 단계 / 전체 (1부터)
+    public boolean tutTarget;          // 지금 방에 가야 할 곳이 있음
+    public float tutX, tutY;           // 그 자리 (방 픽셀)
+    public String tutObj;              // 그 물건 id (가까이 가서 안내 칩이 뜨면 표시를 겹치지 않게)
+
     // 보드 출력 미러 (발표 모드에서 화면 위쪽 띠)
     public int led;
     public String fnd, lcd1, lcd2;

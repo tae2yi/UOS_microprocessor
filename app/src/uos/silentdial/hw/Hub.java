@@ -29,6 +29,7 @@ import uos.silentdial.core.Types;
  *                                            ├─ StepWorker  (스텝마다 5ms)
  *                                            └─ EepromWorker(64바이트 약 0.2초)
  *  EngineThread ──RenderSnapshot(volatile)──▶ 렌더 스레드
+ *  EngineThread ──OutputTap(소리 나는 명령 + 직전·직후 스냅샷)──▶ 게임 소리 (sfx.GameAudio, 스피커)
  *
  * 센서 스레드는 "무슨 일이 일어났는지"만 보고하고 판단은 GameEngine이 한다.
  * 장치가 없으면 그 스레드는 만들지 않는다 (에뮬레이터에서는 화면 입력으로 대신).
@@ -45,13 +46,42 @@ public final class Hub implements GameEngine.Host {
     public final GameEngine engine;
     private volatile boolean calibrateBegin, calibrateEnd;
 
+    // ---- [소리] 엔진 출력 엿듣기 (sfx.GameAudio). 보드 장치 경로(OutputLoop)는 그대로다 ----
+    /**
+     * 소리와 관계있는 출력 명령(PIEZO, PIEZO_TONE, VIB_TICK)을 그 명령을 낸 handle()의 직전·직후 스냅샷과 함께 받는다.
+     * 같은 Types.Sound라도 어느 화면에서 났는지에 따라 뜻이 달라서 스냅샷을 같이 준다. 엔진 스레드에서 불리므로 바로 돌아와야 한다.
+     */
+    public interface OutputTap { void onOutput(OutputCmd c, RenderSnapshot before, RenderSnapshot after); }
+
+    private volatile OutputTap tap;
+    private final ArrayList<OutputCmd> tapped = new ArrayList<OutputCmd>();   // 엔진 스레드만 씀
+
+    public void setOutputTap(OutputTap t) { tap = t; }
+
+    /** 엔진에 이벤트 하나를 넣고, 그동안 나온 소리 명령을 tap에 넘긴다. */
+    private void handle(GameEvent e) {
+        OutputTap t = tap;
+        if (t == null) { tapped.clear(); engine.handle(e); return; }
+        RenderSnapshot before = engine.snapshot();
+        engine.handle(e);
+        int n = tapped.size();
+        if (n == 0) return;
+        RenderSnapshot after = engine.snapshot();
+        for (int i = 0; i < n; i++) t.onOutput(tapped.get(i), before, after);
+        tapped.clear();
+    }
+
     public Hub(MapData map) {
         devices = Native.LOADED ? Native.open(GameConfig.VR_CHANNEL, GameConfig.CDS_CHANNEL, true) : 0;
         Log.i(TAG, "devices: " + Native.describe(devices));
         Ranking ranking = new Ranking();
         if (has(Native.D_EEPROM)) ranking = Ranking.decode(Native.eepromRead(0, Ranking.SIZE));
         engine = new GameEngine(new OutputCmd.Sink() {
-            public void send(OutputCmd c) { outputs.offer(c); }
+            public void send(OutputCmd c) {
+                outputs.offer(c);
+                // [소리] handle()이 끝난 뒤 tap으로 (엔진 스레드 안에서만 불림)
+                if (tap != null && (c.type == OutputCmd.Type.PIEZO || c.type == OutputCmd.Type.PIEZO_TONE || c.type == OutputCmd.Type.VIB_TICK)) tapped.add(c);
+            }
         }, this, System.nanoTime(), ranking, map);
         // 기존 피에조 드라이버(500ms 고정)면 무전 삑을 낼 수 없어 순찰 일지로 (§5.12). 장치가 없으면(에뮬레이터) 화면으로 진행.
         if (has(Native.D_PIEZO) && Native.piezoKernel() != 1) engine.setRadioEnabled(false);
@@ -110,14 +140,14 @@ public final class Hub implements GameEngine.Host {
         while (running) {
             long wait = nextTick - now();
             if (wait <= 0) {
-                engine.handle(GameEvent.tick(now()));
+                handle(GameEvent.tick(now()));
                 nextTick += GameConfig.ENGINE_TICK_MS;
                 if (nextTick < now()) nextTick = now() + GameConfig.ENGINE_TICK_MS;   // 밀렸으면 따라잡지 않음
                 continue;
             }
             GameEvent e;
             try { e = events.poll(wait, TimeUnit.MILLISECONDS); } catch (InterruptedException ie) { return; }
-            if (e != null) engine.handle(e);
+            if (e != null) handle(e);
         }
     }
 

@@ -56,13 +56,34 @@ public final class CoreTest {
         run("escapeAndClear", MapTest::escapeAndClear);
         run("escapeCaught", MapTest::escapeCaught);
         run("hintsByDifficulty", MapTest::hintsByDifficulty);
-        run("safesOnlyFromMapTitle", MapTest::safesOnlyFromMapTitle);
+        run("titleMenuHasDemo", MapTest::titleMenuHasDemo);
+        run("difficultyTable", MapTest::difficultyTable);
+        run("twoGuardsOnHard", MapTest::twoGuardsOnHard);
+        run("demoScenario", MapTest::demoScenario);
+        run("demoIntro", MapTest::demoIntro);
+        run("demoUsesEveryDevice", MapTest::demoUsesEveryDevice);
+        run("demoDeterministic", MapTest::demoDeterministic);
+        run("demoOneNumberSafe", MapTest::demoOneNumberSafe);
+        run("demoIsForgiving", MapTest::demoIsForgiving);
         run("mapDeterministic", MapTest::mapDeterministic);
         run("guardVerticalSpeed", MapTest::guardVerticalSpeed);
         run("pauseKeepsTimers", MapTest::pauseKeepsTimers);
         run("leaveSafeDoesNotWalk", MapTest::leaveSafeDoesNotWalk);
         run("breathWait", MapTest::breathWait);
+        run("presentationFields", MapTest::presentationFields);
         run("introShots", MapTest::introShots);
+        run("audioHelpers", AudioTest::audioHelpers);
+        run("audioMenu", AudioTest::audioMenu);
+        run("audioSafesOnly", AudioTest::audioSafesOnly);
+        run("audioResults", AudioTest::audioResults);
+        run("audioWalk", AudioTest::audioWalk);
+        run("audioGuard", AudioTest::audioGuard);
+        run("audioInspect", AudioTest::audioInspect);
+        run("audioKeypad", AudioTest::audioKeypad);
+        run("audioRadio", AudioTest::audioRadio);
+        run("audioEscape", AudioTest::audioEscape);
+        run("audioSecondGuard", AudioTest::audioSecondGuard);
+        run("audioDemo", AudioTest::audioDemo);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -363,7 +384,7 @@ public final class CoreTest {
 
     static void stethoscope() {
         Rig r = new Rig();
-        r.startGame(Types.Difficulty.EXTREME);   // P4: 연속 진동 없음
+        r.startGame(Types.Difficulty.HARD);   // P4: 연속 진동 없음 (예전 EXTREME)
         r.dialTo(r.code(0, 0));
         int levelsBefore = r.count(OutputCmd.Type.VIB_LEVEL);
         eq(0, levelsBefore, "P4 has no continuous vibration");

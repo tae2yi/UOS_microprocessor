@@ -33,12 +33,29 @@ MODELS = [
     "cardboard_box_01", "wooden_crate_01", "wooden_crate_02", "Barrel_01", "wooden_barrels_01",
     # 금고 방
     "fancy_picture_frame_01", "ClassicConsole_01",
+    # 12/06 밤 분위기·소품 추가 (벽·가구 위·구석 장식). 쓴 곳은 art/CREDITS.md
+    # 복도
+    "potted_plant_01", "potted_plant_02", "painted_wooden_chair_01", "hanging_picture_frame_01",
+    "hanging_picture_frame_02", "fancy_picture_frame_02", "ornate_mirror_01", "fire_alarm", "ceramic_vase_01",
+    "brass_vase_01",
+    # 작업실
+    "hanging_industrial_lamp", "wall_clock", "handsaw_wood", "cross_pein_hammer", "pipe_wrench", "dartboard",
+    "power_box_01", "metal_stool_01", "metal_trash_can", "wooden_broom", "tool_cart", "metal_jerrycan",
+    "propane_tank", "wooden_military_crate",
+    # 창고
+    "worn_metal_rack", "cement_bag", "wooden_ladder", "old_tyre", "trashbag", "utility_box_01",
+    "korean_fire_extinguisher_01",
+    # 금고 방
+    "drawer_cabinet", "book_encyclopedia_set_01", "marble_bust_01", "brass_candleholders", "ArmChair_01",
+    "vintage_suitcase",
 ]
 TEXTURES = [
     "herringbone_parquet", "plastered_wall_04",            # 복도
     "concrete_floor_worn_001", "grey_plaster_02",          # 작업실
     "garage_floor", "painted_brick",                       # 창고
     "marble_01", "dark_wood", "metal_plate_02",            # 금고 방, 금속
+    # 12/06 추가: 양탄자·커튼, 금고 방 벽지, 문짝, 녹슨 배관, 작업실 마루, 초록 기계 칠
+    "dirty_carpet", "decrepit_wallpaper", "wooden_panels", "rusty_metal_02", "old_wood_floor", "green_metal_rust",
 ]
 MAPS = ("Diffuse", "nor_gl", "Rough", "AO")
 
