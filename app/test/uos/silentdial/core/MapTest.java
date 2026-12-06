@@ -39,7 +39,19 @@ final class MapTest {
 
         public void send(OutputCmd c) { sent.add(c); }
         RenderSnapshot s() { return eng.snapshot(); }
-        void tick() { t += GameConfig.ENGINE_TICK_MS; eng.handle(GameEvent.tick(t)); }
+        List<String> trace;      // 있으면 틱마다 상태 한 줄 (데모가 늘 같은지 비교)
+        List<Integer> steps;     // 있으면 데모 안내 단계가 바뀔 때마다
+        void tick() {
+            t += GameConfig.ENGINE_TICK_MS; eng.handle(GameEvent.tick(t));
+            RenderSnapshot s = s();
+            if (steps != null && s.tutStep > 0 && (steps.isEmpty() || steps.get(steps.size() - 1) != s.tutStep)) steps.add(s.tutStep);
+            if (trace != null) {
+                MapGuard g = eng.mapGuardForTest();
+                trace.add(s.phase + " " + s.mode + " " + s.room + " " + s.px + "," + s.py + " g=" + g.room + " " + g.x + "," + g.y + " " + g.dirDeg + " " + g.state
+                        + " sus=" + s.suspicion + " t=" + s.timeLeftMs + " e=" + s.escapeLeftMs + " step=" + s.tutStep + " dial=" + s.dialValue
+                        + " led=" + s.guardLevel + " icon=" + s.guardIcon + " score=" + s.score + " " + s.tutorial);
+            }
+        }
         void ticks(long ms) { for (long k = 0; k < ms; k += GameConfig.ENGINE_TICK_MS) tick(); }
         void down(int id) { eng.handle(GameEvent.button(t, id, true, true)); }
         void up(int id) { eng.handle(GameEvent.button(t, id, false, true)); }
@@ -53,7 +65,7 @@ final class MapTest {
         void startMap(Difficulty d) {
             tick();
             eq(Phase.TITLE, s().phase, "title");
-            eq(4, s().titleMenu.length, "map title has SAFES ONLY");
+            eq(4, s().titleMenu.length, "map title has DEMO");
             press(BTN_CENTER);   // START = 맵 버전
             eq(Phase.DIFFICULTY, s().phase, "difficulty");
             check(s().map, "map flag");
@@ -72,10 +84,40 @@ final class MapTest {
          * 플레이어가 금고 방이면 창고 구석에.
          */
         void parkGuard() {
-            if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest().placeForTest("storage", 700, 1150, 0);
-            else eng.mapGuardForTest().placeForTest("vault", 700, 1150, 0);
+            for (int i = 0; i < eng.guardCountForTest(); i++) {   // HARD는 2명
+                if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest(i).placeForTest("storage", 700, 1150, 0);
+                else eng.mapGuardForTest(i).placeForTest("vault", 700, 1150, 0);
+            }
         }
         void place(String room, float x, float y) { eng.placeForTest(room, x, y); }
+
+        /** 타이틀 → DEMO: 난이도 화면·인트로 없이 바로 READY → PLAYING. */
+        void startDemo() {
+            tick();
+            eq(Phase.TITLE, s().phase, "title");
+            press(BTN_DOWN);
+            eq("DEMO", s().titleMenu[s().menuIndex], "second title item");
+            press(BTN_CENTER);
+            eq(Phase.READY, s().phase, "demo skips the difficulty picker and the intro");
+            check(s().demo && s().map, "demo flags");
+            eq(Difficulty.EASY, s().difficulty, "demo is EASY");
+            ticks(GameConfig.READY_MS + 100);
+            eq(Phase.PLAYING, s().phase, "playing");
+        }
+
+        /** 누르고 있는 걷기로 (tx, ty) 근처까지: 가로 먼저, 그다음 세로. 방이 바뀌거나 판이 끝나면 멈춤. */
+        void walkTo(float tx, float ty) {
+            String room0 = eng.roomForTest();
+            for (int axis = 0; axis < 2; axis++) {
+                for (int n = 0; n < 400; n++) {
+                    float[] p = eng.playerForTest();
+                    float d = axis == 0 ? tx - p[0] : ty - p[1];
+                    if (Math.abs(d) < 8 || !room0.equals(eng.roomForTest()) || (s().phase != Phase.PLAYING && s().phase != Phase.ESCAPE)) break;
+                    int id = axis == 0 ? (d > 0 ? BTN_RIGHT : BTN_LEFT) : (d > 0 ? BTN_DOWN : BTN_UP);
+                    down(id); tick(); up(id);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -534,17 +576,334 @@ final class MapTest {
         }
     }
 
-    static void safesOnlyFromMapTitle() throws Exception {
+    /** 타이틀: SAFES ONLY 대신 DEMO (12/06). 맵 좌표표가 없으면 DEMO 없이 금고만 버전 (CoreTest가 그 판을 검사). */
+    static void titleMenuHasDemo() throws Exception {
         MapRig r = new MapRig(2);
         r.tick();
-        r.press(BTN_DOWN);
-        eq("SAFES ONLY", r.s().titleMenu[r.s().menuIndex], "menu item");
-        r.press(BTN_CENTER);
-        check(!r.s().map, "safe-only");
-        r.press(BTN_CENTER); r.press(BTN_CENTER);
+        eq("[START, DEMO, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(r.s().titleMenu), "map title");
+        GameEngine noMap = new GameEngine(r, null, 1, null);
+        noMap.handle(GameEvent.tick(100));
+        eq("[START, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(noMap.snapshot().titleMenu), "no map data: no DEMO");
+        // DEMO를 끝내고 돌아오면 고르던 난이도 그대로 (데모는 EASY 고정이지만 난이도 선택을 바꾸지 않음)
+        r.press(BTN_DOWN); r.press(BTN_CENTER);
+        eq(Phase.READY, r.s().phase, "demo starts without the picker");
         r.ticks(GameConfig.READY_MS + 100);
-        eq(Mode.SAFE, r.s().mode, "safe screen");
-        eq(3, r.s().lockCount, "3 safes");
+        r.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
+        eq(Phase.PAUSED, r.s().phase, "paused");
+        r.press(BTN_LEFT);
+        eq(Phase.TITLE, r.s().phase, "title");
+        check(!r.s().demo, "demo flag cleared");
+        r.press(BTN_CENTER);
+        eq(Phase.DIFFICULTY, r.s().phase, "picker for START");
+        eq(Difficulty.NORMAL.ordinal(), r.s().menuIndex, "default difficulty kept");
+    }
+
+    /** 난이도 표 (12/06): EASY / NORMAL / HARD. 예전 EXTREME이 HARD가 되고 경비원 2명, 금고마다 숫자 2개. */
+    static void difficultyTable() throws Exception {
+        eq("[EASY, NORMAL, HARD]", java.util.Arrays.toString(Difficulty.values()), "three levels");
+        Difficulty e = Difficulty.EASY, n = Difficulty.NORMAL, h = Difficulty.HARD;
+        eq("[1, 1]", java.util.Arrays.toString(e.mapDigits), "EASY map numbers");
+        eq("[1, 2]", java.util.Arrays.toString(n.mapDigits), "NORMAL map numbers");
+        eq("[2, 2]", java.util.Arrays.toString(h.mapDigits), "HARD map numbers");
+        eq("[2, 2, 2]", java.util.Arrays.toString(h.digits), "HARD safe-only numbers");
+        eq(1, e.mapGuards, "EASY guards"); eq(1, n.mapGuards, "NORMAL guards"); eq(2, h.mapGuards, "HARD guards");
+        eq(300, e.mapTimeSec, "EASY time"); eq(300, n.mapTimeSec, "NORMAL time"); eq(420, h.mapTimeSec, "HARD time");
+        eq(420, h.timeLimitSec, "HARD safe-only time");
+        for (VibProfile p : h.mapProfiles) eq(VibProfile.P4, p, "HARD is tick-length only (old EXTREME)");
+        check(h.ticksOnly(true) && h.ticksOnly(false) && !n.ticksOnly(true) && !e.ticksOnly(false), "ticksOnly");
+        eq(Difficulty.values().length, GameConfig.HINT_RANGE_WIDTH.length, "one hint width per level");
+        check(h.mapGuards <= GameEngine.MAX_GUARDS, "guards fit");
+        // HARD 힌트 표 (예전 EXTREME 줄): S1 = EXCLUDE, RANGE / M = RELATION, EXCLUDE
+        java.util.Map<String, MapHints.Hint> hh = MapHints.generate(load(), new int[] { 47, 12 }, new int[] { 12, 80 },
+                new int[] { BTN_UP, BTN_CENTER, BTN_LEFT }, h, new java.util.Random(1));
+        eq(HintKind.EXCLUDE, hh.get("c_photo").kind, "HARD S1 slot 1");
+        eq(HintKind.RANGE, hh.get("workbench").kind, "HARD S1 slot 2");
+        eq(HintKind.RELATION, hh.get("c_clock").kind, "HARD M slot 1");
+        eq(HintKind.EXCLUDE, hh.get("s_calendar").kind, "HARD M slot 2");
+        // 실제 판
+        MapRig r = new MapRig(4);
+        r.startMap(Difficulty.HARD);
+        eq(2, r.eng.lockForTest(0).code.length, "HARD small safe: 2 numbers");
+        eq(2, r.eng.lockForTest(2).code.length, "HARD main safe: 2 numbers");
+        eq(420000L, r.s().timeLimitMs, "HARD time limit");
+        eq(2, r.s().guardCount, "HARD: 2 guards");
+        MapRig q = new MapRig(4);
+        q.startMap(Difficulty.NORMAL);
+        eq(1, q.s().guardCount, "NORMAL: 1 guard");
+    }
+
+    /** HARD의 둘째 경비원: 따로 순찰하고, 보고, 스냅샷에 나오고, 탈출 때 잡는다. */
+    static void twoGuardsOnHard() throws Exception {
+        MapRig r = new MapRig(8);
+        r.startMap(Difficulty.HARD);
+        MapGuard g0 = r.eng.mapGuardForTest(0), g1 = r.eng.mapGuardForTest(1);
+        eq("corridor", g0.room, "first guard starts in the corridor");
+        check(!g1.room.equals(r.eng.roomForTest()), "second guard does not start in the player's room: " + g1.room);
+        // 순찰: 플레이어를 닫힌 금고 방에 두고(손전등 끔) 90초. 둘이 붙어 다니지 않고, 각자 여러 방을 돈다
+        r.cover(true);
+        r.place("vault", 700, 1150);
+        Set<String> rooms0 = new HashSet<String>(), rooms1 = new HashSet<String>();
+        int together = 0;
+        for (int i = 0; i < 1800; i++) {
+            r.tick();
+            rooms0.add(g0.room); rooms1.add(g1.room);
+            if (g0.room.equals(g1.room) && MapData.hypot(g0.x - g1.x, g0.y - g1.y) < 150) together++;
+            eq(MapGuard.State.PATROL, g0.state, "guard 1 keeps patrolling");
+            eq(MapGuard.State.PATROL, g1.state, "guard 2 keeps patrolling");
+        }
+        check(together < 1800 / 10, "the two patrols only cross paths (same loop, half a lap apart): " + together + " ticks close");
+        check(rooms0.size() >= 3 && rooms1.size() >= 3, "both cover the rooms: " + rooms0 + " " + rooms1);
+        check(!r.s().guardVisible && !r.s().guard2Visible, "nobody in the vault");
+
+        // 둘째가 본다: 첫째는 멀리, 둘째가 복도에서 플레이어를 정면으로
+        r.cover(false);
+        r.place("corridor", 400, 900);
+        float before = r.eng.suspicionForTest();
+        for (int i = 0; i < 20; i++) {
+            g0.placeForTest("vault", 700, 1150, 0);
+            g1.placeForTest("corridor", 400, 720, 90);
+            r.tick();
+        }
+        check(r.s().seen && r.eng.suspicionForTest() > before + 20, "second guard sees the player: " + r.eng.suspicionForTest());
+        check(r.s().guardVisible && r.s().guardIdx == 1 && !r.s().guard2Visible, "snapshot shows the guard who is in the room");
+        eq(2, r.s().guardIcon, "! over the second guard");
+        check(Math.abs(r.s().gx - g1.x) < 0.01f && Math.abs(r.s().gy - g1.y) < 0.01f, "snapshot position = second guard");
+        eq(4, r.s().guardLevel, "LED level from the nearest guard");
+        // 둘 다 같은 방: 대표는 첫째, 둘째는 guard2 칸에
+        g0.placeForTest("corridor", 200, 400, 0);
+        g1.placeForTest("corridor", 600, 400, 180);
+        r.cover(true);
+        r.tick();
+        check(r.s().guardVisible && r.s().guard2Visible && r.s().guardIdx == 0, "both in the room");
+        check(Math.abs(r.s().g2x - g1.x) < 0.01f && Math.abs(r.s().g2y - g1.y) < 0.01f, "guard2 fields = second guard");
+
+        // 소음은 둘 다 듣는다
+        MapRig n = new MapRig(8);
+        n.startMap(Difficulty.HARD);
+        n.cover(true);
+        n.place("corridor", 60, 900);
+        n.eng.mapGuardForTest(0).placeForTest("corridor", 250, 800, 270);
+        n.eng.mapGuardForTest(1).placeForTest("corridor", 250, 1000, 270);
+        n.tick();
+        n.hold(BTN_LEFT, 300);   // 어둠 속에서 벽에 부딪힘
+        eq(MapGuard.State.INVESTIGATE, n.eng.mapGuardForTest(0).state, "guard 1 hears the bump");
+        eq(MapGuard.State.INVESTIGATE, n.eng.mapGuardForTest(1).state, "guard 2 hears the bump");
+
+        // 탈출: 둘 다 쫓고, 둘째에게 닿아도 잡힌다
+        MapRig e = new MapRig(8);
+        e.startMap(Difficulty.HARD);
+        openKeypadQuick(e);
+        e.place("vault", 400, 410);
+        e.parkGuard();
+        e.press(BTN_CENTER);
+        for (int v : e.eng.lockForTest(2).code) { e.dial(v, 5); e.press(BTN_CENTER); }
+        e.ticks(GameConfig.OPENING_MS + 100);
+        eq(Phase.ESCAPE, e.s().phase, "escape");
+        eq(MapGuard.State.CHASE, e.eng.mapGuardForTest(0).state, "guard 1 chases");
+        eq(MapGuard.State.CHASE, e.eng.mapGuardForTest(1).state, "guard 2 chases");
+        e.eng.mapGuardForTest(0).placeForTest("corridor", 400, 400, 0);
+        e.eng.mapGuardForTest(1).placeForTest("vault", 400, 440, 90);
+        e.tick();
+        eq(Outcome.CAUGHT, e.s().outcome, "caught by the second guard");
+    }
+
+    /**
+     * 데모 한 판을 안내대로 (§5.14). pauseMs = 단계마다 안내를 읽는 시간. PLAYING 시작부터 결과 화면까지 걸린 ms.
+     * 모든 입력은 판 시작 기준 같은 시각에 들어가므로, 두 번 돌리면 틱마다 상태가 같아야 한다 (demoDeterministic).
+     */
+    static long playDemo(MapRig r, long pauseMs) {
+        r.startDemo();
+        long t0 = r.t;
+        r.tick();
+        eq(1, r.s().tutStep, "step 1: cover the light");
+        check(r.s().tutorial.contains("COVER"), "instruction text: " + r.s().tutorial);
+        eq(GameEngine.DEMO_STEPS, r.s().tutSteps, "step count");
+        check(!r.s().guardVisible, "guard waits out of sight until the light is off");
+        r.ticks(pauseMs);
+        r.cover(true); r.tick();
+        eq(2, r.s().tutStep, "step 2: wait for the guard");
+        int inCorridor = 0;
+        for (int i = 0; i < 600 && r.s().tutStep == 2; i++) { r.tick(); if (r.s().guardVisible) inCorridor++; }
+        check(inCorridor >= 100, "guard walks through the corridor for 5 s or more: " + inCorridor * 50 + " ms");
+        eq(3, r.s().tutStep, "step 3: light back on");
+        eq(0f, r.s().suspicion, "hiding in the dark costs nothing");
+        r.ticks(pauseMs);
+        r.cover(false); r.tick();
+        eq(4, r.s().tutStep, "step 4: go to the photo");
+        check(r.s().tutTarget && GameConfig.DEMO_CLUE_OBJ.equals(r.s().tutObj), "target marker on the photo table");
+        r.ticks(pauseMs);
+        r.walkTo(600, 1000); r.tick();
+        eq(5, r.s().tutStep, "step 5: inspect");
+        eq(GameConfig.DEMO_CLUE_OBJ, r.s().iconObj, "prompt on the photo");
+        r.ticks(pauseMs);
+        r.press(BTN_CENTER); r.tick();
+        eq(Mode.INSPECT, r.s().mode, "inspect view");
+        eq(6, r.s().tutStep, "step 6: breathe");
+        r.ticks(Math.max(pauseMs, 500));
+        r.breath(); r.tick();
+        eq(7, r.s().tutStep, "step 7: clue read");
+        eq(GameConfig.DEMO_HINT_LO + " ~ " + GameConfig.DEMO_HINT_HI, r.s().focusText, "fixed clue");
+        r.ticks(pauseMs);
+        r.press(BTN_CENTER); r.tick();
+        eq(Mode.MAP, r.s().mode, "back on the map");
+        eq(8, r.s().tutStep, "step 8: to the storage room");
+        r.ticks(pauseMs);
+        r.walkTo(540, 680); r.walkTo(795, 680); r.tick();
+        eq("storage", r.s().room, "storage");
+        eq(9, r.s().tutStep, "step 9: inner door");
+        check(r.s().keypadOpen, "inner door is unlocked in the demo");
+        r.ticks(pauseMs);
+        r.walkTo(400, 200); r.tick();
+        eq("vault", r.s().room, "vault");
+        eq(10, r.s().tutStep, "step 10: main safe");
+        r.ticks(pauseMs);
+        r.walkTo(400, 390); r.tick();
+        eq("safe_main", r.s().iconObj, "at the main safe");
+        r.ticks(pauseMs);
+        r.press(BTN_CENTER); r.tick();
+        eq(Mode.SAFE, r.s().mode, "safe view");
+        eq(1, r.s().digitCount, "one number");
+        r.dial(70, 5); r.tick();
+        eq(11, r.s().tutStep, "step 11: dial");
+        check(r.s().tutorial.contains("LEFT to " + GameConfig.DEMO_MAIN_CODE), "above the code: turn left: " + r.s().tutorial);
+        r.dial(10, 5); r.tick();
+        check(r.s().tutorial.contains("RIGHT to " + GameConfig.DEMO_MAIN_CODE), "below the code: turn right: " + r.s().tutorial);
+        for (int v = 11; v <= GameConfig.DEMO_MAIN_CODE; v++) r.dial(v, 5);   // 한 칸씩 천천히
+        r.tick();
+        eq(12, r.s().tutStep, "step 12: confirm");
+        r.ticks(pauseMs);
+        r.press(BTN_CENTER); r.tick();
+        eq(Mode.OPENING, r.s().mode, "one number opens the safe");
+        eq(13, r.s().tutStep, "step 13: open");
+        r.ticks(GameConfig.OPENING_MS + 100);
+        eq(Phase.ESCAPE, r.s().phase, "escape");
+        eq(14, r.s().tutStep, "step 14: run");
+        r.ticks(pauseMs);
+        r.walkTo(400, 1275); r.tick();
+        eq("storage", r.s().room, "back in the storage room");
+        eq(15, r.s().tutStep, "step 15: to the corridor");
+        r.walkTo(400, 680); r.walkTo(5, 680); r.tick();
+        eq("corridor", r.s().room, "corridor");
+        eq(16, r.s().tutStep, "step 16: exit");
+        r.walkTo(400, 1275);
+        eq(Phase.RESULT, r.s().phase, "result");
+        eq(Outcome.CLEAR, r.s().outcome, "clear");
+        check(r.s().escaped, "escaped");
+        check(!r.s().rankEntry, "demo is not ranked");
+        return r.t - t0;
+    }
+
+    /** 데모: 안내 단계가 순서대로 나오고, 빠르게 해도 천천히 해도 3분 안에 끝난다 (목표 약 2분). */
+    static void demoScenario() throws Exception {
+        MapRig r = new MapRig(1);
+        r.steps = new ArrayList<Integer>();
+        long brisk = playDemo(r, 0);
+        eq("[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]", r.steps.toString(), "steps in order");
+        check(r.sound(Types.Sound.CLEAR) && r.sound(Types.Sound.OPEN) && r.sound(Types.Sound.WARN), "board sounds as usual");
+        MapRig calm = new MapRig(1);
+        long slow = playDemo(calm, 4000);   // 단계마다 4초씩 읽음
+        System.out.println("     demo: " + brisk / 1000 + " s without pauses, " + slow / 1000 + " s reading 4 s per step");
+        check(brisk < 90000, "brisk run well under 2 minutes: " + brisk);
+        check(slow < 150000, "calm run under 2.5 minutes: " + slow);
+        // 끝나면 가운데로 타이틀
+        calm.press(BTN_CENTER);
+        eq(Phase.TITLE, calm.s().phase, "title after the demo");
+    }
+
+    /** 데모는 늘 같은 판: 엔진 시드가 달라도, 같은 엔진에서 다시 해도 틱마다 상태가 같다. */
+    static void demoDeterministic() throws Exception {
+        MapRig a = new MapRig(5), b = new MapRig(987654321L);
+        a.trace = new ArrayList<String>(); b.trace = new ArrayList<String>();
+        // 다른 판을 한 번 하고 와도 (시드 난수를 써 버려도) 같다
+        b.startMap(Difficulty.NORMAL);
+        b.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
+        b.press(BTN_LEFT);
+        eq(Phase.TITLE, b.s().phase, "title");
+        b.trace.clear();
+        playDemo(a, 1000); playDemo(b, 1000);
+        eq(GameConfig.DEMO_SEED, a.eng.seedForTest(), "fixed seed");
+        eq(GameConfig.DEMO_SEED, b.eng.seedForTest(), "fixed seed");
+        for (int i = 0; i < 3; i++)
+            eq(java.util.Arrays.toString(a.eng.lockForTest(i).code), java.util.Arrays.toString(b.eng.lockForTest(i).code), "lock " + i);
+        eq(a.eng.radioTargetForTest(), b.eng.radioTargetForTest(), "radio target");
+        eq(a.eng.hintsForTest().keySet().toString(), b.eng.hintsForTest().keySet().toString(), "clue placement");
+        for (String k : a.eng.hintsForTest().keySet()) eq(a.eng.hintsForTest().get(k).text, b.eng.hintsForTest().get(k).text, "clue " + k);
+        // b는 판 앞의 틱 수가 다르므로 PLAYING 첫 틱부터 맞춰 비교
+        List<String> ta = playing(a.trace), tb = playing(b.trace);
+        eq(ta.size(), tb.size(), "same length");
+        for (int i = 0; i < ta.size(); i++) eq(ta.get(i), tb.get(i), "tick " + i);
+        eq(a.s().score, b.s().score, "same score");
+        // 같은 엔진에서 한 번 더
+        List<String> first = ta;
+        a.press(BTN_CENTER);
+        a.dial(0, 5);   // 다이얼 손잡이도 처음 자리로 (입력까지 같아야 같은 판)
+        a.trace = new ArrayList<String>();
+        playDemo(a, 1000);
+        List<String> again = playing(a.trace);
+        eq(first.size(), again.size(), "second run: same length");
+        for (int i = 0; i < first.size(); i++) eq(first.get(i), again.get(i), "second run tick " + i);
+    }
+
+    private static List<String> playing(List<String> trace) {
+        int i = 0;
+        while (i < trace.size() && !trace.get(i).startsWith("PLAYING")) i++;
+        return new ArrayList<String>(trace.subList(i, trace.size()));
+    }
+
+    /** 데모 금고: 정답 고정, 숫자 1개 (EASY의 메인 금고도 1개지만 데모는 값까지 고정). */
+    static void demoOneNumberSafe() throws Exception {
+        MapRig r = new MapRig(77);
+        r.startDemo();
+        GameEngine.Lock main = r.eng.lockForTest(2), small = r.eng.lockForTest(0);
+        eq("[" + GameConfig.DEMO_MAIN_CODE + "]", java.util.Arrays.toString(main.code), "main safe: one fixed number");
+        eq("[" + GameConfig.DEMO_SMALL_CODE + "]", java.util.Arrays.toString(small.code), "small safe: one fixed number");
+        eq(VibProfile.P1, main.profile, "clearest vibration");
+        check(GameConfig.DEMO_MAIN_CODE >= GameConfig.DEMO_HINT_LO && GameConfig.DEMO_MAIN_CODE <= GameConfig.DEMO_HINT_HI, "clue covers the answer");
+        MapHints.Hint h = r.eng.hintsForTest().get(GameConfig.DEMO_CLUE_OBJ);
+        eq("M", h.lock, "photo clue is for the main safe");
+        check(r.s().keypadOpen && r.s().stethoOwned, "inner door open, stethoscope in hand");
+        eq(1, r.s().guardCount, "one guard");
+        eq(GameConfig.DEMO_TIME_SEC * 1000L, r.s().timeLimitMs, "time limit");
+        r.place("vault", 400, 410);
+        r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "safe");
+        eq(1, r.s().digitCount, "digitCount 1");
+        r.dial(GameConfig.DEMO_MAIN_CODE, 5);
+        boolean strong = false;
+        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.VIB_LEVEL && c.a == 45) strong = true;
+        check(strong, "strongest continuous vibration on the code");
+        r.press(BTN_CENTER);
+        eq(Mode.OPENING, r.s().mode, "a single confirm opens it");
+        r.ticks(GameConfig.OPENING_MS + 100);
+        eq(Phase.ESCAPE, r.s().phase, "escape");
+        eq(GameConfig.DEMO_ESCAPE_SEC * 1000L, r.s().escapeLeftMs / 1000 * 1000 + (r.s().escapeLeftMs % 1000 > 0 ? 1000 : 0), "long escape timer");
+    }
+
+    /** 데모는 봐준다: 계속 들켜도, 계속 틀려도 탈출 전에는 끝나지 않고, 입김 센서가 없어도 먼지가 걷힌다. */
+    static void demoIsForgiving() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startDemo();
+        r.place("corridor", 400, 900);
+        for (int i = 0; i < 400; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }   // 20초 동안 들킴
+        eq(Phase.PLAYING, r.s().phase, "still playing");
+        eq(GameConfig.DEMO_SUSPICION_MAX, r.s().suspicion, "suspicion capped");
+        r.eng.mapGuardForTest().placeForTest("workroom", 640, 680, 0);
+        r.place("vault", 400, 410);
+        r.press(BTN_CENTER);
+        for (int i = 0; i < 12; i++) { r.dial(80, 5); r.press(BTN_CENTER); }   // 계속 틀림
+        eq(Phase.PLAYING, r.s().phase, "wrong answers do not end the demo");
+        eq(12, r.s().wrongs, "wrongs counted");
+        // 입김 없이: 먼지 낀 사진을 보고만 있어도 걷힌다
+        MapRig q = new MapRig(3);
+        q.startDemo();
+        q.cover(true); q.tick(); q.cover(false);
+        q.place("corridor", 600, 1000);
+        q.press(BTN_CENTER);
+        eq(Mode.INSPECT, q.s().mode, "inspect");
+        q.ticks(GameConfig.DEMO_BREATH_AUTO_MS - 500);
+        check(!q.s().focusRevealed, "not yet");
+        q.ticks(700);
+        check(q.s().focusRevealed, "dust clears without the breath sensor");
     }
 
 

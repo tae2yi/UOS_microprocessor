@@ -37,10 +37,19 @@ final class IntroMovie implements Stage.Movie {
     private SurfaceTexture st;
     private Surface surface;
     private MediaPlayer mp;
-    private volatile boolean frameAvailable, prepared, failed;
+    private volatile boolean frameAvailable, failed, seeking;
     private volatile int vw, vh;
-    private boolean hasFrame;
-    private long pendingSeek = -1;
+    private boolean prepared, started;   // 준비 끝남 / 재생을 시작하라고 함 (둘 다 참이어야 실제로 재생 중)
+    private boolean hasFrame, fresh;     // 프레임이 하나라도 있음 / 마지막 시작·탐색 뒤의 새 프레임이 있음
+    private String asset;
+    private long startAt;                // 준비가 끝나면 여기서 시작 (ms)
+    private float volume = 1f;
+    private static java.lang.reflect.Method seekClosest;   // API 26+: seekTo(long, SEEK_CLOSEST)
+    static {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try { seekClosest = MediaPlayer.class.getMethod("seekTo", long.class, int.class); } catch (Exception ignored) {}
+        }
+    }
 
     IntroMovie(AssetManager assets) { this.assets = assets; }
 
@@ -65,7 +74,23 @@ final class IntroMovie implements Stage.Movie {
 
     public boolean failed() { return failed; }
 
+    /** 미리 준비만 해 둠 (난이도 화면에서): 재생은 play가 부를 때. 이미 같은 영상을 쥐고 있으면 그대로. */
+    public synchronized void prepare(String asset) {
+        if (mp != null && asset.equals(this.asset)) return;
+        open(asset, false, 0);
+    }
+
+    /** 재생 시작. prepare로 준비해 둔 것이 있으면 바로 시작하고(준비 중이면 끝나는 대로), 없으면 새로 연다. */
     public synchronized void play(String asset, long startMs) {
+        if (mp != null && !started && !failed && asset.equals(this.asset)) {
+            started = true; startAt = startMs;
+            if (prepared) begin(mp);
+            return;
+        }
+        open(asset, true, startMs);
+    }
+
+    private void open(String name, boolean startNow, long startMs) {
         stop();
         if (failed || tex == 0) return;
         try {
@@ -74,22 +99,23 @@ final class IntroMovie implements Stage.Movie {
                 @Override public void onFrameAvailable(SurfaceTexture s) { frameAvailable = true; }
             });
             surface = new Surface(st);
-            AssetFileDescriptor fd = assets.openFd(asset);
+            AssetFileDescriptor fd = assets.openFd(name);
             final MediaPlayer m = new MediaPlayer();
             m.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
             fd.close();
             m.setSurface(surface);
-            final long seekTo = startMs;
             m.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 @Override public void onPrepared(MediaPlayer p) {
-                    if (p != mp) return;
-                    vw = p.getVideoWidth(); vh = p.getVideoHeight();
-                    try {
-                        if (seekTo > 0) p.seekTo((int) seekTo);
-                        p.start();
+                    synchronized (IntroMovie.this) {
+                        if (p != mp) return;
+                        vw = p.getVideoWidth(); vh = p.getVideoHeight();
                         prepared = true;
-                    } catch (IllegalStateException e) { failed = true; }
+                        if (started) begin(p);
+                    }
                 }
+            });
+            m.setOnSeekCompleteListener(new MediaPlayer.OnSeekCompleteListener() {
+                @Override public void onSeekComplete(MediaPlayer p) { if (p == mp) seeking = false; }
             });
             m.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override public boolean onError(MediaPlayer p, int what, int extra) {
@@ -98,48 +124,81 @@ final class IntroMovie implements Stage.Movie {
                     return true;
                 }
             });
-            mp = m;
+            mp = m; asset = name; started = startNow; startAt = startMs;
             m.prepareAsync();
         } catch (Exception e) {
-            Log.w(TAG, "intro movie: cannot play " + asset + ": " + e);
+            Log.w(TAG, "intro movie: cannot play " + name + ": " + e);
             failed = true;
             stop();
         }
     }
 
+    /** 준비된 재생기를 startAt에서 시작 (잠금 안에서). */
+    private void begin(MediaPlayer p) {
+        try {
+            p.setVolume(volume, volume);
+            if (startAt > 0) seekTo(p, startAt);
+            p.start();
+        } catch (IllegalStateException e) { failed = true; }
+    }
+
+    /** 정확한 위치로 (API 26+). 그 아래는 가까운 키프레임으로 가므로 Stage가 장면 시작을 지날 때까지 가려 둔다. */
+    private void seekTo(MediaPlayer p, long ms) {
+        seeking = true; fresh = false;
+        if (seekClosest != null) {
+            try { seekClosest.invoke(p, ms, 3 /* SEEK_CLOSEST */); return; }
+            catch (Exception e) { seekClosest = null; }
+        }
+        p.seekTo((int) ms);
+    }
+
     public synchronized void seek(long ms) {
         MediaPlayer m = mp;
         if (m == null) return;
-        if (!prepared) { pendingSeek = ms; return; }
-        try { m.seekTo((int) ms); } catch (IllegalStateException ignored) {}
+        if (!prepared || !started) { startAt = ms; return; }
+        try { seekTo(m, ms); } catch (IllegalStateException e) { seeking = false; }
     }
 
     public synchronized long positionMs() {
         MediaPlayer m = mp;
-        if (m == null || !prepared) return -1;
+        if (m == null || !prepared || !started) return -1;
         try { return m.getCurrentPosition(); } catch (IllegalStateException e) { return -1; }
+    }
+
+    /** 영상 소리 크기 0..1 (장면을 바꾸는 동안 Stage가 줄였다 키움). */
+    public synchronized void volume(float v) {
+        v = Math.max(0f, Math.min(1f, v));
+        if (v == volume) return;
+        volume = v;
+        MediaPlayer m = mp;
+        if (m == null || !prepared) return;
+        try { m.setVolume(v, v); } catch (IllegalStateException ignored) {}
     }
 
     public synchronized void stop() {
         MediaPlayer m = mp;
-        mp = null; prepared = false; hasFrame = false; frameAvailable = false; pendingSeek = -1;
+        mp = null; asset = null; prepared = false; started = false; seeking = false;
+        hasFrame = false; fresh = false; frameAvailable = false; startAt = 0;
         if (m != null) { try { m.stop(); } catch (IllegalStateException ignored) {} m.release(); }
         if (surface != null) { surface.release(); surface = null; }
         if (st != null) { st.release(); st = null; }
     }
 
-    /** 첫 프레임이 나왔는지 (그 전에는 정지 그림이 보임). */
-    public boolean ready() { return hasFrame || frameAvailable; }
+    /** 마지막 시작·탐색 뒤에 나온 프레임이 텍스처에 올라와 있는지 (그 전에는 Stage가 검게 가려 둠). */
+    public synchronized boolean ready() { latch(); return fresh; }
+
+    /** 새 프레임이 있으면 텍스처에 올림 (가려져 있을 때도 계속 받아야 디코더가 밀리지 않음). */
+    private void latch() {
+        if (st == null || !frameAvailable) return;
+        frameAvailable = false;
+        try { st.updateTexImage(); st.getTransformMatrix(texM); hasFrame = true; if (started && !seeking) fresh = true; }
+        catch (RuntimeException ignored) {}
+    }
 
     /** 800×1280 화면에 꽉 차게 (넘치는 쪽은 잘라냄). */
     public synchronized void draw(float alpha) {
         if (st == null) return;
-        if (pendingSeek >= 0 && prepared) { long s = pendingSeek; pendingSeek = -1; seek(s); }
-        if (frameAvailable) {
-            frameAvailable = false;
-            try { st.updateTexImage(); st.getTransformMatrix(texM); hasFrame = true; }
-            catch (RuntimeException e) { return; }
-        }
+        latch();
         if (!hasFrame) return;
         float w = vw > 0 ? vw : 720, h = vh > 0 ? vh : 1280;
         float base = Math.max(800f / w, 1280f / h);

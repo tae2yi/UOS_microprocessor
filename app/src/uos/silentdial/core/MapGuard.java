@@ -20,7 +20,12 @@ public final class MapGuard {
     }
 
     private final MapData map;
-    private final List<MapData.Obj> patrol;
+    private final List<MapData.Obj> basePatrol;
+    private List<MapData.Obj> patrol;     // 지금 걷는 길: 순찰점, 또는 대본 경로 (script)
+    private boolean loop = true;          // false = 대본: 마지막 점에서 멈춰 서 있음
+    private boolean scriptDone;
+    private float postDeg;                // 대본 마지막 점에서 보는 방향
+    private float chaseSpeed = GUARD_CHASE_SPEED;
     private final Map<String, NavGrid> grids = new HashMap<String, NavGrid>();
     private boolean gridsKeypadOpen;
 
@@ -40,17 +45,61 @@ public final class MapGuard {
 
     public MapGuard(MapData map) {
         this.map = map;
-        this.patrol = map.patrol();
+        this.basePatrol = map.patrol();
+        this.patrol = basePatrol;
     }
 
     public void reset() {
         MapData.Obj s = map.get("guard_start");
-        if (s == null) s = patrol.get(0);
+        if (s == null) s = basePatrol.get(0);
+        resetTo(s, 0);
+    }
+
+    /**
+     * 둘째 경비원 (HARD): 같은 순찰 길을 반 바퀴 어긋나게 돈다. 순찰점 from번(보통 절반)부터 찾아 avoidRoom(플레이어가
+     * 시작하는 방)이 아닌 첫 점에 서서 그다음 점으로 간다 → 첫째가 작업실 쪽일 때 둘째는 창고 쪽.
+     */
+    public void resetOffset(int from, String avoidRoom) {
+        int n = basePatrol.size(), start = ((from % n) + n) % n;
+        for (int k = 0; k < n; k++) {
+            int i = (start + k) % n;
+            if (!basePatrol.get(i).room.equals(avoidRoom)) { start = i; break; }
+        }
+        resetTo(basePatrol.get(start), (start + 1) % n);
+    }
+
+    private void resetTo(MapData.Obj s, int firstWaypoint) {
+        patrol = basePatrol; loop = true; scriptDone = false; chaseSpeed = GUARD_CHASE_SPEED;
         room = s.room; x = s.x; y = s.y; dirDeg = 90;
-        state = State.PATROL; waypoint = 0; moving = false;
+        state = State.PATROL; waypoint = firstWaypoint; moving = false;
         path = null; seeing = heard = watching = violated = lightSeen = false; watchStartMs = -1; lightSinceMs = -1;
         grids.clear(); gridsKeypadOpen = false;
-        setGoal(patrol.get(0).room, patrol.get(0).x, patrol.get(0).y);
+        setGoal(patrol.get(waypoint).room, patrol.get(waypoint).x, patrol.get(waypoint).y);
+    }
+
+    /**
+     * 대본 (데모, §5.14): 순찰 대신 pts를 차례로 한 번 걷고 마지막 점에 endDeg를 보며 서 있는다 (scriptDone).
+     * 보기·듣기·조사는 그대로라서, 한눈팔고 돌아오면 걷던 점부터 이어 간다.
+     */
+    public void script(List<MapData.Obj> pts, float endDeg) {
+        patrol = pts; loop = false; scriptDone = false; postDeg = endDeg;
+        waypoint = 0; state = State.PATROL; heard = false;
+        setGoal(pts.get(0).room, pts.get(0).x, pts.get(0).y);
+    }
+
+    /** 대본 시작 자리에 세워 둠 (script를 부르기 전에). */
+    public void placeAt(String r, float px, float py, float deg) { room = r; x = px; y = py; dirDeg = deg; path = null; moving = false; }
+
+    public boolean scriptDone() { return scriptDone && state == State.PATROL; }
+    public void setChaseSpeed(float pxPerSec) { chaseSpeed = pxPerSec; }
+
+    /** 도착한 뒤 다음 점으로. 대본이면 마지막 점에서 멈춘다. */
+    private void nextWaypoint() {
+        if (loop) waypoint = (waypoint + 1) % patrol.size();
+        else if (waypoint + 1 >= patrol.size()) { scriptDone = true; moving = false; dirDeg = postDeg; return; }
+        else waypoint++;
+        MapData.Obj w = patrol.get(waypoint);
+        setGoal(w.room, w.x, w.y);
     }
 
     // ------------------------------------------------------------------
@@ -94,18 +143,15 @@ public final class MapGuard {
             case RETURN:
             case INVESTIGATE:
             case CHASE: {
-                float speed = state == State.CHASE ? GUARD_CHASE_SPEED : GUARD_SPEED;
+                if (state == State.PATROL && scriptDone) { moving = false; dirDeg = postDeg; break; }   // 대본 끝: 서 있음
+                float speed = state == State.CHASE ? chaseSpeed : GUARD_SPEED;
                 boolean arrived = walk(now, speed * dt, p.keypadOpen);
                 if (arrived) {
                     if (state == State.PATROL) {
-                        waypoint = (waypoint + 1) % patrol.size();
-                        MapData.Obj w = patrol.get(waypoint);
-                        setGoal(w.room, w.x, w.y);
+                        nextWaypoint();
                     } else if (state == State.RETURN) {
                         state = State.PATROL;
-                        waypoint = (waypoint + 1) % patrol.size();
-                        MapData.Obj w = patrol.get(waypoint);
-                        setGoal(w.room, w.x, w.y);
+                        nextWaypoint();
                     } else if (state == State.INVESTIGATE) {
                         state = State.LOOK; lookStartMs = now; lookUntilMs = now + GUARD_LOOK_MS; lookBaseDeg = dirDeg;
                     }
@@ -118,7 +164,7 @@ public final class MapGuard {
                 if (now >= lookUntilMs) {
                     heard = false;
                     state = State.RETURN;
-                    waypoint = nearestPatrol();
+                    if (loop) waypoint = nearestPatrol();   // 대본이면 걷던 점으로 돌아가 이어 감
                     MapData.Obj w = patrol.get(waypoint);
                     setGoal(w.room, w.x, w.y);
                 }

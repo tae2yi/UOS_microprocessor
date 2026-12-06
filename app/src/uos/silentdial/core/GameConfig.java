@@ -5,7 +5,7 @@ public final class GameConfig {
     private GameConfig() {}
 
     // 판 구성
-    public static final boolean MAP_ENABLED = true;       // 맵 데이터가 없으면 금고만 버전. 타이틀의 SAFES ONLY로도 고름
+    public static final boolean MAP_ENABLED = true;       // 맵 데이터가 없으면 금고만 버전 (타이틀의 SAFES ONLY 항목은 12/06에 없앰)
     public static final boolean KEYPAD_ENABLED = true;    // false: 작은 금고를 열면 키패드 문도 열림
     public static final boolean ESCAPE_ENABLED = true;    // false: 메인 금고를 열면 바로 CLEAR
     public static final boolean RADIO_ENABLED = true;     // false: 경비원 책상을 조사하면 바로 PATROL (기존 피에조 드라이버도 이쪽)
@@ -81,13 +81,29 @@ public final class GameConfig {
     public static final float BEAM_REACH_M = 6.2f, BEAM_HALF_ANGLE = 25f;
     public static final int CATCH_PX = 60, ESCAPE_SEC = 40;
     public static final int KEYPAD_LEN = 3, KEYPAD_PENALTY = 15, KEYPAD_IDLE_MS = 5000;
-    public static final int[] HINT_RANGE_WIDTH = { 20, 20, 30, 30 };
+    public static final int[] HINT_RANGE_WIDTH = { 20, 20, 30 };   // EASY / NORMAL / HARD
     public static final int HINT_CYCLE_MS = 3000;
     public static final int RADIO_RANGE = 2, RADIO_HOLD_MS = 650, RADIO_SIGNAL_CELLS = 6;
     public static final int RADIO_BEEP_SLOW_MS = 600, RADIO_BEEP_FAST_MS = 80, RADIO_NOTE_MAX = 23, RADIO_BEEP_LEN_MS = 30;
     public static final int PATROL_SHOW_MS = 20000;
     public static final int DOOR_FADE_MS = 300, DUST_CLEAR_MS = 1000, NOISE_SHOW_MS = 900, CLUE_TOAST_MS = 2500;
     public static final int ESCAPE_OPEN_STEPS = 50;       // 메인 금고: 한 바퀴 (§5.11)
+
+    // 데모 (타이틀 DEMO, game-schema §5.14): 발표용 고정 시나리오. 난이도 EASY, 시드·정답·힌트·경비원 동선 고정
+    public static final long DEMO_SEED = 20261218L;
+    public static final int DEMO_MAIN_CODE = 30, DEMO_SMALL_CODE = 62;   // 메인 금고 숫자 1개 (대본). 작은 금고는 대본 밖
+    public static final int DEMO_HINT_LO = 25, DEMO_HINT_HI = 34;        // 가족사진 힌트 "25 ~ 34"
+    public static final String DEMO_CLUE_OBJ = "c_photo";
+    public static final int DEMO_TIME_SEC = 300, DEMO_ESCAPE_SEC = 90;   // 넉넉하게
+    public static final float DEMO_SUSPICION_MAX = 80f;                  // 의심도가 이 위로 안 올라감 (탈출 전에는 안 잡힘)
+    public static final float DEMO_CHASE_SPEED = 110f;                   // 탈출 때 경비원 속도 (보통은 GUARD_CHASE_SPEED)
+    public static final int DEMO_BREATH_AUTO_MS = 8000;                  // 입김이 감지되지 않아도 이만큼 보고 있으면 먼지가 걷힘
+    /** 데모 경비원: 서 있는 자리(작업실 문 옆)와, 손전등을 끄면 복도를 한 번 돌고 오는 길 (복도 좌표). */
+    public static final String DEMO_POST_ROOM = "workroom", DEMO_PASS_ROOM = "corridor";
+    public static final int DEMO_POST_X = 640, DEMO_POST_Y = 680;
+    public static final int[][] DEMO_PASS = { { 400, 700 }, { 400, 860 } };
+    /** 다이얼을 오른쪽(시계 방향)으로 돌리면 값이 커지는지: 데모 안내 글의 LEFT / RIGHT. 보드에서 반대면 false로. */
+    public static final boolean DIAL_RIGHT_INCREASES = true;
 
     // 그리기 품질 (gfx, 규칙과 무관). 보드에서 느리면 여기서 낮춘다 (app/README.md "그리기 품질")
     public static final boolean GFX_MODELS = true;        // 3D 캐릭터 (assets/model/*.sdm). false면 늘 스프라이트
@@ -98,4 +114,8 @@ public final class GameConfig {
     public static final boolean GFX_GRAIN = true;         // 필름 잡음
     public static final boolean GFX_AUTO_FALLBACK = true; // 맵 프레임의 70%가 GFX_SLOW_FRAME_MS보다 느리면 그림자를 예전 식으로
     public static final int GFX_SLOW_FRAME_MS = 24;
+    // 손전등을 껐을 때: 발 둘레 이 반지름(m) 안만 밤 빛이 보이고 (가장자리로 부드럽게), 그 밖은 밤 빛의 GFX_DARK_FAR배만 남김
+    public static final float GFX_DARK_RADIUS_M = 1.4f;
+    public static final float GFX_DARK_FAR = 0.04f;
+    public static final int GFX_DARK_FADE_MS = 320;       // 켬 ↔ 끔 사이 어두워지는/밝아지는 시간
 }

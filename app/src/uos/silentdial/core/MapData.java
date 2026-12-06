@@ -28,6 +28,14 @@ public final class MapData {
             order = num(r.get("order")); target = str(r.get("target")); note = str(r.get("note"));
         }
 
+        /** 표에 없는 점 (데모 경비원의 대본 경로). */
+        static Obj point(String room, int x, int y) {
+            Map<String, String> r = new HashMap<String, String>();
+            r.put("id", "_pt"); r.put("kind", "point"); r.put("room", room);
+            r.put("x", String.valueOf(x)); r.put("y", String.valueOf(y));
+            return new Obj(r);
+        }
+
         public float cx() { return x + w / 2f; }
         public float cy() { return y + h / 2f; }
         public boolean isPoint() { return w == 0 && h == 0; }

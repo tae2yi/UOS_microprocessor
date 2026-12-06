@@ -115,6 +115,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         this.movie = new IntroMovie(assets);
         // 영상은 자기 셰이더·정점 배열을 쓰므로 그린 뒤에는 사각형 포인터·텍스처 캐시를 버린다
         stage.setMovie(new Stage.Movie() {
+            public void prepare(String asset) { movie.prepare(asset); }
+            public void volume(float v) { movie.volume(v); }
             public void play(String asset, long startMs) { movie.play(asset, startMs); }
             public void seek(long ms) { movie.seek(ms); }
             public void stop() { movie.stop(); }
@@ -788,6 +790,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform1f(pr.u("uSeen"), l.seen);
             GLES20.glUniform1f(pr.u("uFlash"), l.flash);
             GLES20.glUniform1f(pr.u("uAmbK"), l.ambientGain);
+            GLES20.glUniform3f(pr.u("uDk"), l.dark, GameConfig.GFX_DARK_RADIUS_M, GameConfig.GFX_DARK_FAR);
             GLES20.glUniform4f(pr.u("uCone"), (l.coneRgb >> 16 & 0xff) / 255f, (l.coneRgb >> 8 & 0xff) / 255f, (l.coneRgb & 0xff) / 255f, l.guard ? l.cone : 0);
             GLES20.glUniform4f(pr.u("uGView"), l.gGameX, l.gGameY, l.gFwdX, l.gFwdY);
             GLES20.glUniform2f(pr.u("uGViewK"), l.coneCos, l.coneRange);

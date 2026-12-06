@@ -99,8 +99,21 @@ final class AudioTest {
         }
 
         void parkGuard() {
-            if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest().placeForTest("storage", 700, 1150, 0);
-            else eng.mapGuardForTest().placeForTest("vault", 700, 1150, 0);
+            for (int i = 0; i < eng.guardCountForTest(); i++) {   // HARD는 2명
+                if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest(i).placeForTest("storage", 700, 1150, 0);
+                else eng.mapGuardForTest(i).placeForTest("vault", 700, 1150, 0);
+            }
+        }
+
+        /** 타이틀 → DEMO (난이도·인트로 없이) → PLAYING. */
+        void startDemo() {
+            run(100);
+            press(BTN_DOWN);
+            eq("DEMO", s().titleMenu[s().menuIndex], "DEMO item");
+            press(BTN_CENTER);
+            eq(Phase.READY, s().phase, "ready");
+            run(GameConfig.READY_MS + 200);
+            eq(Phase.PLAYING, s().phase, "playing");
         }
 
         /** 경비원을 치워 둔 채로 시간을 보냄. */
@@ -121,7 +134,6 @@ final class AudioTest {
         eq(2, b.rec.count("sfx_ui_move"), "menu move back");
         b.press(BTN_CENTER);
         eq(Phase.DIFFICULTY, b.s().phase, "difficulty");
-        eq(1, b.rec.count("sfx_ui_ok"), "confirm");
         eq(2, b.rec.count("sfx_ui_move"), "entering a menu is not a move");
         b.press(BTN_DOWN);
         eq(3, b.rec.count("sfx_ui_move"), "difficulty move");
@@ -390,6 +402,86 @@ final class AudioTest {
         eq(0, c.s().guardIcon, "calmed down");
         eq(1, c.rec.count("vo_guard_lost"), "must be the wind");
         check(!c.rec.has("sfx_guard_alert"), "no alert");
+    }
+
+    /** HARD의 둘째 경비원: 소리는 스냅샷의 대표 경비원(같은 방에 있는 쪽)을 따른다 → 둘째의 '?'·문·발소리도 난다. */
+    static void audioSecondGuard() throws Exception {
+        Bench b = new Bench(13, true, true);
+        b.start(0, Difficulty.HARD);
+        eq(2, b.s().guardCount, "two guards");
+        b.cover(true);
+        b.eng.placeForTest("corridor", 400, 900);
+        b.quiet(200);
+        b.rec.clear();
+        // 첫째는 금고 방에 세워 두고, 둘째가 옆방에서 소음을 듣고 온다
+        b.eng.mapGuardForTest(1).placeForTest("workroom", 650, 680, 0);
+        check(b.eng.mapGuardForTest(1).onNoise("corridor", 200, 680, GameConfig.DIAL_NOISE_PX, b.t), "second guard hears");
+        for (int i = 0; i < 100 && !b.s().guardVisible; i++) { b.eng.mapGuardForTest(0).placeForTest("vault", 700, 1150, 0); b.run(50); }
+        check(b.s().guardVisible && b.s().guardIdx == 1, "second guard came in");
+        eq(1, b.rec.count("sfx_guard_q"), "? sting for the second guard");
+        check(b.rec.has("sfx_gstep"), "muffled steps before he comes in");
+        b.run(100);
+        eq(1, b.rec.count("sfx_door"), "door as he comes in");
+        b.rec.clear();
+        for (int i = 0; i < 24; i++) { b.eng.mapGuardForTest(0).placeForTest("vault", 700, 1150, 0); b.run(50); }
+        check(b.rec.count("sfx_gstep") >= 2, "second guard's steps in the room");
+        check(b.rec.pans[Cue.GSTEP] < 0, "from the left: " + b.rec.pans[Cue.GSTEP]);
+    }
+
+    /** 데모에서도 소리가 그대로: 준비, 손전등, 경비원이 복도를 지나감, 조사·입김, 다이얼, 금고, 경보, 추격, 탈출. */
+    static void audioDemo() throws Exception {
+        Bench b = new Bench(3, true, true);
+        b.run(100);
+        b.press(BTN_DOWN);
+        b.press(BTN_CENTER);
+        eq(Phase.READY, b.s().phase, "demo goes straight to READY");
+        eq(1, b.rec.count("sfx_ready"), "ready sound");
+        b.run(GameConfig.READY_MS + 200);
+        eq(Phase.PLAYING, b.s().phase, "playing");
+        check(b.rec.loop[Cue.L_AMB] > 0.9f && b.rec.loop[Cue.L_STEALTH] > 0, "ambience + stealth music");
+        b.rec.clear();
+        b.cover(true);
+        eq(1, b.rec.count("sfx_light_off"), "light off");
+        for (int i = 0; i < 600 && b.s().tutStep != 3; i++) b.run(50);
+        eq(3, b.s().tutStep, "guard pass over");
+        eq(2, b.rec.count("sfx_door"), "guard's door: in and out of the corridor");
+        check(b.rec.count("sfx_gstep") >= 6, "guard footsteps during the pass: " + b.rec.count("sfx_gstep"));
+        check(b.rec.has("sfx_heartbeat"), "heartbeat while he is close");
+        check(!b.rec.has("sfx_guard_alert") && !b.rec.has("sfx_guard_q"), "not noticed in the dark");
+        b.cover(false);
+        eq(1, b.rec.count("sfx_light_on"), "light on");
+        b.eng.placeForTest("corridor", 600, 1000);
+        b.run(100);
+        b.rec.clear();
+        b.press(BTN_CENTER);
+        eq(Mode.INSPECT, b.s().mode, "inspect");
+        eq(1, b.rec.count("sfx_inspect"), "inspect sound");
+        b.breath(); b.run(1500);
+        check(b.rec.has("sfx_blow") && b.rec.has("sfx_hint"), "breath + clue: " + b.rec.cues);
+        b.press(BTN_CENTER);
+        b.eng.placeForTest("vault", 400, 410);
+        b.run(100);
+        b.press(BTN_CENTER);
+        eq(Mode.SAFE, b.s().mode, "safe");
+        b.rec.clear();
+        b.dial(GameConfig.DEMO_MAIN_CODE - 1, 5); b.dial(GameConfig.DEMO_MAIN_CODE, 5);
+        eq(2, b.rec.count("sfx_dial_tick"), "dial ticks");
+        b.press(BTN_CENTER);
+        check(b.rec.has("sfx_safe_unlock"), "safe unlock");
+        b.run(GameConfig.OPENING_MS + 200);
+        eq(Phase.ESCAPE, b.s().phase, "escape");
+        eq(1, b.rec.count("sfx_alarm_start"), "alarm");
+        check(b.rec.loop[Cue.L_ESCAPE] > 0.5f, "escape music");
+        // 복도에 나오면 경비원이 작업실에서 뛰어나온다
+        b.eng.placeForTest("corridor", 710, 680);
+        b.rec.clear();
+        b.run(2500);
+        check(b.s().guardVisible, "guard bursts into the corridor");
+        check(b.rec.has("vo_guard_alert"), "guard shouts: " + b.rec.cues);
+        b.eng.placeForTest("corridor", 400, 1180);
+        b.hold(BTN_DOWN, 300);
+        eq(Phase.RESULT, b.s().phase, "result");
+        eq(1, b.rec.count("sfx_clear"), "clear");
     }
 
     static void audioInspect() throws Exception {

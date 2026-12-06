@@ -68,8 +68,9 @@ final class Overlay {
     /** 렌더러가 그림을 불러온 뒤 넣는다. */
     void setLogo(Bitmap b) { logo = b; key = Long.MIN_VALUE; }
 
-    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "EXTREME" };
-    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard", "Extreme" };
+    /** 랭킹 flags bit3~4 → 이름. 3은 예전 EXTREME 기록 (12/06에 HARD로 합침). */
+    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "HARD" };
+    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard" };
     private static final String[] LETTER = {
             "My dear,",
             "",
@@ -134,6 +135,7 @@ final class Overlay {
             case PLAYING:
             case ESCAPE:
                 k(s.mode); k(s.hintText); k(s.stethoActive); k(s.stethoLeft); k(s.lockIndex);
+                k(s.tutorial); k(s.tutStep);
                 if (s.map) {
                     k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.stethoOwned);
                     k(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0);
@@ -166,6 +168,7 @@ final class Overlay {
             case PLAYING:
             case ESCAPE:
                 if (s.map) drawMap(s); else drawPlaying(s);
+                if (s.tutorial != null) drawTutorial(s);
                 break;
             case PAUSED: drawPaused(); break;
             case RESULT: drawResult(s); break;
@@ -203,23 +206,32 @@ final class Overlay {
         footer(1258, "updown", "SELECT", "center", "OK");
     }
 
-    private float difficultyY(int i) { return 440 + i * 150; }
+    private float difficultyY(int i) { return 430 + i * 190; }
+
+    /** 난이도 설명 두 줄 (값은 Types.Difficulty에서): 경비원 수·제한 시간 / 금고 숫자 수·진동 방식. */
+    private static String[] difficultyLines(Difficulty d, boolean map) {
+        int sec = map ? d.mapTimeSec : d.timeLimitSec;
+        String time = sec / 60 + " min" + (sec % 60 > 0 ? " " + sec % 60 + " s" : "");
+        StringBuilder nums = new StringBuilder();
+        for (int n : (map ? d.mapDigits : d.digits)) { if (nums.length() > 0) nums.append(" + "); nums.append(n); }
+        String feel = d.ticksOnly(map) ? "ticks only, no steady vibration" : "steady vibration near the code";
+        String first = map ? d.mapGuards + (d.mapGuards == 1 ? " guard" : " guards") + "   ·   " + time
+                : (map ? d.mapDigits : d.digits).length + " safes   ·   " + time;
+        return new String[] { first, "dial numbers " + nums + "   ·   " + feel };
+    }
 
     private void drawDifficulty(RenderSnapshot s) {
         header("Choose the Night", s.map ? "DIFFICULTY" : "DIFFICULTY  ·  SAFES ONLY", 250);
         Difficulty[] ds = Difficulty.values();
-        glow(hiY + 4, 120);
+        glow(hiY + 22, 150);
         for (int i = 0; i < ds.length; i++) {
             float y = difficultyY(i);
             boolean sel = i == s.menuIndex;
-            int n = 0;
-            for (int d : (s.map ? ds[i].mapDigits : ds[i].digits)) n += d;
-            int sec = s.map ? ds[i].mapTimeSec : ds[i].timeLimitSec;
             float w = text(LEVEL_TITLE[i], 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
             if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 30, y - 18, 7, BRASS); diamond(400 + w / 2 + 30, y - 18, 7, BRASS); }
-            String detail = n + (n == 1 ? " number" : " numbers") + (s.map ? " + keypad" : "") + "   ·   " + sec / 60 + " min"
-                    + (sec % 60 > 0 ? " " + sec % 60 + " s" : "");
-            text(detail.toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
+            String[] lines = difficultyLines(ds[i], s.map);
+            text(lines[0].toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
+            text(lines[1].toUpperCase(), 400, y + 78, cond, 22, sel ? 0xddeae4d6 : 0x808e8a82, Paint.Align.CENTER, 2, false);
         }
         footer(1200, "updown", "SELECT", "center", "OK", "left", "BACK");
     }
@@ -409,6 +421,26 @@ final class Overlay {
             text(toast, 400, y, condMed, 30, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 1, false);
         }
         pauseMark(s);
+    }
+
+    /**
+     * 데모 안내 (타이틀 DEMO, game-schema §5.14): "DEMO · STEP n / N" + 지금 할 일 (최대 2줄, 엔진이 정함).
+     * 화면마다 다른 안내와 겹치지 않는 자리: 맵은 맨 아래, 확대 화면은 아래 안내 판(1000~) 위, 금고는 아래 버튼 안내(1240) 위.
+     * GL·Canvas 렌더러가 같은 글자 층을 쓰므로 둘 다 나온다.
+     */
+    private void drawTutorial(RenderSnapshot s) {
+        String[] lines = s.tutorial.split("\n");
+        float o = s.presentation ? -190 : 0;   // 발표 모드: 아래 터치 버튼 위로
+        float cy = s.mode == Mode.MAP ? 1150 : s.mode == Mode.INSPECT || s.mode == Mode.KEYPAD || s.mode == Mode.RADIO ? 900 : 1090;
+        float h = 64 + lines.length * 44, top = cy + o - h / 2;
+        RectF r = new RectF(40, top, 760, top + h);
+        fill.setColor(0xe80d0e11);
+        c.drawRoundRect(r, 22, 22, fill);
+        stroke.setStrokeWidth(2f); stroke.setColor(0xd0d4a85a);
+        c.drawRoundRect(r, 22, 22, stroke);
+        text("DEMO  ·  STEP " + s.tutStep + " / " + s.tutSteps, 400, top + 36, condSemi, 21, BRASS, Paint.Align.CENTER, 6, false);
+        for (int i = 0; i < lines.length; i++)
+            text(lines[i], 400, top + 82 + i * 44, condMed, 36, s.escape ? 0xffffd0c0 : INK, Paint.Align.CENTER, 0.5f, false);
     }
 
     /** 확대 화면 아래 안내. 발표 모드면 터치 버튼(1170~) 위로 올린다. cap이 null이면 help는 그냥 글. */
