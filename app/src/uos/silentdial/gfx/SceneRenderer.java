@@ -81,7 +81,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final GLPainter painter = new GLPainter();
 
     private Prog texProg, fxProg, personProg, modelProg, batchProg, lightProg, lightFlatProg, shadowProg, blurProg;
-    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tNoise, tVig;
+    private int tKnob, tWhite, tRing, tBlob, tFallbackBg, tFallbackOpen, tNoise, tVig;
     private int fbo, fboTex, nfbo, nTex, zfbo, zTex, sfbo, sTex, bfbo, bTex, depthRb, shW, shH;
     private boolean march;          // 깊이 버퍼 그림자 (GFX_SHADOW_MARCH, 느리면 저절로 꺼짐)
     private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
@@ -98,6 +98,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private float shownAngle = 0, gray = 0, dark = 0, beam = 0, red = 0, lightOn = 1;
     private long lastFrame;
     private final SafeFx safeFx = new SafeFx();
+    private final Decoder decoder;   // PNG 디코드는 배경 스레드에서 (렌더 스레드가 0.3~0.6초씩 멈추지 않게)
     private Safe3D safe3d;             // 메인 금고 1인칭 3D 장면 (못 만들면 null → 2D 금고 그림)
     private final Safe3DHud safeHud = new Safe3DHud();
     private int safe3dFrames, safe3dDraws;
@@ -119,9 +120,13 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final long[] gpuNs = new long[GPU_PASS.length];
     private long gpuT;
     private int gpuFrames;
+    private int ovCount;            // 2초 동안 글자 층을 다시 그린 횟수, 그리기·올리기 CPU 시간
+    private long ovDrawNs, ovUpNs, sceneNs;
 
     public SceneRenderer(AssetManager assets, Source source, MapData map) {
         this.assets = assets; this.source = source;
+        this.decoder = new Decoder(assets, new Decoder.Sampler() { public int sample(String name) { return sampleOf(name); } });
+        decoder.request("ui_title_bg", Decoder.SOON);   // 첫 화면 배경: GL 문맥이 생기고 모델을 올리는 동안 미리 디코드
         this.overlay = new Overlay(assets);
         this.movie = new IntroMovie(assets);
         // 영상은 자기 셰이더·정점 배열을 쓰므로 그린 뒤에는 사각형 포인터·텍스처 캐시를 버린다
@@ -166,6 +171,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     @Override public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         textures.clear(); dynamic.clear(); models.clear();
+        if (upPx != null) decoder.release(upPx);
+        upName = null; upPx = null;   // 새 GL 문맥: 올리던 텍스처는 없어짐 (필요하면 다시 불러옴)
         boundTex0 = -1; quadPtr = false; cAlpha = cGray = cDark = cR = cG = cB = cFlat = -1; cFlatCol = -1;
         texProg = new Prog(Shaders.VS, Shaders.FS_TEX, "aPos", "aUV");
         GLES20.glUseProgram(texProg.id);
@@ -187,10 +194,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         tNoise = noiseTexture();
         tVig = texture(Bitmap.createBitmap(Shaders.vignettePixels(), 64, 64, Bitmap.Config.ARGB_8888));
         overlay.setLogo(Art.load(assets, "ui_logo"));
-        tOverlay = texture(overlay.bitmap);
         overlay.update(source.snapshot(), SystemClock.uptimeMillis(), stage);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOverlay);
-        GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlay.bitmap);
+        for (int i = 0; i < 2; i++) { tOv[i] = texture(overlay.bitmap); ovPendTop[i] = 1280; ovPendBot[i] = 0; }
+        ovCur = 0;
         available.clear();
         try { for (String f : assets.list("art")) if (f.endsWith(".png")) available.add(f.substring(0, f.length() - 4)); }
         catch (java.io.IOException ignored) {}
@@ -230,10 +236,10 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                 march = false; shadowProg = null;
                 lightProg = new Prog(Shaders.VS_L, Shaders.light(false, false), "aPos", "aUV");
             }
-            // 방 그림·밤 빛·스프라이트·아이콘은 미리 올림. 확대 그림(obj_*, 금고)은 처음 볼 때 (contract §5)
-            for (String r : new String[] { "corridor", "workroom", "storage", "vault" }) {
-                tex("bg_room_" + r); tex("bg_room_" + r + "_n"); tex("bg_room_" + r + "_z"); tex("bg_room_" + r + "_a");
-            }
+            // 방 그림·밤 빛은 배경 스레드가 미리 디코드해 타이틀 동안 프레임마다 하나씩 올림 (예전엔 여기서 약 9초 걸려 시작이 검은 화면이었음).
+            // 맵에 먼저 들어가면 그때 필요한 것만 기다림. 아이콘은 작아서 바로. 확대 그림(obj_*, 금고)은 가까이 가면 미리 (MapScene, contract §5)
+            for (String r : new String[] { "corridor", "workroom", "storage", "vault" })
+                for (String suf : new String[] { "", "_z", "_n", "_a" }) prefetch("bg_room_" + r + suf, Decoder.LATER);
             for (String n : new String[] { "ui_icon_inspect", "ui_icon_safe", "ui_icon_keypad", "ui_icon_exit",
                     "ui_icon_alert", "ui_icon_question", "fx_smudge" }) tex(n);
             // 3D 캐릭터 (없거나 잘못됐으면 스프라이트)
@@ -308,6 +314,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
     @Override public void onDrawFrame(GL10 unused) {
         long t0 = System.nanoTime();
+        String pumped = pumpDecoded();
+        long tPump = System.nanoTime();
         RenderSnapshot s = source.snapshot();
         long now = SystemClock.uptimeMillis();
         long gap = now - lastFrame;
@@ -342,10 +350,14 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         beam += (beamT - beam) * k;
         red += (redT - red) * k;
 
+        long sc0 = System.nanoTime();
         if (mapView) { mapScene.draw(painter, s, now, dt); gpuMark(6); }
         else if (safeScene) drawSafe(s, now, dt);
         else { stage.drawBackground(painter, s, now); quadPtr = false; boundTex0 = -1; }
+        long sc1 = System.nanoTime();
+        sceneNs += sc1 - sc0;
         stage.preload(painter, s);
+        long tPre = System.nanoTime();
 
         if (!mapView && (beam > 0.01f || red > 0.01f)) {
             GLES20.glUseProgram(fxProg.id);
@@ -360,21 +372,59 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         gpuMark(7);
 
 
+        long o0 = System.nanoTime();
         if (overlay.update(s, now, stage)) {
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOverlay);
-            boundTex0 = tOverlay;
-            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlay.bitmap);
+            long o1 = System.nanoTime();
+            uploadOverlay();
+            ovCount++; ovDrawNs += o1 - o0; ovUpNs += System.nanoTime() - o1;
         }
         painter.setDim(0, 0);
         painter.setFlat(false, 0);
-        drawQuad(tOverlay, 0, stage.uiDy(now), 800, 1280, stage.uiAlpha(now), 0, 0);
+        float uiA = stage.uiAlpha(now), uiDy = stage.uiDy(now);
+        if (overlay.screenDim > 0) drawSolid(0, uiDy, 800, 1280, 0, 0, 0, overlay.screenDim * uiA);   // READY·일시정지·결과의 검은 덮개 (Overlay.screenDim)
+        drawQuad(tOv[ovCur], 0, uiDy, 800, 1280, uiA, 0, 0);
         gpuMark(8);
         stage.drawFront(painter, s, now);
 
         gpuMark(9);
         if (gpuProbe && mapView) gpuFrames++;
+        long tEnd = System.nanoTime();
+        if (tEnd - t0 > 60_000_000L && Log.isLoggable("SilentDialFps", Log.DEBUG))   // 느린 프레임: 어디서 걸렸는지
+            Log.d("SilentDialFps", String.format(java.util.Locale.US, "slow frame %.0f ms: upload %.0f (%s), before scene %.0f, scene %.0f, preload %.0f, rest %.0f, %s/%s",
+                    (tEnd - t0) / 1e6, (tPump - t0) / 1e6, pumped, (sc0 - tPump) / 1e6, (sc1 - sc0) / 1e6, (tPre - sc1) / 1e6, (tEnd - tPre) / 1e6, s.phase, s.mode));
         stats(now, gap, System.nanoTime() - t0, mapView);
+    }
+
+    // 글자 층 텍스처 둘을 번갈아 씀: GPU가 아직 읽고 있는 텍스처에 올리면 드라이버가 기다리거나 통째로 복사해서 (보드에서 약 11ms) 
+    private final int[] tOv = new int[2];
+    private int ovCur;                                         // 지금 그리는 쪽
+    private final int[] ovPendTop = new int[2], ovPendBot = new int[2];   // 텍스처마다 아직 못 올린 줄 범위
+    // 바뀐 줄만 옮겨 담아 올릴 작은 비트맵 (GLUtils는 비트맵 전체를 올리므로. 4MB 전체를 버퍼로 복사하면 약 5ms)
+    private final Bitmap[] ovStrip = { Bitmap.createBitmap(800, 256, Bitmap.Config.ARGB_8888), Bitmap.createBitmap(800, 512, Bitmap.Config.ARGB_8888) };
+    private final android.graphics.Canvas[] ovStripC = { new android.graphics.Canvas(ovStrip[0]), new android.graphics.Canvas(ovStrip[1]) };
+    private final android.graphics.Paint ovCopy = new android.graphics.Paint();
+    { ovCopy.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC)); }
+    private final android.graphics.Rect ovSrc = new android.graphics.Rect(), ovDst = new android.graphics.Rect();
+
+    /** 글자 층에서 바뀐 줄(Overlay.dirtyTop~dirtyBottom)만, 지금 안 쓰는 쪽 텍스처에 올리고 그쪽으로 바꾼다. */
+    private void uploadOverlay() {
+        int y0 = overlay.dirtyTop, y1 = overlay.dirtyBottom;
+        if (y1 <= y0) return;
+        for (int i = 0; i < 2; i++) { ovPendTop[i] = Math.min(ovPendTop[i], y0); ovPendBot[i] = Math.max(ovPendBot[i], y1); }
+        int n = 1 - ovCur;
+        int a = ovPendTop[n], b = ovPendBot[n];
+        ovPendTop[n] = 1280; ovPendBot[n] = 0;
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tOv[n]);
+        boundTex0 = tOv[n];
+        ovCur = n;
+        int h = b - a;
+        if (h > 512) { GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlay.bitmap); return; }
+        int k = h <= 256 ? 0 : 1, sh = ovStrip[k].getHeight();
+        int top = Math.min(a, 1280 - sh);
+        ovSrc.set(0, top, 800, top + sh); ovDst.set(0, 0, 800, sh);
+        ovStripC[k].drawBitmap(overlay.bitmap, ovSrc, ovDst, ovCopy);   // 그 줄들만 복사 (알파 곱해진 값 그대로)
+        GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, top, ovStrip[k]);
     }
 
     /** 패스 i가 끝남: GPU를 기다려 그동안 걸린 시간을 i에 더한다 (gpuProbe일 때만). */
@@ -394,9 +444,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         if (now - statAt < 2000) return;
         float ms = (now - statAt) / (float) frames;
         if (Log.isLoggable("SilentDialFps", Log.DEBUG)) {
-            Log.d("SilentDialFps", String.format(java.util.Locale.US, "%.1f fps, frame %.1f ms (worst %d), render thread %.2f ms, %d draw calls, march=%b%s",
-                    1000f / ms, ms, worstMs, cpuNs / 1e6f / frames, draws, march,
-                    safe3dFrames > 0 ? ", safe3d " + safe3dFrames + "/" + frames + " frames (" + safe3dDraws + " mesh draws)" : ""));
+            Log.d("SilentDialFps", String.format(java.util.Locale.US, "%.1f fps, frame %.1f ms (worst %d), render thread %.2f ms (scene %.2f), %d draw calls, march=%b, text layer %d× (draw %.1f + upload %.1f ms)%s %s",
+                    1000f / ms, ms, worstMs, cpuNs / 1e6f / frames, sceneNs / 1e6f / frames, draws, march, ovCount, ovDrawNs / 1e6f / Math.max(1, ovCount), ovUpNs / 1e6f / Math.max(1, ovCount),
+                    safe3dFrames > 0 ? ", safe3d " + safe3dFrames + "/" + frames + " frames (" + safe3dDraws + " mesh draws)" : "", source.snapshot().phase + "/" + source.snapshot().mode));
             int err = GLES20.glGetError();   // 디버그 때만 (glGetError는 드라이버를 기다리게 해서 평소엔 안 부름)
             if (err != GLES20.GL_NO_ERROR) Log.w("SilentDialFps", "GL error 0x" + Integer.toHexString(err));
         }
@@ -423,7 +473,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             Log.w(TAG, "frames too slow (" + ms + " ms): shadow march off");
             march = false; slowRuns = 0; slowMs = ms; probe = 1; probeMs = 0;
         }
-        statAt = now; frames = 0; cpuNs = 0; worstMs = 0; slowFrames = 0; safe3dFrames = 0;
+        statAt = now; frames = 0; cpuNs = 0; worstMs = 0; slowFrames = 0; safe3dFrames = 0; ovCount = 0; ovDrawNs = ovUpNs = sceneNs = 0;
     }
 
     private void drawSafe(RenderSnapshot s, long now, float dt) {
@@ -473,22 +523,114 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     // 텍스처 캐시
     // ------------------------------------------------------------------
 
-    /** 이름 → {id, w, h}. 처음 부르면 assets에서 올린다. 없으면 id 0. 밤 빛(_a)은 절반 해상도로 (w, h는 원래 크기). */
+    /** 불러올 때 줄일 배수: 밤 빛(_a)은 절반 해상도로 (GFX_AMBIENT_HALF). */
+    private static int sampleOf(String name) {
+        return name.startsWith("bg_room_") && name.endsWith("_a") && GameConfig.GFX_AMBIENT_HALF ? 2 : 1;
+    }
+
+    /**
+     * 이름 → {id, w, h}. 처음 부르면 올린다: 배경 스레드가 미리 디코드해 뒀으면 그것을, 디코드 중이면 끝나기를 기다렸다가, 아니면 여기서 디코드.
+     * 띠로 나눠 올리는 중이던 그림이면 남은 띠를 마저 올린다. 없으면 id 0. 밤 빛(_a)은 절반 해상도로 (w, h는 원래 크기).
+     */
     private int[] tex(String name) {
         int[] t = textures.get(name);
         if (t != null) return t;
-        boolean amb = name.startsWith("bg_room_") && name.endsWith("_a");
-        int sample = amb && GameConfig.GFX_AMBIENT_HALF ? 2 : 1;
-        Bitmap b = available.isEmpty() || available.contains(name) ? Art.load(assets, name, false, sample) : null;
-        if (b == null) t = new int[] { 0, 0, 0 };
-        else {
-            t = new int[] { texture(b), b.getWidth() * sample, b.getHeight() * sample };
-            b.recycle();
-            if (name.endsWith("_z")) nearest();   // 깊이는 위·아래 8bit를 섞으면 안 됨
-            boundTex0 = -1;
+        if (name.equals(upName)) { while (upName != null) uploadStrip(Integer.MAX_VALUE); return textures.get(name); }
+        int sample = sampleOf(name);
+        boolean exists = available.isEmpty() || available.contains(name);
+        Decoder.Pixels px = null;
+        if (exists) while ((px = decoder.take(name)) == Decoder.BUSY) freeDecodeBuffer();
+        if (px != null) {
+            int id = newTexture(name);
+            px.rgba.position(0);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, px.w, px.h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px.rgba);
+            decoder.release(px);
+            t = new int[] { id, px.w * sample, px.h * sample };
+        } else {
+            Bitmap b = exists ? Art.load(assets, name, false, sample) : null;
+            if (b == null) t = new int[] { 0, 0, 0 };
+            else {
+                int id = newTexture(name);
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
+                t = new int[] { id, b.getWidth() * sample, b.getHeight() * sample };
+                b.recycle();
+            }
         }
         textures.put(name, t);
         return t;
+    }
+
+    /** 미리 불러오기 시작 (배경 스레드 디코드 → pumpDecoded가 프레임마다 띠 몇 줄씩 올림). 그림이 없으면 false. */
+    private boolean prefetch(String name, int priority) {
+        int[] t = textures.get(name);
+        if (t != null) return t[0] != 0;
+        if (name.equals(upName)) return true;
+        if (!available.isEmpty() && !available.contains(name)) return false;
+        decoder.request(name, priority);
+        return true;
+    }
+
+    // 띠로 나눠 올리는 중인 그림 (한 번에 하나). 보드에서 7.5MB를 한 번에 올리면 60~100ms 멈춰서, 프레임마다 약 0.5MB씩
+    private static final int STRIP_BYTES = 512 * 1024;
+    private String upName;
+    private Decoder.Pixels upPx;
+    private int upTex, upRow, upSample;
+
+    /** 프레임마다: 올리는 중인 그림의 다음 띠, 없으면 배경 스레드가 다 디코드한 그림 하나를 시작. 올린 그림 이름 (없으면 null). */
+    private String pumpDecoded() {
+        if (upName == null && !startUpload()) return null;
+        String n = upName;
+        uploadStrip(STRIP_BYTES);   // 띠 하나 1~3ms
+        return n;
+    }
+
+    /** 다 디코드된 그림 하나를 올리기 시작 (텍스처 자리만 잡음, 7.5MB에 약 20ms). 없으면 false. */
+    private boolean startUpload() {
+        String n = decoder.anyDone();
+        if (n == null) return false;
+        Decoder.Pixels px = decoder.take(n);
+        if (px == null || px == Decoder.BUSY) return false;
+        if (textures.containsKey(n)) { decoder.release(px); return false; }
+        upName = n; upPx = px; upSample = sampleOf(n); upRow = 0;
+        upTex = newTexture(n);
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, px.w, px.h, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        return true;
+    }
+
+    /** 디코드 버퍼를 비운다: 올리는 중인 그림(없으면 다 된 그림 하나)을 끝까지 올림. tex가 BUSY를 받았을 때. */
+    private void freeDecodeBuffer() {
+        if (upName == null && !startUpload()) { try { Thread.sleep(2); } catch (InterruptedException ignored) {} return; }
+        while (upName != null) uploadStrip(Integer.MAX_VALUE);
+    }
+
+    /** 올리는 중인 그림에 최대 maxBytes만큼의 줄을 올린다. 다 올리면 textures에 넣고 끝. */
+    private void uploadStrip(int maxBytes) {
+        Decoder.Pixels px = upPx;
+        int stride = px.w * 4;
+        int rows = Math.min(px.h - upRow, Math.max(8, maxBytes / stride));
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, upTex);
+        boundTex0 = -1;
+        px.rgba.position(upRow * stride);
+        GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, upRow, px.w, rows, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px.rgba);
+        upRow += rows;
+        if (upRow >= px.h) {
+            textures.put(upName, new int[] { upTex, px.w * upSample, px.h * upSample });
+            decoder.release(px);
+            upName = null; upPx = null;
+        }
+    }
+
+    /** 새 텍스처를 만들어 단위 0에 묶는다 (선형·가장자리 고정, 깊이 그림 _z는 가장 가까운 화소). */
+    private int newTexture(String name) {
+        int[] id = new int[1];
+        GLES20.glGenTextures(1, id, 0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id[0]);
+        texParams();
+        if (name.endsWith("_z")) nearest();   // 깊이는 위·아래 8bit를 섞으면 안 됨
+        boundTex0 = -1;
+        return id[0];
     }
 
     private int texOr(String name, int fallback) {
@@ -508,7 +650,11 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         public boolean has(String name) { return tex(name)[0] != 0; }
 
+        public boolean prefetch(String name) { return SceneRenderer.this.prefetch(name, Decoder.SOON); }
+
         public void forget(String name) {
+            decoder.drop(name);
+            if (name.equals(upName)) { GLES20.glDeleteTextures(1, new int[] { upTex }, 0); decoder.release(upPx); upName = null; upPx = null; boundTex0 = -1; }
             int[] t = textures.remove(name);
             if (t != null && t[0] != 0) { GLES20.glDeleteTextures(1, new int[] { t[0] }, 0); boundTex0 = -1; }
         }
