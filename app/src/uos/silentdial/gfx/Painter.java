@@ -12,6 +12,9 @@ import uos.silentdial.core.MapCamera;
 interface Painter {
     boolean has(String name);
 
+    /** 곧 쓸 그림을 미리 불러오기 시작 (GL: 배경 스레드에서 디코드해 다음 프레임들에 올림, 렌더 스레드가 멈추지 않음). 그림이 없으면 false. */
+    boolean prefetch(String name);
+
     /** 올려 둔 그림을 내림 (인트로 샷처럼 한 번만 보는 큰 그림). 다시 쓰면 다시 불러온다. */
     void forget(String name);
     int width(String name);
