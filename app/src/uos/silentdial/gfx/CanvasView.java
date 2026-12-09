@@ -179,6 +179,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
 
         overlay.update(s, now, stage);
+        if (overlay.screenDim > 0) c.drawColor(((int) (overlay.screenDim * stage.uiAlpha(now) * 255) << 24));   // READY·일시정지·결과의 검은 덮개
         uiPaint.setAlpha((int) (stage.uiAlpha(now) * 255));
         c.drawBitmap(overlay.bitmap, 0, stage.uiDy(now), uiPaint);
         stage.drawFront(painter, s, now);
@@ -250,6 +251,8 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         CanvasPainter() { cut.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT)); }
 
         public boolean has(String name) { return img(name) != null; }
+
+        public boolean prefetch(String name) { return has(name); }   // Canvas(VM)는 그 자리에서 불러옴
 
         public void forget(String name) { cache.remove(name); }
         public int width(String name) { Bitmap b = img(name); return b == null ? 0 : b.getWidth(); }
