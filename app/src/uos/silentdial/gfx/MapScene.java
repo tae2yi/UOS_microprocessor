@@ -92,6 +92,7 @@ final class MapScene {
         if (!s.map || s.room == null) return false;
         switch (s.phase) {
             case READY: case PLAYING: case ESCAPE: case PAUSED: case RESULT: break;
+            case ENDING: if (s.endLeadMs > 0) break; return false;   // 성공 엔딩의 리드인: 출구 장면이 검게 닫히는 동안 (Stage.drawFront)
             default: return false;
         }
         if (entering(s, now)) return true;

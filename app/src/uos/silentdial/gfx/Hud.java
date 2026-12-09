@@ -16,7 +16,7 @@ import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Phase;
 
 /**
- * 맵 버전의 작은 HUD (화면 위쪽 띠). 왼쪽: 남은 시간. 오른쪽: 의심 게이지, 찾은 단서, 청진기, 손전등.
+ * 맵 버전의 작은 HUD (화면 위쪽 띠). 왼쪽: 남은 시간. 오른쪽: 의심 게이지, 찾은 단서, 손전등.
  * 글자 층(Overlay)은 내용이 바뀔 때만 통째로 다시 올리므로, 매 프레임 바뀌는 것(게이지·시간 막대)은 사각형으로 그리고
  * 가끔 바뀌는 것(시간 숫자 1초마다, 단서 수)은 작은 비트맵 두 장만 다시 만든다. 프레임마다 새로 만드는 객체 없음.
  * 발표 모드는 위쪽 150px이 보드 미러 띠라 그 아래로 내린다.
@@ -72,16 +72,16 @@ final class Hud {
             p.rect(x, oy + 58, w * f, 14, (al << 24) | col);
         }
 
-        // 단서·청진기·손전등: 바뀔 때만 다시 그림
+        // 단서·손전등: 바뀔 때만 다시 그림
         int total = Math.max(s.hintsTotal, s.hintsUsed), found = Math.min(s.hintsUsed, total);
-        int sk = found | total << 5 | (s.stethoOwned ? 1 << 10 : 0) | Math.max(0, Math.min(15, s.stethoLeft)) << 11 | (s.lightCovered ? 1 << 15 : 0);
-        if (sk != stateKey) { stateKey = sk; stateVer++; drawState(found, total, s.stethoOwned, s.stethoLeft, !s.lightCovered); }
+        int sk = found | total << 5 | (s.lightCovered ? 1 << 15 : 0);
+        if (sk != stateKey) { stateKey = sk; stateVer++; drawState(found, total, !s.lightCovered); }
         p.bitmap("hud_state", stateVer, state, 712 - STATE_W / 2f, oy + 84 + STATE_H / 2f, STATE_W, STATE_H, 0, a);
         if (lastHints >= 0 && found > lastHints) hintAt = now;
         lastHints = found;
         long hm = now - hintAt;
         if (hm < 900 && found > 0) {   // 방금 찾은 단서: 마름모가 반짝
-            float u = hm / 900f, x = diamondX(found - 1, total, s.stethoOwned);
+            float u = hm / 900f, x = diamondX(found - 1, total);
             p.glow(x, oy + 104, 16 + 40 * u, 16 + 40 * u, ((int) (a * (1 - u) * 230) << 24) | 0xffe0a0, true);
             p.ring(x, oy + 104, 10 + 34 * u, ((int) (a * (1 - u) * 200) << 24) | 0xffd890);
         }
@@ -89,9 +89,9 @@ final class Hud {
         if (lightK > 0.05f) p.glow(712 - 6, oy + 104, 20, 12, ((int) (a * lightK * 120) << 24) | 0xffd890, true);
     }
 
-    /** 오른쪽 끝에서부터: 손전등(46) · [청진기(64)] · 단서 마름모들 (18 간격). hud_state 비트맵의 왼쪽 = 712 − STATE_W. */
-    private static float diamondX(int i, int total, boolean stetho) {
-        float right = 712 - 46 - (stetho ? 64 : 0) - 14;
+    /** 오른쪽 끝에서부터: 손전등(46) · 단서 마름모들 (18 간격). hud_state 비트맵의 왼쪽 = 712 − STATE_W. */
+    private static float diamondX(int i, int total) {
+        float right = 712 - 46 - 14;
         return right - (total - 1 - i) * 18 - 6;
     }
 
@@ -130,7 +130,7 @@ final class Hud {
         tp.clearShadowLayer();
     }
 
-    private void drawState(int found, int total, boolean stetho, int stethoLeft, boolean lightOn) {
+    private void drawState(int found, int total, boolean lightOn) {
         Canvas c = stateC;
         c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
         float cy = STATE_H / 2f, x = STATE_W;
@@ -147,17 +147,6 @@ final class Hud {
             c.drawLine(x + 6, cy, x, cy, fp); c.drawLine(x + 6, cy - 6, x + 1, cy - 10, fp); c.drawLine(x + 6, cy + 6, x + 1, cy + 10, fp);
         } else {
             fp.setColor(0xc0e0533c); c.drawLine(x + 8, cy + 12, x + 42, cy - 12, fp);
-        }
-        // 청진기: 귀꽂이 고리 + 줄 + 울림판, 옆에 남은 횟수 점
-        if (stetho) {
-            x -= 64;
-            fp.setColor(0xff000000 | BRASS); fp.setStrokeWidth(2f);
-            rf.set(x + 6, cy - 22, x + 26, cy + 4); c.drawArc(rf, 0, 180, false, fp);
-            c.drawLine(x + 16, cy + 4, x + 16, cy + 9, fp);
-            rf.set(x + 16, cy - 2, x + 34, cy + 16); c.drawArc(rf, 90, 90, false, fp);
-            fp.setStyle(Paint.Style.FILL);
-            c.drawCircle(x + 30, cy + 8, 5.5f, fp);
-            for (int i = 0; i < Math.min(3, stethoLeft); i++) c.drawCircle(x + 44 + i * 8, cy + 8, 2.5f, fp);
         }
         // 단서: 찾은 것은 채운 마름모, 남은 것은 테두리
         x -= 14;

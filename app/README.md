@@ -1,28 +1,57 @@
 # app — 사일런트 다이얼 앱
 
-규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / NORMAL / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
+규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
 
 ## 데모와 난이도
 
-**DEMO** (12/18 발표용, [game-schema §5.14](../docs/game-schema.md)): 난이도 화면 없이 (EASY 고정) START와 같은 인트로 컷신을 보고 시작합니다 (가운데 = 다음 장면, 아래 = 건너뛰기, 왼쪽 = 타이틀로). 인트로 영상은 타이틀에서 DEMO를 가리키는 동안 미리 준비합니다. 시드·정답·무전 주파수·키패드 순서·힌트 자리·경비원 동선이 고정이라 할 때마다 같은 판이고, 화면 아래 상자("DEMO · STEP n / 25")와 금색 목적지 표시가 다음에 할 일을 알려 줍니다. 컷신 뒤 게임 부분은 쉬지 않으면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초입니다.
+**DEMO** (12/18 발표용, [game-schema §5.14](../docs/game-schema.md)): 난이도 화면 없이 (EASY 고정) START와 같은 인트로 컷신을 보고 시작합니다 (가운데 = 다음 장면, 아래 = 건너뛰기, 왼쪽 = 타이틀로). 인트로 영상은 타이틀에서 DEMO를 가리키는 동안 미리 준비합니다. 시드·정답·무전 주파수·키패드 순서·힌트 자리·경비원 동선이 고정이라 할 때마다 같은 판이고, 화면 아래 상자("DEMO · STEP n / 30")와 금색 목적지 표시가 다음에 할 일을 알려 줍니다. 컷신 뒤 게임 부분은 쉬지 않으면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초입니다.
 
 보드 장치를 모두 한 번씩 씁니다 (장치별 표는 §5.14):
 
-1. 빛 센서를 가려 손전등 끄기 (CDS) → 2. 경비원이 복도를 한 번 돌고 갈 때까지 기다리기 (LED 2 → 8개, 피에조 발소리) → 3. 손전등 켜기 → 4~6. 복도 왼쪽 위 경비원 책상의 무전기: 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 (VR, 피에조, LCD 주파수·신호) → 7~10. 복도 오른쪽 사진 탁자를 조사하고 입김으로 먼지 걷기 (SHT20, 메인 금고 범위 힌트) → 11~14. 오른쪽 문으로 창고, 오른쪽 아래 나무 상자 위 메모에서 키패드 순서 읽기 → 15~18. 위쪽 안쪽 문 키패드에 버튼 3개 (버튼, 스텝모터, FND 맨 앞 숫자) → 19~22. 메인 금고: 다이얼을 천천히 돌리며 진동이 가장 센 곳에서 확정 (VR, 진동 모터, 스텝모터 한 바퀴) → 23~25. 경보가 울리면 창고 → 복도 → 아래쪽 출구로 달리기 (LED 깜빡임, FND 탈출 초, 복도에 나오면 경비원이 작업실에서 쫓아 나옴).
+1. 빛 센서를 가려 손전등 끄기 (CDS) → 2. 경비원이 복도를 한 번 돌고 갈 때까지 기다리기 (LED 2 → 8개, 피에조 발소리) → 3. 손전등 켜기 → 4~6. 복도 왼쪽 위 경비원 책상의 무전기: 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 (VR, 피에조, LCD 주파수·신호) → 7~10. 복도 오른쪽 사진 탁자를 조사하고 입김으로 먼지 걷기 (SHT20, 메인 금고 범위 힌트) → 11~14. 오른쪽 문으로 창고, 오른쪽 아래 나무 상자 위 메모에서 키패드 순서 읽기 → 15~18. 위쪽 안쪽 문 키패드에 버튼 3개 (버튼, 스텝모터, FND 맨 앞 숫자) → 19~27. 메인 금고 4단계: 드릴(다이얼 = 강도, 가운데 버튼을 누르고 있기, 관통하면 바로 놓기. 진동 패턴, 스텝모터 연속 회전) → 쇳가루 불기(SHT20, 또는 좌·우 버튼) → 철사 따기(다이얼 각도 + 가운데 버튼, 높아지는 팅·스텝모터·화면 막대) → 다이얼(진동 틱이 가장 긴 곳에서 확정, 문이 열릴 때 스텝모터 한 바퀴) → 28~30. 경보가 울리면 창고 → 복도 → 아래쪽 출구로 달리기 (LED 깜빡임, FND 탈출 초, 복도에 나오면 경비원이 작업실에서 쫓아 나옴).
 
 **정답은 화면에 나오지 않습니다.** 안내 글에는 메인 금고 숫자도, 돌릴 방향도, 키패드 순서도 없고, 다이얼이 정답 위에 있어도 글이 바뀌지 않습니다. 금고 화면·LCD·FND는 보통 판과 같습니다 (LCD `M __ 25-34`, 진동). 발표자용: 메인 금고 30, 무전 95.2 MHz (다이얼 72), 키패드 위 → 오른쪽 → 가운데 (`GameConfig.DEMO_MAIN_CODE` / `DEMO_RADIO_TARGET` / `DEMO_KEYPAD_CODE`). 키패드 순서는 메모를 읽은 뒤 맵 화면의 LCD에도 `K U>R>C`로 돌아가며 나옵니다.
 
 EEPROM만 데모 안에서 쓰지 않습니다 (데모 기록은 랭킹에 안 넣음). 켤 때 EEPROM에서 읽은 랭킹은 타이틀 RECORDS에서 보이고, 쓰기는 보통 판에서 랭킹에 들어 이니셜을 넣을 때 합니다. 기존 피에조 드라이버(500ms 고정) 보드에서는 무전 대신 순찰 일지 조사가 됩니다.
 
-봐주는 것: 의심도는 80까지만 오름(탈출 전에는 안 잡힘), 경비원은 대본대로만 움직임(소음을 들으러 오지 않음, 켜진 손전등은 봄), 청진기는 처음부터 있음(금고 화면에서 위 버튼), 제한 시간 10분, 탈출 90초에 경비원이 느림, 입김이 감지되지 않아도 8초 보고 있으면 먼지가 걷힘, 키패드 화면은 30초 동안 안 눌러야 닫힘, 틀려도 다시 하면 됨, 랭킹에 안 들어감. 값은 `core/GameConfig.java`의 `DEMO_*`.
+데모 화면에는 아래 버튼 안내 줄이 없고 조작은 DEMO 안내 상자에만 나옵니다 (12/09). 봐주는 것: 제한 시간 10분, 탈출 90초에 경비원이 느림, 입김이 감지되지 않아도 8초 보고 있으면 먼지가 걷힘, 키패드 화면은 30초 동안 안 눌러야 닫힘, 틀려도 다시 하면 됨, 랭킹에 안 들어감. 값은 `core/GameConfig.java`의 `DEMO_*`. 의심도와 경비원은 보통 판과 같음 (12/09: 의심도 100이면 붙잡힘 엔딩, 경비원은 소음·손전등에 반응. 조용히 안내대로 하면 순찰·정답·힌트 자리가 고정이라 매번 같은 판).
 
 | 난이도 (맵 버전) | 경비원 | 작은 금고 / 메인 금고 숫자 | 진동 | 제한 시간 |
 |---|---|---|---|---|
-| EASY | 1 | 1 / 1 | P1 / P2 (정답 근처 연속 진동) | 5분 |
-| NORMAL | 1 | 1 / 2 | P1 / P2 | 5분 |
-| HARD (예전 EXTREME) | 2 | 2 / 2 | P4 / P4 (틱 길이만) | 7분 |
+| EASY | 1 | 1 / 1 | P1 / P2 (정답 근처 연속 진동) | 7분 |
+| HARD | 2 | 2 / 2 | P4 / P4 (틱 길이만) | 9분 |
+
+난이도는 둘입니다 (12/08, NORMAL 없앰). 메인 금고는 숫자 앞에 세 단계가 더 있습니다 (`docs/upgrade.md` §3, 값은 `GameConfig`의 `DRILL_*`·`BLOW_*`·`PICK_*`, { EASY, HARD } 순서, 모두 잠정):
+
+| 단계 | 조작 | EASY / HARD |
+|---|---|---|
+| 1 DRILL | 다이얼 = 드릴 강도, 가운데 버튼을 누르는 동안 돎. 녹색 구간은 드릴을 돌리는 동안 계속 떠다니므로 다이얼로 따라가야 함 (12/09). 구간 안에서만 제 속도로 뚫리고, 약하면 헛돌고, 세면 느리고 빨리 달아오르고 의심도. 구간 안에서도 천천히 달아올라 열이 다 차면 드릴이 꺼지고 잠시 안 돎 (과열 잠금, 쉬어 가며 뚫기). 75%부터 게이지가 흐려지고 빠르기가 시도마다 다름. 관통하면 바로 놓아야 함 (늦으면 유리 파손: 의심도 +35, 진행도 60%로) | 구간 폭 26% / 16%, 끝에서 끝까지 약 7초 / 4초, 전체 8초 / 11초 (쉬는 시간 빼고), 과열 잠금 2.5초 / 3.5초 (DEMO 2초, 열 0.4 아래까지), 놓을 시간 0.9초 / 0.6초, HARD는 유리 2번이면 잡힘 |
+| 2 BLOW | 입김 한 번, 또는 왼쪽·오른쪽 버튼 번갈아 10번 (의심도 조금) | 같음 |
+| 3 PICK | 다이얼 = 철사 각도 (화면 눈금 고리의 바늘·숫자), 가운데 = 찔러 보기. 정답에 가까울수록 실린더·보드 스텝모터가 많이 돌고 '팅'이 높고 가까움 막대가 김 (찔러 볼 때 진동 없음, 고정될 때만 한 번). 오차 안이면 고정 | 철사 2개 ±2칸 / 3개 ±1칸, 지난 시도 점 4개 / 없음 |
+| 4 DIAL | 예전과 같은 숫자 맞추기 | 숫자 1개 / 2개 |
+
+기존 버튼 드라이버(뗌 이벤트 없음)에서는 드릴이 가운데 버튼을 누를 때마다 켜짐/꺼짐으로 바뀝니다. 판이 끝나면 결과 화면 앞에 엔딩 컷(`core/EndingScript`, 가운데 = 다음, 아래 = 건너뛰기)이 나옵니다.
 
 HARD의 둘째 경비원은 같은 순찰 길을 반 바퀴 어긋나게 돕니다 (첫째가 작업실 쪽일 때 둘째는 창고 쪽, 복도에서 엇갈림). 같은 방에 둘이 같이 있으면 화면의 손전등 빛·시야는 한 명 것만 빛 셰이더가 그리고, 다른 한 명은 몸과 시야 테두리 선, '?'·'!'로 보입니다. 난이도 화면은 이 표의 값을 `Types.Difficulty`에서 읽어 두 줄로 보여 줍니다.
+
+## 진동 조정
+
+진동 수치는 전부 `core/VibTuning.java` 한 곳에 있고, **보드의 글 파일로 덮어쓸 수 있습니다** (재빌드·재설치·앱 재시작 없음). 실습실에서는 이렇게 합니다.
+
+```bash
+cp app/vib.properties.example vib.properties      # 기본값이 다 적혀 있음. 고칠 숫자만 고침 (나머지 줄은 지워도 됨)
+adb shell mkdir -p /sdcard/silentdial
+adb push vib.properties /sdcard/silentdial/vib.properties
+adb logcat -s SilentDial                          # "vib tuning: read /sdcard/silentdial/vib.properties" 와 적용된 값 전체, 틀린 줄은 경고
+# 앱이 켜져 있으면 1초 안에 적용됨. 게임 안에서 바로 느껴 보고, 숫자를 고쳐 다시 push
+adb shell rm /sdcard/silentdial/vib.properties    # 지우면 기본값으로 돌아감
+```
+
+- 앱은 켤 때와 그 뒤 1초마다 `/sdcard/silentdial/vib.properties`, 없으면 `/data/local/tmp/silentdial_vib.properties`를 봅니다 (`hw/Hub`). `/sdcard`가 안 읽히는 보드면 둘째 경로에 push 하세요 (`adb push vib.properties /data/local/tmp/silentdial_vib.properties`).
+- 형식은 `키=값,값,...`, `#`은 주석. 키와 뜻·범위는 `vib.properties.example`의 주석 그대로입니다: `p1..p4.zone/duty/tick`(다이얼 프로필), `tick.duty`, `drill.under/in/over/free`(드릴 해머 on_ms,off_ms,세기), `drill.overheat`(과열 잠금 한 번 ms,세기), `pick.set/release` (찔러 볼 때의 `pick.tick/duty`는 없앰, 12/09), `brush.tick`, `glass`, `open.bolt`, `open.door`.
+- 모르는 키, 개수가 틀린 값, 범위 밖 값은 그 줄만 버리고 기본값을 씁니다 (logcat 경고). 드릴을 돌리는 중에 바꾸면 지금 패턴이 새 값으로 다시 나갑니다.
+- 마음에 드는 값이 정해지면 `VibTuning.java`의 기본값을 그 숫자로 고치고 `vib.properties.example`을 `VibTuning.dump()` 결과로 바꿉니다 (`sh app/test.sh`의 `vibExampleFile`이 둘이 같은지 봄).
+- 진동 모터가 약해서 짧은 on_ms(10ms 안팎)가 안 느껴지면 on_ms를 먼저 늘리고, 드릴 네 가지는 on/off 비율과 주기가 서로 확실히 다르게 잡으세요 (기본: 약함 12/90, 파고듦 28/42, 과열 40/20, 관통 10/10).
 
 ## 빌드와 실행
 
@@ -62,6 +91,8 @@ src/uos/silentdial/
     MapHints             판마다 힌트 만들기 (RANGE·DIGIT·RELATION·EXCLUDE·ORDER·SMUDGE·DECOY)
     Sensors              다이얼 필터, CDS 가림 판정, 입김 판정
     Ranking              EEPROM 64바이트 랭킹 (CRC32)
+    VibTuning            진동 수치 전부 (다이얼 프로필, 드릴·철사·유리·열림 패턴). 글 파일로 덮어씀 (위 "진동 조정")
+    EndingScript         엔딩 컷 장면표 (영상 구간, 편지 글)
     GameConfig, Types, VibProfile, GameEvent, OutputCmd, RenderSnapshot
   hw/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
@@ -74,10 +105,11 @@ src/uos/silentdial/
     CanvasView           GLES 2.0이 없을 때 같은 화면을 Canvas로 (손전등은 saveLayer로 근사, 캐릭터는 스프라이트)
     MapScene, Painter    맵·조사·키패드·무전기 화면. GL과 Canvas가 Painter로 같은 순서를 그림. 카메라(따라가기·다가가기·흔들림),
                          경비원 시야·'?'·'!', 가까운 물건 고리와 안내 칩, 먼지, 문 지나기
-    Hud                  맵 HUD (남은 시간, 의심 게이지, 찾은 단서, 청진기, 손전등). 매 프레임 바뀌는 것은 사각형으로
-    SafeFx               금고 화면 연출 (다이얼 스프링·딸깍 불빛, 확정·틀림, 청진기 고리, 문 열림 빛)
-    Stage                메뉴·인트로 배경과 화면 전환 (잡힘 = 푸른 흰빛 번쩍, 탈출 = 따뜻한 빛)
-    IntroMovie           인트로 영상 (MediaPlayer → SurfaceTexture → GL). 난이도 화면에서 미리 준비하고, 처음 틀 때와 장면을 넘길 때는
+    Hud                  맵 HUD (남은 시간, 의심 게이지, 찾은 단서, 손전등). 매 프레임 바뀌는 것은 사각형으로
+    SafeFx               금고 화면 연출 (다이얼 스프링·딸깍 불빛, 확정·틀림, 문 열림 빛)
+    Stage                메뉴·인트로·엔딩 배경과 화면 전환 (잡힘 = 푸른 흰빛 번쩍, 탈출 = 따뜻한 빛)
+    EndingFx             엔딩 컷 (영상 장면의 자막, 편지 장면의 글 써지기. 영상을 못 틀면 정지 그림)
+    IntroMovie           인트로·엔딩 영상 공용 (MediaPlayer → SurfaceTexture → GL). 난이도 화면에서 미리 준비하고, 처음 틀 때와 장면을 넘길 때는
                          Stage가 검게 덮고(소리도 줄임) 탐색한 뒤 새 장면의 프레임이 올라오면 걷는다 (API 26+는 정확한 위치로 탐색)
     Overlay, Fonts       영어 글자 층 (그림에 글자를 굽지 않음, 내용이 바뀔 때만 다시 올림)
     Art                  art/render PNG, 없으면 같은 규격으로 대신 그림
@@ -134,17 +166,23 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 |---|---|
 | 메뉴 이동 / 확정 / 뒤로, 일시정지·계속 | `sfx_ui_move` / `sfx_ui_ok` / `sfx_ui_back` |
 | READY, 탈출 시작 | `sfx_ready`, `sfx_alarm_start` |
-| 결과 (성공 / 잡힘 / 시간 끝) | `sfx_clear` / `sfx_caught` / `sfx_timeout` |
+| 결과 (성공 / 잡힘 / 시간 끝) | `sfx_clear` / `sfx_caught` / `sfx_timeout` (맵 버전 성공은 출구에서 `sfx_door_heavy`, 엔딩의 DAWN 장면이 시작될 때 `sfx_clear`. OUT 장면 동안은 경보가 작게 계속, 12/09) |
 | 맵에서 걷기, 가구에 부딪힘·소음 | `sfx_step` (322ms마다), `sfx_noise` |
 | 손전등 가림 / 켬 | `sfx_light_off` / `sfx_light_on` |
 | 방 이동, 경비원이 방에 들어옴·나감, 키패드 안쪽 문 | `sfx_door` |
 | 조사·금고·키패드 화면 열기 / 맵으로 돌아오기 | `sfx_inspect` / `sfx_ui_back` |
-| 다이얼 한 칸 (VIB_TICK) | `sfx_dial_tick` |
-| 청진기로 가까움 (CLICK) / 자리 확정 (OK) / 틀림 (FAIL) | `sfx_dial_near` / `sfx_dial_set` / `sfx_dial_wrong` |
-| 금고 열림 (OPEN) | `sfx_safe_unlock` → 0.65초 뒤 `sfx_safe_open` |
+| 다이얼 한 칸 (VIB_TICK, 메인 금고는 DIAL 단계만) | `sfx_dial_tick` |
+| 드릴 켬 / 끔 / 관통, 도는 동안 (과열 잠금은 끔 소리 + `sfx_blow`를 높고 작게 '치익') | `sfx_drill_start` / `sfx_drill_stop` / `sfx_drill_through`, `loop_drill` (크기: 약함 0.4, 구간 안 0.75, 과열 1.0, 관통 0.9) |
+| 유리 파손 (GLASS) | `sfx_glass_break` |
+| 쇳가루 쓸기 (좌·우 번갈아) / 입김 | `sfx_brush` / `sfx_blow` |
+| 철사 찔러 보기 (PICK 단계의 PIEZO_TONE, 가까울수록 높고 크게: 속도 0.75 → 1.5) / 고정 (SET) / 걸쇠 풀림 (RELOCK) | `sfx_pick_ting` / `sfx_pick_set` / `sfx_pick_set` → `sfx_relock_open` |
+| 메인 금고 열림 (`GameConfig.MAIN_OPEN_*`: 0 / 1.2 / 3 / 6 / 8초) | `sfx_bolt` → `sfx_wheel` → `sfx_door_heavy` → `sfx_ledger` → `sfx_alarm_start` |
+| 엔딩 컷: 영상 장면 / 편지 장면 | 음악 끔 (영상이 제 소리를 냄, Canvas는 타이틀 음악 작게) / `sfx_letter` + `loop_music_title` 작게 (`Mix.ENDING_MUSIC`) |
+| 자리 확정 (OK) / 틀림 (FAIL) | `sfx_dial_set` / `sfx_dial_wrong` (`sfx_dial_near`는 청진기와 함께 안 씀, 12/09) |
+| 작은 금고 열림 (OPEN) | `sfx_safe_unlock` → 0.65초 뒤 `sfx_safe_open` |
 | 키패드 누름 / 맞음 / 틀림 | `sfx_key_press` / `sfx_key_ok` / `sfx_key_wrong` |
 | 입김으로 먼지 걷기, 힌트 / 가짜 힌트 | `sfx_blow`, `sfx_hint` / `sfx_decoy` |
-| 청진기 얻음·대기 | `sfx_item` |
+| 작은 금고의 연장 주머니 얻음 | `sfx_item` |
 | 무전기 삑 (PIEZO_TONE, 음 높이 따라감) / 주파수 맞춤 | `sfx_radio_beep` / `sfx_radio_lock` + `vo_guard_radio` |
 | 경비원 발소리 | `sfx_gstep` (걷기 520ms, 추격 330ms, 금고만 버전은 단계 1~3) |
 | 경비원 '?' / 놓침 / '!'·감시 | `sfx_guard_q` + `vo_guard_q` / `vo_guard_lost` / `sfx_guard_alert` + `vo_guard_alert` |
@@ -170,7 +208,8 @@ adb shell am broadcast -a uos.silentdial.AUDIO_TEST --ez all true               
 
 | 장치 | 기존 드라이버에서 | 수정 드라이버 (`driver/`) |
 |---|---|---|
-| 진동 | 사용자 공간 소프트 PWM 스레드 (진동 중 코어 1개). `adb shell "echo 1 4 1 7 > /proc/sys/kernel/printk"` 먼저 | hrtimer PWM + 틱 패턴 ioctl |
+| 진동 | 사용자 공간 소프트 PWM 스레드 (진동 중 코어 1개), 패턴(`vibPattern`: on/off/반복/세기)도 그 스레드가 만듦. `adb shell "echo 1 4 1 7 > /proc/sys/kernel/printk"` 먼저 | hrtimer PWM + 패턴 ioctl (`VIB_IOC_PATTERN`) |
+| 스텝모터 | 연속 회전(`stepRun`/`stepStop`, 드릴)은 JNI 스레드가 write로 한 스텝씩 | `STEP_IOC_MOVE`(간격 지정) / `STEP_IOC_STOP` |
 | 버튼 | 눌림만 → 가운데는 바로 확정, 일시정지는 오른쪽 위 구석 터치 | 눌림·뗌 → 가운데 길게 = 일시정지 |
 | FND | 계속 쓰는 스레드 (코어 1개) | 열 때 write가 빠르면 자동으로 스레드 안 만듦 |
 | 피에조 | 소리마다 500ms 블록, 짧은 소리(틱·딸깍·발소리) 생략 | 길이 지정 ioctl |

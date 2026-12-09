@@ -13,6 +13,7 @@ import uos.silentdial.core.Types.HintKind;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
+import uos.silentdial.core.Types.SafeStage;
 import uos.silentdial.core.Types.Sound;
 
 import static uos.silentdial.core.GameConfig.*;
@@ -38,7 +39,7 @@ public final class GameEngine {
     /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
     public static final int MAX_GUARDS = 2;
     /** 데모 안내 단계 수 (RenderSnapshot.tutSteps). */
-    public static final int DEMO_STEPS = 25;
+    public static final int DEMO_STEPS = 30;
 
     public static final class Lock {
         public final String name, objId;   // S1 / K / M (금고만 버전은 1..3)
@@ -60,7 +61,7 @@ public final class GameEngine {
 
     public static final class Stats {
         public long playMs;
-        public int safesOpened, wrongCount, keypadWrong, caughtCount, hintCount, stethoUsed;
+        public int safesOpened, wrongCount, keypadWrong, caughtCount, hintCount;
         public float maxSuspicion;
         public boolean escaped;
     }
@@ -79,7 +80,7 @@ public final class GameEngine {
     // ---- 상태 (§3.1) ----
     private Phase phase = Phase.BOOT, pausedFrom = Phase.PLAYING;
     private Mode mode = Mode.SAFE;
-    private Difficulty difficulty = Difficulty.NORMAL;
+    private Difficulty difficulty = Difficulty.EASY;
     private int menuIndex;
     private boolean presentation, kernelButtons;
     private boolean mapMode;            // 이 판이 맵 버전
@@ -93,8 +94,6 @@ public final class GameEngine {
     private boolean lightCovered;
     private float suspicion;
     private long timeLeftMs, escapeLeftMs;
-    private int stethoLeft;
-    private long stethoUntilMs;
     private final CycleGuard guard = new CycleGuard();
     private Stats stats = new Stats();
     private Outcome outcome = Outcome.NONE;
@@ -124,7 +123,7 @@ public final class GameEngine {
     private long walkUntilMs;
     private final boolean[] held = new boolean[6];
     private long lastBumpMs = -1000000, lastDialNoiseMs = -1000000;
-    private boolean stethoOwned, keypadOpen;
+    private boolean toolsOwned, keypadOpen;   // toolsOwned: 작은 금고에서 할아버지의 연장 주머니(드릴·철사)를 얻음 (12/09, 청진기 대신)
     private MapData.Obj focus;
     private Map<String, MapHints.Hint> hintSlots = new HashMap<String, MapHints.Hint>();
     private final List<MapHints.Hint> gained = new ArrayList<MapHints.Hint>();
@@ -139,6 +138,39 @@ public final class GameEngine {
     private int mapLevel;
     private boolean seen;
     private long breathReadyAtMs, pausedAtMs;
+
+    // ---- 메인 금고 4단계 (docs/upgrade.md §3). 진행은 금고 화면을 나갔다 와도 남는다 ----
+    private static final float[] NO_WIRES = new float[0];
+    private static final long NO_ATTEMPT_MS = 1L << 30;
+    private SafeStage mainStage = SafeStage.DRILL;
+    private long stageStartMs;              // 이 단계에 들어온 시각 (금고 화면에 다시 들어오면 그때로)
+    private Random drillRnd;                // 판 시드에서 갈라 낸 난수: 시도마다 75% 뒤의 속도 배율
+    private boolean drillOn, drillThrough;
+    private float drillProgress, drillHeat, drillRate = 1f;
+    private float drillZoneC, drillZoneW;   // 적정 구간 가운데(움직이기 전)와 폭
+    private float drillSwing, drillPhaseA, drillPhaseB;   // 구간이 떠다니는 폭과 두 물결의 위상 (판 시드)
+    private int drillPeriodMs;
+    private long drillLockUntilMs = -1;    // 과열 잠금이 끝나는 시각 (-1 = 잠기지 않음). 열도 DRILL_UNLOCK_HEAT 아래여야 풀림
+    private long drillRunMs, drillThroughMs;
+    private int glassBreaks;
+    private int brushCount, lastBrushBtn;
+    private long chipsClearMs = -1;         // 쇳가루가 걷히기 시작한 시각 (-1 = 아직)
+    private int[] pickAngles = new int[0];
+    private float[] wireAngles = NO_WIRES;  // 고정될 때마다 새 배열 (스냅샷이 그대로 들고 감)
+    private int wireIndex, pickAttempts;
+    private float pickTurn;
+    private static final int[] NO_HIST = new int[0];
+    private int[] pickHistAngles = NO_HIST;  // 지금 철사의 지난 빗나간 시도 (오래된 것부터, PICK_HISTORY개까지). 바뀔 때마다 새 배열
+    private float[] pickHistTurn = NO_WIRES; // 그때의 pickTurn
+    private long pickAttemptAtMs = -1, relockAtMs = -1;
+    private boolean relockOpen, openDoorSent;
+    private int lastStepIv, lastPat = -1;   // 보낸 스텝모터 간격(0 = 멈춤)과 드릴 진동 패턴(-1 = 없음): 바뀔 때만 보냄
+
+    // ---- 엔딩 컷 (Phase.ENDING, EndingScript) ----
+    private int endShot;
+    private long endShotStartMs;            // 지금 장면이 시작한 (첫 장면은 리드인이 끝나는) 시각
+    private long endInputAtMs;              // 엔딩 버튼을 받기 시작하는 시각 (리드인 + ENDING_INPUT_GUARD_MS)
+    private boolean endStingSent;           // 성공 피에조(CLEAR)를 냈음 (DAWN 시작, 또는 그 전에 건너뛰면 결과 화면에서)
 
     // ---- 시각 ----
     private long now, lastTickMs = -1, phaseStartMs, modeStartMs;
@@ -220,6 +252,9 @@ public final class GameEngine {
                 if (centerDownMs >= 0 && now - centerDownMs >= LONG_PRESS_MS) { centerDownMs = -1; pause(); break; }
                 if (mapMode) mapTick(dt); else playTick(dt);
                 break;
+            case ENDING:   // 장면 길이만큼 지나면 다음 장면, 마지막 장면이 끝나면 결과 화면
+                if (now - endShotStartMs >= EndingScript.of(outcome)[endShot].durMs) nextEndShot();
+                break;
             default: break;
         }
     }
@@ -272,13 +307,17 @@ public final class GameEngine {
                 if (mapMode) { mapPress(id); break; }
                 if (mode != Mode.SAFE) break;
                 if (id == BTN_CENTER) centerDown();
-                else if (id == BTN_UP) stetho();
                 else if (id == BTN_LEFT) cancelDigit();
                 break;
             case PAUSED:
                 if (id == BTN_CENTER) resume();
                 else if (id == BTN_DOWN) newGame();
                 else if (id == BTN_LEFT) enterTitle();
+                break;
+            case ENDING:   // CENTER = 다음 장면, DOWN = 결과 화면으로. 시작 직후의 버튼은 무시 (탈출하며 누르던 버튼)
+                if (now < endInputAtMs) break;   // 리드인 + 시작 직후
+                if (id == BTN_CENTER) nextEndShot();
+                else if (id == BTN_DOWN) endToResult();
                 break;
             case RESULT:
                 resultPress(id);
@@ -294,6 +333,7 @@ public final class GameEngine {
 
     private void onRelease(int id) {
         if (id > 0 && id < held.length) held[id] = false;
+        if (id == BTN_CENTER && drillOn) { drillRelease(); return; }   // 드릴: 떼면 바로 뺌 (수정 버튼 드라이버)
         if (id != BTN_CENTER || centerDownMs < 0) return;
         long heldMs = now - centerDownMs;
         centerDownMs = -1;
@@ -307,7 +347,7 @@ public final class GameEngine {
             case MAP: interact(); break;
             case INSPECT:
             case RADIO: leaveToMap(); break;
-            case SAFE: confirm(); break;
+            case SAFE: if (dialing()) confirm(); break;   // 메인 금고의 DRILL·PICK은 누르는 순간 동작 (stagePress), BLOW는 가운데를 안 씀
             case KEYPAD: keypadKey(BTN_CENTER); break;
             default: break;
         }
@@ -326,10 +366,18 @@ public final class GameEngine {
     // 금고 (§5.2, §5.5)
     // =====================================================================
 
-    private boolean dialing() { return inPlay() && mode == Mode.SAFE; }
+    /** 금고 다이얼로 숫자를 찾는 중 (메인 금고는 DIAL 단계에서만). */
+    private boolean dialing() { return inPlay() && mode == Mode.SAFE && stage() == SafeStage.DIAL; }
+
+    /** 지금 금고의 단계: 맵 버전 메인 금고만 4단계, 나머지는 늘 DIAL. */
+    private SafeStage stage() { return mapMode && lockIndex == 2 ? mainStage : SafeStage.DIAL; }
+
+    /** 메인 금고 화면에서 DIAL 앞 단계(DRILL·BLOW·PICK)를 하는 중. */
+    private boolean staging() { return mapMode && inPlay() && mode == Mode.SAFE && lockIndex == 2 && mainStage != SafeStage.DIAL; }
 
     private void onDial(int value, float speed) {
         dialValue = value; dialSpeed = speed; lastDialMs = now;
+        if (drillOn) updateVib();   // 드릴 강도가 구간을 넘나들면 진동 패턴·스텝모터 속도가 바로 바뀜
         if (mapMode && inPlay() && (mode == Mode.SAFE || mode == Mode.RADIO) && speed > NOISE_SPEED
                 && now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
             lastDialNoiseMs = now;
@@ -349,8 +397,7 @@ public final class GameEngine {
         // 패턴이 끝나면 마지막 SET_DUTY 세기로 돌아간다 (§7.1).
         updateVib();
         int d = distance();
-        out.send(OutputCmd.vibTick(profile().tickMs(d), 100));
-        if (stethoActive() && d == 0) out.send(OutputCmd.piezo(Sound.CLICK));
+        out.send(OutputCmd.vibTick(profile().tickMs(d), VibTuning.tickDuty()));
     }
 
     private void confirm() {
@@ -376,18 +423,12 @@ public final class GameEngine {
         updateVib();
     }
 
-    private void stetho() {
-        if (stethoLeft <= 0 || stethoActive()) return;
-        stethoLeft--;
-        stats.stethoUsed++;
-        stethoUntilMs = now + STETHO_DURATION_MS;
-        out.send(OutputCmd.piezo(Sound.CLICK));
-        updateVib();
-    }
 
     private void onBreath() {
         breathReadyAtMs = now + BREATH_REARM_MS;   // 센서가 다시 감지할 수 있을 때까지 (화면·LCD 안내용 추정)
         if (mapMode) {
+            // 메인 금고 BLOW 단계: 구멍을 덮은 쇳가루를 날림
+            if (staging() && mainStage == SafeStage.BLOW) { clearChips(); return; }
             // 맵 버전: 먼지 물건 확대 화면에서만 (§5.8)
             if (inPlay() && mode == Mode.INSPECT && focus != null && "inspect_dust".equals(focus.kind) && !revealed.contains(focus.id)) {
                 dustStartMs = now;
@@ -415,9 +456,24 @@ public final class GameEngine {
         hintText = null;
         updateVib();
         out.send(OutputCmd.piezo(Sound.OPEN));
-        boolean full = mapMode && lockIndex == 2;   // 메인 금고는 한 바퀴 (§5.11)
-        out.send(OutputCmd.step(full ? ESCAPE_OPEN_STEPS : OPEN_STEPS, STEP_INTERVAL_MS));
-        stepReturned = full;
+        if (mapMode && lockIndex == 2) {
+            // 메인 금고: 긴 연출 (빗장 → 휠 → 문 → 장부 → 경보). 스텝모터 한 바퀴는 문이 열리는 박자에 (mapTick, §5.11)
+            openDoorSent = false;
+            stepReturned = true;
+            out.send(VibTuning.openBolt());
+        } else {
+            out.send(OutputCmd.step(OPEN_STEPS, STEP_INTERVAL_MS));
+        }
+    }
+
+    /** 지금 열리는 것이 메인 금고 (긴 OPENING). */
+    private boolean mainOpening() { return mapMode && mode == Mode.OPENING && lockIndex == 2; }
+
+    /** 메인 금고가 열릴 때 스텝모터 한 바퀴. 건너뛰면 빠르게라도 돌린다. */
+    private void sendOpenTurn(int intervalMs) {
+        if (openDoorSent) return;
+        openDoorSent = true;
+        out.send(OutputCmd.step(ESCAPE_OPEN_STEPS, intervalMs));
     }
 
     private void violate(int penalty) {
@@ -443,22 +499,289 @@ public final class GameEngine {
         return false;
     }
 
-    private boolean stethoActive() { return stethoUntilMs != 0 && now < stethoUntilMs; }
-
-    private VibProfile profile() {
-        VibProfile p = locks[lockIndex].profile;
-        return stethoActive() ? p.easier() : p;
-    }
+    private VibProfile profile() { return locks[lockIndex].profile; }
 
     private int distance() { return Math.abs(dialValue - locks[lockIndex].code[digitIndex]); }
 
-    /** 연속 진동 세기. 금고를 돌리는 중이 아니거나 감시 중이면 0. */
+    /**
+     * 상태성 진동과 드릴 스텝모터를 지금 상태에 맞춘다 (값이 바뀔 때만 명령을 보냄).
+     * 드릴이 도는 중이면 해머 패턴 + 연속 회전, 아니면 다이얼의 연속 진동 세기 (금고를 돌리는 중이 아니거나 감시 중이면 0).
+     */
     private void updateVib() {
+        boolean on = drillOn && staging() && mainStage == SafeStage.DRILL;
+        int band = drillBand();
+        int iv = !on ? 0 : drillThrough ? DRILL_STEP_FREE_MS : band < 0 ? DRILL_STEP_IDLE_MS : band == 0 ? DRILL_STEP_LOAD_MS : DRILL_STEP_OVER_MS;
+        if (iv != lastStepIv) {
+            out.send(iv == 0 ? OutputCmd.stepStop() : OutputCmd.stepRun(iv, 1));
+            lastStepIv = iv;
+        }
+        int pat = !on ? -1 : drillThrough ? VibTuning.DRILL_FREE : band < 0 ? VibTuning.DRILL_UNDER : band == 0 ? VibTuning.DRILL_IN : VibTuning.DRILL_OVER;
+        if (pat != lastPat) {
+            lastPat = pat;
+            if (pat >= 0) { out.send(VibTuning.drill(pat)); return; }
+            out.send(OutputCmd.vibStop());   // 패턴은 다른 진동 명령이 올 때까지 계속되므로 끝낼 때 꼭 멈춤
+            lastDuty = 0;
+        }
+        if (pat >= 0) return;
         int duty = dialing() && !watchingNow() ? profile().duty(distance()) : 0;
         if (duty != lastDuty) {
             out.send(duty == 0 ? OutputCmd.vibStop() : OutputCmd.vibLevel(duty));
             lastDuty = duty;
         }
+    }
+
+    /** 진동 수치(VibTuning)가 바뀜 (조정 파일을 다시 읽음): 지금 나고 있는 진동을 새 값으로 다시 보낸다. 엔진 스레드에서만. */
+    public void vibTuningChanged() {
+        lastDuty = -1;
+        lastPat = -2;
+        updateVib();
+    }
+
+    // =====================================================================
+    // 메인 금고 4단계: DRILL → BLOW → PICK → DIAL (docs/upgrade.md §3)
+    // =====================================================================
+
+    /** { EASY, HARD } 배열의 칸. */
+    private int di() { return difficulty.ordinal(); }
+
+    private float drillPressure() { return dialValue / (float) DIAL_MAX; }
+
+    /** 적정 구간의 가운데: 모든 난이도에서 드릴을 돌린 시간(drillRunMs)에 따라 떠다닌다. 놓으면 멈춤. 두 물결의 합 (시드 위상). */
+    private float drillZoneCenter() {
+        double w = 2 * Math.PI * drillRunMs / drillPeriodMs;
+        return drillZoneC + drillSwing * (float) (0.65 * Math.sin(w + drillPhaseA) + 0.35 * Math.sin(w / 0.61 + drillPhaseB));
+    }
+
+    /** 과열 잠금 중 (드릴이 안 돎). */
+    private boolean drillLocked() { return drillLockUntilMs >= 0; }
+
+    private int drillLockMs() { return demo ? DEMO_DRILL_LOCK_MS : DRILL_LOCK_MS[di()]; }
+
+    /** 강도가 구간보다 낮음 -1 / 안 0 / 높음 +1. */
+    private int drillBand() {
+        float p = drillPressure(), c = drillZoneCenter();
+        return p < c - drillZoneW / 2 ? -1 : p > c + drillZoneW / 2 ? 1 : 0;
+    }
+
+    private int drillReactMs() { return demo ? DEMO_DRILL_REACT_MS : DRILL_REACT_MS[di()]; }
+
+    private void enterStage(SafeStage st) {
+        mainStage = st;
+        stageStartMs = now;
+        if (st == SafeStage.BLOW) { brushCount = 0; lastBrushBtn = 0; chipsClearMs = -1; }
+        updateVib();
+    }
+
+    /** 메인 금고 DRILL·BLOW·PICK 단계의 버튼. DRILL·PICK의 가운데는 누르는 순간 동작한다 (길게 눌러 일시정지 없음, 화면 터치로). */
+    private void stagePress(int id) {
+        if (id == BTN_DOWN) { leaveToMap(); return; }
+        switch (mainStage) {
+            case DRILL:
+                if (id != BTN_CENTER) break;
+                // 수정 버튼 드라이버: 누르고 있는 동안 (떼면 onRelease). 기존 드라이버는 뗌이 안 오므로 누를 때마다 켬/끔
+                if (drillOn && !kernelButtons) drillRelease();
+                else if (!drillLocked()) drillOn = true;   // 과열 잠금 중에는 안 돎
+                updateVib();
+                break;
+            case BLOW:
+                if (id == BTN_CENTER) centerDown();   // 이 단계는 가운데를 안 쓰므로 길게 눌러 일시정지 그대로
+                else if (id == BTN_LEFT || id == BTN_RIGHT) brush(id);
+                break;
+            case PICK:
+                if (id == BTN_CENTER) pickAttempt();
+                break;
+            default: break;
+        }
+    }
+
+    /** 방아쇠를 놓음 (버튼을 뗌, 토글로 끔, 금고 화면을 나감, 일시정지). 관통한 뒤 제때 놓았으면 다음 단계. */
+    private void drillRelease() {
+        if (!drillOn) return;
+        drillOn = false;
+        if (drillThrough) {
+            if (now - drillThroughMs <= drillReactMs()) {
+                drillThrough = false;
+                enterStage(SafeStage.BLOW);
+                return;
+            }
+            breakGlass();   // 늦게 놓음 (틱보다 뗌 이벤트가 먼저 온 경우)
+        }
+        updateVib();
+    }
+
+    /** DRILL 단계의 매 틱 (금고 화면에 있을 때). 감시 중에 돌리면 위반이고 진행하지 않는다. */
+    private void drillTick(float s, long dt) {
+        int band = drillBand();
+        // 열: 구간 초과면 빨리, 구간 안이면 그 1/3로 오르고, 놓았거나 헛돌거나 약하면 식는다
+        if (!drillOn || drillThrough || band < 0) drillHeat = Math.max(0, drillHeat - dt / (float) DRILL_HEAT_DOWN_MS);
+        if (drillLocked() && now >= drillLockUntilMs && drillHeat <= DRILL_UNLOCK_HEAT) drillLockUntilMs = -1;
+        if (!drillOn) return;
+        if (drillThrough) {   // 날이 헛도는 중: 놓지 않으면 보호 유리를 민다
+            if (now - drillThroughMs > drillReactMs()) breakGlass();
+            return;
+        }
+        if (watchingNow()) {
+            if (canViolate()) violate(CAUGHT_MOVE_PENALTY);
+            return;
+        }
+        drillRunMs += dt;
+        float rate = 1f / (demo ? DEMO_DRILL_TIME_MS : DRILL_TIME_MS[di()]);
+        if (drillProgress >= DRILL_BLUR_FROM) rate *= drillRate;   // 흐려진 뒤로는 시도마다 다른 빠르기: 관통 시점을 외울 수 없음
+        if (band == 0) {
+            drillProgress += dt * rate;
+            drillHeat = Math.min(1, drillHeat + dt * DRILL_HEAT_IN_RATE / DRILL_HEAT_UP_MS);
+        } else if (band > 0) {
+            drillProgress += dt * rate * DRILL_OVER_RATE;
+            drillHeat = Math.min(1, drillHeat + dt / (float) DRILL_HEAT_UP_MS);
+            suspicion = clamp(suspicion + DRILL_OVER_SUS * s);
+            if (now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
+                lastDialNoiseMs = now;
+                noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, DIAL_NOISE_PX);
+                out.send(OutputCmd.piezo(Sound.GRIND));
+            }
+        }
+        if (drillProgress >= 1f) {   // 관통: 스텝모터 급가속 + 진동 패턴 급변 (updateVib). 이제 놓아야 함
+            drillProgress = 1f;
+            drillThrough = true;
+            drillThroughMs = now;
+            return;
+        }
+        if (drillHeat >= 1f) overheat();
+    }
+
+    /** 과열: 드릴이 꺼지고 DRILL_LOCK_MS 동안 (그리고 열이 DRILL_UNLOCK_HEAT 아래로 식을 때까지) 다시 안 돎. */
+    private void overheat() {
+        drillOn = false;
+        drillLockUntilMs = now + drillLockMs();
+        updateVib();                            // 드릴 진동·스텝모터를 먼저 멈추고
+        out.send(VibTuning.drillOverheat());    // 짧게 한 번
+        out.send(OutputCmd.piezo(Sound.GRIND));
+    }
+
+    /** 보호 유리 파손: 의심도·큰 소음, 진행도를 되돌리고 다시 뚫음. 난이도에 따라 n번째면 바로 잡힘. */
+    private void breakGlass() {
+        glassBreaks++;
+        drillOn = false; drillThrough = false;
+        drillProgress = DRILL_RETRY_PROGRESS;
+        drillRate = nextDrillRate();
+        updateVib();                           // 드릴 진동·스텝모터를 먼저 멈추고
+        out.send(VibTuning.glass());           // 그 위에 파손 진동
+        out.send(OutputCmd.piezo(Sound.GLASS));
+        suspicion = clamp(suspicion + GLASS_PENALTY);
+        if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
+        noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, GLASS_NOISE_PX);
+        int limit = demo ? 0 : GLASS_CAUGHT_AT[di()];
+        if (limit > 0 && glassBreaks >= limit && phase == Phase.PLAYING) finish(Outcome.CAUGHT);
+    }
+
+    private float nextDrillRate() { return DRILL_RATE_MIN + drillRnd.nextFloat() * (DRILL_RATE_MAX - DRILL_RATE_MIN); }
+
+    /** BLOW: 쇳가루가 걷히기 시작 (입김, 다 쓸어 냄, 데모의 자동). BLOW_CLEAR_MS 뒤 PICK. */
+    private void clearChips() {
+        if (chipsClearMs >= 0) return;
+        chipsClearMs = now;
+        out.send(OutputCmd.piezo(Sound.SWEEP));
+    }
+
+    /** BLOW의 느린 대안: LEFT와 RIGHT를 번갈아 누를 때마다 한 번 쓸림 (같은 버튼 연타는 안 셈). */
+    private void brush(int id) {
+        if (chipsClearMs >= 0 || id == lastBrushBtn) return;
+        lastBrushBtn = id;
+        brushCount++;
+        suspicion = clamp(suspicion + BLOW_BRUSH_SUS);
+        out.send(VibTuning.brushTick());
+        if (now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
+            lastDialNoiseMs = now;
+            noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, BLOW_BRUSH_NOISE_PX);
+        }
+        if (brushCount >= BLOW_BRUSH_PRESSES) clearChips();
+    }
+
+    /** 구멍을 덮은 쇳가루 1 → 0: 뚫는 동안 쌓이고(진행도), BLOW에서 쓸어 낸 만큼 줄고, 걷히기 시작하면 BLOW_CLEAR_MS 동안 사라진다. */
+    private float chipsAlpha() {
+        if (mainStage == SafeStage.DRILL) return drillProgress;
+        if (mainStage != SafeStage.BLOW) return 0;
+        float a = Math.max(0, 1 - brushCount / (float) BLOW_BRUSH_PRESSES);
+        if (chipsClearMs >= 0) a *= Math.max(0, 1 - (now - chipsClearMs) / (float) BLOW_CLEAR_MS);
+        return a;
+    }
+
+    /** PICK: 텐션 렌치로 실린더를 돌려 본다. 정답 각도면 철사가 고정되고, 아니면 가까울수록 많이 돌다 멈춘다. */
+    private void pickAttempt() {
+        if (relockOpen || wireIndex >= pickAngles.length) return;
+        if (pickAttemptAtMs >= 0 && now - pickAttemptAtMs < PICK_ATTEMPT_MS) return;
+        if (watchingNow()) {   // 감시 중 시도는 위반 (다이얼·드릴과 같음)
+            if (canViolate()) violate(CAUGHT_MOVE_PENALTY);
+            return;
+        }
+        pickAttempts++;
+        pickAttemptAtMs = now;
+        int d = Math.abs(dialValue - pickAngles[wireIndex]);
+        if (d > PICK_TOL[di()]) {
+            // 빗나감: 진동은 없다 (DIAL의 틱과 겹치지 않게). 가까울수록 높은 '팅'과 스텝모터가 더 많이 돎, 화면 막대
+            pickTurn = Math.max(PICK_TURN_MIN, Math.min(PICK_TURN_MAX, 1 - d / (float) PICK_RANGE));
+            out.send(OutputCmd.tone(pickNote(pickTurn), PICK_TONE_MS));
+            out.send(OutputCmd.step(pickSteps(pickTurn), STEP_INTERVAL_MS));
+            suspicion = clamp(suspicion + PICK_MISS_SUS[di()]);
+            int keep = PICK_HISTORY[di()];
+            if (keep > 0) {   // 지난 시도 (새 배열: 스냅샷이 그대로 들고 감. 시도마다 한 번, 프레임마다가 아님)
+                int n = Math.min(keep, pickHistAngles.length + 1), drop = pickHistAngles.length + 1 - n;
+                int[] ha = new int[n];
+                float[] ht = new float[n];
+                System.arraycopy(pickHistAngles, drop, ha, 0, n - 1);
+                System.arraycopy(pickHistTurn, drop, ht, 0, n - 1);
+                ha[n - 1] = dialValue; ht[n - 1] = pickTurn;
+                pickHistAngles = ha; pickHistTurn = ht;
+            }
+            return;
+        }
+        pickTurn = 1;
+        pickHistAngles = NO_HIST; pickHistTurn = NO_WIRES;   // 고정되면 이 철사의 기록은 지움
+        float[] w = new float[wireIndex + 1];   // 철사는 돌려 놓은 그 각도에 남는다
+        System.arraycopy(wireAngles, 0, w, 0, wireIndex);
+        w[wireIndex] = dialValue;
+        wireAngles = w;
+        wireIndex++;
+        out.send(VibTuning.pickSet());   // 진동은 고정되는 순간 한 번뿐
+        if (wireIndex < pickAngles.length) {
+            out.send(OutputCmd.piezo(Sound.SET));
+            out.send(OutputCmd.step(PICK_STEP_MAX, STEP_INTERVAL_MS));
+            return;
+        }
+        relockOpen = true;   // 마지막 철사: 보조 걸쇠가 풀림 → PICK_DONE_MS 뒤 DIAL
+        relockAtMs = now;
+        out.send(VibTuning.pickRelease());
+        out.send(OutputCmd.piezo(Sound.RELOCK));
+        out.send(OutputCmd.step(PICK_RELEASE_STEPS, STEP_INTERVAL_MS));
+    }
+
+    /** PICK: 가까운 정도(pickTurn 0..1)의 피에조 음 번호. 가까울수록 높다. */
+    static int pickNote(float turn) {
+        float k = turn < 0 ? 0 : turn > 1 ? 1 : turn;
+        return PICK_TONE_LO + Math.round((PICK_TONE_HI - PICK_TONE_LO) * k);
+    }
+
+    /** PICK: 가까운 정도(pickTurn 0..1)만큼 스텝모터를 돌릴 스텝 수 (화면의 실린더도 같은 비율로 돎). */
+    static int pickSteps(float turn) {
+        float k = turn < 0 ? 0 : turn > 1 ? 1 : turn;
+        return PICK_STEP_MIN + Math.round((PICK_STEP_MAX - PICK_STEP_MIN) * k);
+    }
+
+    /** 메인 금고 화면의 매 틱 (경비원을 움직인 뒤). */
+    private void stageTick(float s, long dt) {
+        switch (mainStage) {
+            case DRILL: drillTick(s, dt); break;
+            case BLOW:
+                // 데모: 입김 센서가 반응하지 않아도 잠시 보고 있으면 걷힘 (발표가 막히지 않게)
+                if (demo && chipsClearMs < 0 && now - stageStartMs >= DEMO_BREATH_AUTO_MS) clearChips();
+                if (chipsClearMs >= 0 && now - chipsClearMs >= BLOW_CLEAR_MS) enterStage(SafeStage.PICK);
+                break;
+            case PICK:
+                if (relockOpen && now - relockAtMs >= PICK_DONE_MS) enterStage(SafeStage.DIAL);
+                break;
+            default: break;
+        }
+        updateVib();
     }
 
     // =====================================================================
@@ -486,7 +809,6 @@ public final class GameEngine {
         suspicion = clamp(suspicion);
         if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
 
-        if (stethoUntilMs != 0 && now >= stethoUntilMs) { stethoUntilMs = 0; updateVib(); }
         if (hintText != null && now >= hintUntilMs) hintText = null;
 
         if (suspicion >= 100) finish(Outcome.CAUGHT);
@@ -517,13 +839,19 @@ public final class GameEngine {
                 if (id == BTN_CENTER) centerDown();
                 break;
             case SAFE:
+                if (staging()) { stagePress(id); break; }
                 if (id == BTN_CENTER) centerDown();
-                else if (id == BTN_UP) stetho();
                 else if (id == BTN_LEFT) cancelDigit();
                 else if (id == BTN_DOWN) leaveToMap();
                 break;
             case KEYPAD:
                 if (id == BTN_CENTER) centerDown(); else keypadKey(id);
+                break;
+            case OPENING:   // 메인 금고의 긴 연출은 조금 본 뒤 가운데로 건너뜀
+                if (id == BTN_CENTER && mainOpening() && now - modeStartMs >= MAIN_OPEN_SKIP_MS) {
+                    sendOpenTurn(STEP_INTERVAL_MS);
+                    afterOpen();
+                }
                 break;
             default: break;
         }
@@ -532,6 +860,11 @@ public final class GameEngine {
     private void mapTick(long dt) {
         if (mode == Mode.OPENING) {   // 타이머와 경비원 멈춤
             long t = now - modeStartMs;
+            if (mainOpening()) {   // 빗장 → 휠 → 문(스텝모터 한 바퀴) → 장부 → 경보 (MAIN_OPEN_*_MS)
+                if (!openDoorSent && t >= MAIN_OPEN_DOOR_MS) { sendOpenTurn(MAIN_OPEN_STEP_MS); out.send(VibTuning.openDoor()); }
+                if (t >= MAIN_OPENING_MS) afterOpen();
+                return;
+            }
             if (!stepReturned && t >= 1000) { out.send(OutputCmd.step(-OPEN_STEPS, STEP_INTERVAL_MS)); stepReturned = true; }
             if (t >= OPENING_MS) afterOpen();
             return;
@@ -568,12 +901,12 @@ public final class GameEngine {
             if (seen) suspicion += SEEN_GAIN * s;
             else if (lightNoticed) suspicion += LIGHT_GAIN * s;   // 빛만 들킴: 천천히 (§5.3.2)
             suspicion = clamp(suspicion);
+            if (staging()) stageTick(s, dt);   // 메인 금고 DRILL·BLOW·PICK (유리 파손으로 판이 끝날 수 있음)
             if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
         }
 
         if (mode == Mode.RADIO) radioTick();
         if (mode == Mode.KEYPAD && now - keypadLastMs >= (demo ? DEMO_KEYPAD_IDLE_MS : KEYPAD_IDLE_MS)) leaveToMap();
-        if (stethoUntilMs != 0 && now >= stethoUntilMs) { stethoUntilMs = 0; updateVib(); }
         for (int i = noises.size() - 1; i >= 0; i--) if (now - noises.get(i).t > NOISE_SHOW_MS) noises.remove(i);
 
         if (phase == Phase.ESCAPE && nearest < CATCH_PX) finish(Outcome.CAUGHT);
@@ -669,8 +1002,7 @@ public final class GameEngine {
     }
 
     private void noise(String r, float x, float y, int radius) {
-        noises.add(new Noise(r, x, y, radius, now));
-        if (demo) return;   // 데모 경비원은 대본대로만 움직인다: 소음은 화면·소리로만 (§5.14)
+        noises.add(new Noise(r, x, y, radius, now));   // 데모 경비원도 보통 판처럼 소리를 들으러 온다 (12/09, 조용하면 대본대로)
         for (int i = 0; i < guardCount; i++) guards[i].onNoise(r, x, y, radius, now);
     }
 
@@ -709,6 +1041,7 @@ public final class GameEngine {
     }
 
     private void setMode(Mode m, MapData.Obj f) {
+        drillRelease();   // 금고 화면을 나가면 드릴을 뺀다 (관통 뒤 제때면 성공으로 침). mode를 바꾸기 전에: 소음 자리가 금고라서
         mode = m; focus = f; modeStartMs = now;
         // 화면이 바뀌면 누르고 있던 버튼은 잊는다: 금고에서 아래로 나오거나 키패드 셋째 키가 방향이어도
         // 맵에서 걷지 않게 (걸으려면 맵에서 새로 누름)
@@ -734,6 +1067,7 @@ public final class GameEngine {
         int n = 0;
         for (int v : locks[idx].entered) if (v >= 0) n++;
         digitIndex = Math.min(n, locks[idx].code.length - 1);
+        stageStartMs = now;   // 단계는 그대로, 화면에 다시 들어온 때부터 (카메라 연출, 데모 자동 입김)
         setMode(Mode.SAFE, o);
     }
 
@@ -832,9 +1166,8 @@ public final class GameEngine {
     private void afterOpen() {
         int idx = lockIndex;
         if (idx == 0) {
-            stethoOwned = true;
-            stethoLeft = STETHO_COUNT;
-            showToast("Grandfather's stethoscope! UP to use");
+            toolsOwned = true;   // 메인 금고의 드릴·철사 (진행 순서는 그대로: 작은 금고 → 키패드 → 메인 금고)
+            showToast("Grandfather's tool roll: a drill and picks");
             if (!KEYPAD_ENABLED) openKeypad();
         } else if (idx == 1) {
             openKeypad();
@@ -872,7 +1205,7 @@ public final class GameEngine {
         phase = p;
         phaseStartMs = now;
         if (p == Phase.INTRO) { introShot = 0; shotStartMs = now; }
-        if (p != Phase.PLAYING && p != Phase.ESCAPE) centerDownMs = -1;
+        if (p != Phase.PLAYING && p != Phase.ESCAPE) { centerDownMs = -1; drillOn = false; }
         updateVib();
     }
 
@@ -911,11 +1244,9 @@ public final class GameEngine {
             lockIndex = 0; digitIndex = 0;
             mode = Mode.SAFE;
             timeLeftMs = difficulty.timeLimitSec * 1000L;
-            stethoLeft = STETHO_COUNT;
             guard.reset();
         }
         suspicion = 0;
-        stethoUntilMs = 0;
         stats = new Stats();
         outcome = Outcome.NONE; score = 0; rankEntry = false; initials.setLength(0);
         hintText = null; hintUntilMs = 0; breathReadyAtMs = 0;
@@ -944,7 +1275,7 @@ public final class GameEngine {
         gained.clear(); revealed.clear(); noises.clear(); keyEntered.clear(); grids.clear();
         MapData.Obj st = map.get("player_start");
         room = st.room; px = st.x; py = st.y; facing = 3; moving = false;
-        keypadOpen = false; stethoOwned = false; stethoLeft = 0;
+        keypadOpen = false; toolsOwned = false;
         focus = null; toast = null; patrolShowUntilMs = 0; doorFadeMs = -1000000;
         lockIndex = 0; digitIndex = 0;
         mode = Mode.MAP;
@@ -958,7 +1289,42 @@ public final class GameEngine {
         buildPatrolSegs();
         demoPassStarted = demoPassDone = demoChase = false;
         tutText = null; tutObjId = null; tutStep = 0;
+        newMainStages(r);
         if (demo) setUpDemo();
+    }
+
+    /** 메인 금고 4단계의 판 시작 값. 난수는 모두 판 시드에서 (기존 값들을 다 뽑은 뒤에 이어서 뽑으므로 정답·힌트는 예전과 같다). */
+    private void newMainStages(Random r) {
+        mainStage = SafeStage.DRILL;
+        stageStartMs = now;
+        drillOn = drillThrough = false;
+        drillProgress = 0; drillHeat = 0; drillRunMs = 0; drillThroughMs = 0; glassBreaks = 0;
+        int d = di();
+        drillZoneW = DRILL_ZONE_W[d];
+        drillZoneC = 0.5f; drillSwing = DRILL_ZONE_SWING[d]; drillPeriodMs = DRILL_ZONE_PERIOD_MS[d];
+        drillPhaseA = (float) (r.nextFloat() * 2 * Math.PI); drillPhaseB = (float) (r.nextFloat() * 2 * Math.PI);
+        drillLockUntilMs = -1;
+        int n = PICK_WIRES[d];
+        pickAngles = new int[n];
+        for (int i = 0; i < n; i++) {
+            boolean ok;
+            do {
+                pickAngles[i] = CODE_MIN + r.nextInt(CODE_MAX - CODE_MIN + 1);
+                ok = true;
+                for (int k = 0; k < i; k++) if (Math.abs(pickAngles[i] - pickAngles[k]) < PICK_MIN_GAP) ok = false;
+            } while (!ok);
+        }
+        drillRnd = new Random(r.nextLong());
+        if (demo) {   // 데모: 구간은 넓고 자리 고정, 철사 각도 고정
+            drillZoneW = DEMO_DRILL_ZONE_W; drillZoneC = DEMO_DRILL_ZONE_C;
+            drillSwing = DEMO_DRILL_ZONE_SWING; drillPeriodMs = DEMO_DRILL_ZONE_PERIOD_MS; drillPhaseA = 0; drillPhaseB = 0;
+            pickAngles = DEMO_PICK_ANGLES.clone();
+        }
+        drillRate = nextDrillRate();
+        brushCount = 0; lastBrushBtn = 0; chipsClearMs = -1;
+        wireAngles = NO_WIRES; wireIndex = 0; pickAttempts = 0; pickTurn = 0; pickAttemptAtMs = -1;
+        pickHistAngles = NO_HIST; pickHistTurn = NO_WIRES;
+        relockOpen = false; relockAtMs = -1; openDoorSent = false;
     }
 
     // =====================================================================
@@ -967,18 +1333,19 @@ public final class GameEngine {
 
     /**
      * 대본: 손전등 끄기 → 경비원이 복도를 한 번 돌고 감 → 손전등 켜기 → 경비원 책상 무전기(다이얼로 주파수) → 가족사진(먼지, 입김) →
-     * 창고 → 나무 상자 위 메모(키패드 순서) → 안쪽 문 키패드 → 메인 금고 숫자 1개 → 경보, 창고·복도를 지나 출구로.
-     * 보드 장치를 모두 한 번씩 쓴다 (§5.14 표). 작은 금고(작업실)는 대본 밖이고 청진기는 처음부터 갖고 있다.
-     * 안내 글에는 메인 금고 정답도 키패드 순서도 넣지 않는다 (게임 안 힌트로 안내).
+     * 창고 → 나무 상자 위 메모(키패드 순서) → 안쪽 문 키패드 → 메인 금고 4단계 (드릴 → 쇳가루 → 철사 2개 → 숫자 1개, 틱 길이로) →
+     * 경보, 창고·복도를 지나 출구로.
+     * 보드 장치를 모두 한 번씩 쓴다 (§5.14 표). 작은 금고(작업실)는 대본 밖이고 연장 주머니는 처음부터 갖고 있다.
+     * 안내 글에는 메인 금고 정답도 철사 각도도 키패드 순서도 넣지 않는다 (게임 안 힌트와 손끝으로 안내).
      */
     private void setUpDemo() {
-        stethoOwned = true; stethoLeft = STETHO_COUNT;
+        toolsOwned = true;
         // 키패드 순서 쪽지: 보통 판에서는 작업실 공구함(먼지)에 있지만, 데모는 가는 길에 있는 창고 메모(손전등만 켜면 보임)에도 둔다
         MapHints.Hint order = null;
         for (MapHints.Hint h : hintSlots.values()) if (h.kind == HintKind.ORDER) order = h;
         if (order != null) hintSlots.put(DEMO_KEY_OBJ, new MapHints.Hint(DEMO_KEY_OBJ, "K", HintKind.ORDER, order.memo, order.text, true, -1));
         timeLeftMs = DEMO_TIME_SEC * 1000L;
-        locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P1);   // 가장 또렷한 진동
+        locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P4);   // 틱 길이로만 (12/08 결정. 예전에는 P1)
         hintSlots.put(DEMO_CLUE_OBJ, new MapHints.Hint(DEMO_CLUE_OBJ, "M", HintKind.RANGE,
                 "M " + DEMO_HINT_LO + "-" + DEMO_HINT_HI, DEMO_HINT_LO + " ~ " + DEMO_HINT_HI, true, 0));
         // 경비원: 작업실 문 옆에 서 있다가(순찰 안 함) 대본에 따라 움직인다
@@ -1023,12 +1390,12 @@ public final class GameEngine {
         boolean corridor = DEMO_PASS_ROOM.equals(room), storage = "storage".equals(room);
         String back = storage ? "s_to_corr" : "vault".equals(room) ? "v_keypad" : "w_to_corr";   // 복도 쪽으로 나가는 문
         if (phase == Phase.ESCAPE) {
-            if ("vault".equals(room)) tut(23, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
-            else if (storage) tut(24, "Keep running: LEFT door\nto the corridor", "s_to_corr");
-            else if (corridor) tut(25, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
-            else tut(25, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
+            if ("vault".equals(room)) tut(28, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
+            else if (storage) tut(29, "Keep running: LEFT door\nto the corridor", "s_to_corr");
+            else if (corridor) tut(30, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
+            else tut(30, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
         } else if (mode == Mode.OPENING) {
-            if (lockIndex == 2) tut(22, "The safe is open:\nGrandfather's ledger!", null);
+            if (lockIndex == 2) tut(27, "The safe is open:\nGrandfather's ledger!", null);
             else if (lockIndex == 1) tut(18, "Code accepted:\nthe inner door unlocks", null);
             else tut(goal, "The small safe is open", null);
         } else if (!demoPassStarted) {
@@ -1055,7 +1422,7 @@ public final class GameEngine {
             tut(17, "Press the 3 keys in the note's order.\nWorn keys shine in your light", null);
         } else if (mode == Mode.SAFE) {
             if (lockIndex != 2) tut(goal, "This is the small safe.\nPress DOWN to step back", null);
-            else tut(21, "Turn the dial slowly and feel\nthe vibration. Then CENTER to confirm", null);
+            else demoSafeStep();
         } else if (keypadOpen) {
             if ("vault".equals(room)) {
                 if ("safe_main".equals(nearId)) tut(20, "Press CENTER\nto crack the main safe", "safe_main");
@@ -1066,7 +1433,7 @@ public final class GameEngine {
         } else if (!radio) {
             if (!corridor) tut(4, "Go back to the corridor:\nthe guard's desk is at the top left", back);
             else if (DEMO_RADIO_OBJ.equals(nearId)) tut(5, "Press CENTER\nto pick up the guard's radio", DEMO_RADIO_OBJ);
-            else tut(4, "Walk to the guard's desk\nat the top left of the corridor", DEMO_RADIO_OBJ);
+            else tut(4, "Walk with the arrow buttons to the\nguard's desk, top left of the corridor", DEMO_RADIO_OBJ);
         } else if (!clue) {
             if (!corridor) tut(7, "Go back to the corridor\nand find the photo table", back);
             else if (DEMO_CLUE_OBJ.equals(nearId)) tut(8, "Press CENTER\nto inspect the photo", DEMO_CLUE_OBJ);
@@ -1081,6 +1448,29 @@ public final class GameEngine {
             else if (!storage) tut(15, "Wrong room: go back\nto the corridor", back);
             else if ("s_keypad".equals(nearId)) tut(16, "Press CENTER\nto use the keypad", "s_keypad");
             else tut(15, "Walk to the inner door\nat the TOP of the room", "s_keypad");
+        }
+    }
+
+    /** 메인 금고 4단계의 안내 (21~26). 정답·각도·구간 자리는 말하지 않는다. */
+    private void demoSafeStep() {
+        switch (mainStage) {
+            case DRILL:
+                if (drillProgress >= DRILL_BLUR_FROM) tut(22, "Watch the MOTOR on the board:\nwhen it races, LET GO at once", null);
+                else if (glassBreaks > 0) tut(21, "Too late: the glass cracked.\nDrill again and let go sooner", null);
+                else if (drillLocked()) tut(21, "Too hot: the drill stopped.\nWait for it to cool, then hold CENTER", null);
+                else tut(21, "Hold CENTER to drill. Keep turning\nthe dial to follow the moving green", null);
+                break;
+            case BLOW:
+                tut(23, "Metal dust covers the hole.\nBREATHE on it, or tap LEFT / RIGHT", null);
+                break;
+            case PICK:
+                if (relockOpen) tut(25, "Click! The relocker lets go.\nNow the main dial will turn", null);
+                else if (pickAttempts == 0) tut(24, "Turn the dial to aim the wire,\nCENTER to test it", null);
+                else tut(24, "Higher ting, longer bar, more MOTOR\nturn = closer. Reach SET to lock it", null);
+                break;
+            default:
+                tut(26, "Turn the dial slowly: the ticks get\nlonger near the number. Then CENTER", null);
+                break;
         }
     }
 
@@ -1111,6 +1501,8 @@ public final class GameEngine {
     }
 
     private void pause() {
+        drillRelease();          // 멈추면 드릴을 뺀다 (늦게 놓은 것이면 유리가 깨지고, 그걸로 판이 끝날 수 있음)
+        if (!inPlay()) return;
         pausedFrom = phase;
         pausedAtMs = now;
         java.util.Arrays.fill(held, false);
@@ -1118,17 +1510,20 @@ public final class GameEngine {
         enter(Phase.PAUSED);
     }
 
+    /** 화면에 내보내는 연출 시계용: 일시정지 중에는 멈춘 시각 (다시 시작하면 shiftClock이 그만큼 민다). */
+    private long clock() { return phase == Phase.PAUSED ? pausedAtMs : now; }
+
     private void resume() {
         phase = pausedFrom;   // 상태는 그대로, 타이머만 다시 흐름
         shiftClock(now - pausedAtMs);
         updateVib();
     }
 
-    /** 시각으로 저장한 마감·시작을 멈춘 시간만큼 뒤로 (청진기, 키패드 무입력, 무전, 경비원 추격 등). */
+    /** 시각으로 저장한 마감·시작을 멈춘 시간만큼 뒤로 (키패드 무입력, 무전, 경비원 추격 등). */
     private void shiftClock(long d) {
         if (d <= 0) return;
-        if (stethoUntilMs != 0) stethoUntilMs += d;
         if (hintUntilMs != 0) hintUntilMs += d;
+        if (drillLockUntilMs >= 0) drillLockUntilMs += d;
         modeStartMs += d;
         keypadLastMs += d;
         if (radioHoldMs >= 0) radioHoldMs += d;
@@ -1138,6 +1533,10 @@ public final class GameEngine {
         if (dustStartMs >= 0) dustStartMs += d;
         if (breathReadyAtMs != 0) breathReadyAtMs += d;
         doorFadeMs += d; lastBumpMs += d; lastDialNoiseMs += d;
+        stageStartMs += d; drillThroughMs += d;
+        if (chipsClearMs >= 0) chipsClearMs += d;
+        if (pickAttemptAtMs >= 0) pickAttemptAtMs += d;
+        if (relockAtMs >= 0) relockAtMs += d;
         for (Noise z : noises) z.t += d;
         for (MapGuard g : guards) if (g != null) g.shiftClock(d);
     }
@@ -1150,14 +1549,37 @@ public final class GameEngine {
 
     private void finish(Outcome o) {
         outcome = o;
-        stethoUntilMs = 0;
         boolean clear = o == Outcome.CLEAR;
         score = score(opened(), clear, (int) (timeLeftMs / 1000), mapMode ? (int) (escapeLeftMs / 1000) : 0, stats.escaped,
-                Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount, stats.stethoUsed);
+                Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount);
         rankEntry = !demo && ranking.qualifies(score);   // 데모 기록은 랭킹에 넣지 않음
         initials.setLength(0);
+        // 맵 버전은 결과 화면 앞에 엔딩 컷 (EndingScript). 금고만 버전은 바로 결과
+        boolean ending = mapMode && ENDING_ENABLED;
+        if (ending) {
+            // 성공은 리드인 뒤에 첫 장면 (문을 밀고 나가며 화면이 닫힘). 성공 피에조는 DAWN이 시작될 때 (nextEndShot)
+            endShot = 0; endShotStartMs = now + EndingScript.leadInMs(o); endInputAtMs = endShotStartMs + ENDING_INPUT_GUARD_MS;
+            endStingSent = !clear;
+            enter(Phase.ENDING);
+        } else enter(Phase.RESULT);
+        if (!(ending && clear)) out.send(OutputCmd.piezo(clear ? Sound.CLEAR : o == Outcome.CAUGHT ? Sound.SIREN : Sound.FAIL));
+    }
+
+    /** 엔딩을 건너뛰거나 다 봄 → 결과 화면. 성공 피에조를 아직 안 냈으면 (DAWN 전에 건너뜀) 여기서. */
+    private void endToResult() {
+        if (!endStingSent) { endStingSent = true; out.send(OutputCmd.piezo(Sound.CLEAR)); }
         enter(Phase.RESULT);
-        out.send(OutputCmd.piezo(clear ? Sound.CLEAR : o == Outcome.CAUGHT ? Sound.SIREN : Sound.FAIL));
+    }
+
+    /** 엔딩 다음 장면. 마지막 장면이면 결과 화면. */
+    private void nextEndShot() {
+        if (endShot + 1 >= EndingScript.of(outcome).length) { endToResult(); return; }
+        if (now < endShotStartMs) return;   // 리드인 중
+        endShot++; endShotStartMs = now;
+        if (outcome == Outcome.CLEAR && endShot == EndingScript.CLEAR_STING_SHOT && !endStingSent) {   // 안도하는 장면(DAWN)에서 성공음
+            endStingSent = true;
+            out.send(OutputCmd.piezo(Sound.CLEAR));
+        }
     }
 
     private void resultPress(int id) {
@@ -1173,7 +1595,7 @@ public final class GameEngine {
     }
 
     private void saveRank() {
-        int flags = (stats.hintCount > 0 ? 1 : 0) | (stats.stethoUsed > 0 ? 2 : 0) | (difficulty.ordinal() << 3)
+        int flags = (stats.hintCount > 0 ? 1 : 0) | (difficulty.code << 3)   // bit1(예전 청진기)은 형식 호환으로 자리만 남기고 늘 0
                 | (mapMode ? 1 << 5 : 0) | (stats.escaped ? 1 << 6 : 0);
         int clearSec = outcome == Outcome.CLEAR ? (int) Math.min(0xFFFE, stats.playMs / 1000) : 0xFFFF;
         ranking.add(new Ranking.Entry(initials.toString(), opened(), clearSec, Math.round(stats.maxSuspicion), flags, score));
@@ -1185,19 +1607,16 @@ public final class GameEngine {
 
     /** 점수 (§6, 잠정). 금고만 버전은 escapeLeftSec=0, escaped=false. */
     public static int score(int opened, boolean clear, int timeLeftSec, int escapeLeftSec, boolean escaped,
-                            int maxSuspicion, int wrong, int keypadWrong, int hints, int stetho) {
+                            int maxSuspicion, int wrong, int keypadWrong, int hints) {
         int s = opened * 1000 + (escaped ? 1000 : 0)
                 + (clear ? timeLeftSec * 5 + escapeLeftSec * 10 : 0)
                 + (100 - maxSuspicion) * 3
-                - wrong * 30 - keypadWrong * 30 - hints * 100 - stetho * 50;
+                - wrong * 30 - keypadWrong * 30 - hints * 100;
         return Math.max(0, Math.min(65535, s));
     }
 
-    /** 의심도 범위. 데모는 DEMO_SUSPICION_MAX까지만 (게이지는 오르지만 탈출 전에는 잡히지 않음). */
-    private float clamp(float v) {
-        float max = demo ? DEMO_SUSPICION_MAX : 100;
-        return v < 0 ? 0 : v > max ? max : v;
-    }
+    /** 의심도 범위 0..100. 데모도 같다 (12/09: 발표에서 잡히는 장면도 보여 줄 수 있게). */
+    private float clamp(float v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
 
     // =====================================================================
     // 보드 출력 (§8.2)
@@ -1207,11 +1626,12 @@ public final class GameEngine {
         int led = 0;
         if (inPlay()) {
             if (mapMode) {
-                if (phase == Phase.ESCAPE || seen || watchingNow()) led = blink(250) ? 0xFF : 0;
+                boolean alarm = mainOpening() && now - modeStartMs >= MAIN_OPEN_ALARM_MS;   // 장부를 꺼내자 경보
+                if (phase == Phase.ESCAPE || seen || watchingNow() || alarm) led = blink(250) ? 0xFF : 0;
                 else led = (1 << (2 * mapLevel)) - 1;
             } else if (guard.watching()) led = blink(250) ? 0xFF : 0;
             else led = (1 << (2 * guard.level())) - 1;
-        } else if (phase == Phase.RESULT && outcome == Outcome.CAUGHT) {
+        } else if ((phase == Phase.RESULT || phase == Phase.ENDING) && outcome == Outcome.CAUGHT) {
             led = blink(250) ? 0xFF : 0;
         }
         if (led != lastLed) { out.send(OutputCmd.led(led)); lastLed = led; }
@@ -1234,12 +1654,15 @@ public final class GameEngine {
                 if (mapMode) {
                     if (escapeShown()) return "E000" + two(Math.min(99, (escapeLeftMs + 999) / 1000));
                     long sec = (timeLeftMs + 999) / 1000;
-                    return "" + opened() + "0" + two(sec / 60) + two(sec % 60);
+                    // 둘째 자리: 메인 금고 화면에서는 단계 번호 1 DRILL … 4 DIAL (천공 진행도는 FND에 안 나옴), 그 밖에는 0
+                    int st = mode == Mode.SAFE && lockIndex == 2 ? mainStage.ordinal() + 1 : 0;
+                    return "" + opened() + st + two(sec / 60) + two(sec % 60);
                 }
                 long sec = (timeLeftMs + 999) / 1000;
                 int digit = Math.min(digitIndex, locks[lockIndex].code.length - 1);
                 return "" + (lockIndex + 1) + (digit + 1) + two(sec / 60) + two(sec % 60);
             }
+            case ENDING:
             case RESULT: return String.valueOf(1000000 + Math.min(score, 999999)).substring(1);
             default: return "000000";
         }
@@ -1267,6 +1690,8 @@ public final class GameEngine {
                 return new String[] { l1, l2 };
             }
             case PAUSED: return new String[] { "PAUSED", "C:GO D:RE L:MENU" };
+            case ENDING: return new String[] { (outcome == Outcome.CLEAR ? "THE END" : outcome.name()) + "  " + (endShot + 1) + "/" + EndingScript.of(outcome).length,
+                    "C:NEXT  D:SKIP" };
             case RESULT: {
                 String l2 = rankEntry ? "NAME: " + initials + currentLetter() : "CENTER: TITLE";
                 return new String[] { outcome.name() + "  " + score, l2 };
@@ -1279,8 +1704,14 @@ public final class GameEngine {
     private String[] mapLcd() {
         if (phase == Phase.ESCAPE) return new String[] { "!! ALARM !!", "RUN TO EXIT" };
         switch (mode) {
-            case OPENING: return new String[] { locks[lockIndex].name + "  OPEN!", susBar() };
+            case OPENING: {
+                if (!mainOpening()) return new String[] { locks[lockIndex].name + "  OPEN!", susBar() };
+                long t = now - modeStartMs;
+                return new String[] { "M  OPEN!", t >= MAIN_OPEN_ALARM_MS ? "!! ALARM !!" : t >= MAIN_OPEN_LEDGER_MS ? "THE LEDGER!"
+                        : t >= MAIN_OPEN_DOOR_MS ? "DOOR OPENS" : t >= MAIN_OPEN_WHEEL_MS ? "TURN THE WHEEL" : "BOLTS BACK" };
+            }
             case SAFE: {
+                if (staging()) return stageLcd();
                 Lock l = locks[lockIndex];
                 String h = safeHint(l);
                 return new String[] { l.name + " " + enteredText() + (h.isEmpty() ? "" : " " + h), susBar() };
@@ -1311,6 +1742,22 @@ public final class GameEngine {
                 String l1 = memos.isEmpty() ? "NO CLUE YET" : memos.get((int) ((now / HINT_CYCLE_MS) % memos.size())).memo;
                 return new String[] { l1, susBar() };
             }
+        }
+    }
+
+    /** 메인 금고 DRILL·BLOW·PICK의 LCD. 천공 진행도는 DRILL_BLUR_FROM 뒤로 숨긴다 (화면 게이지와 같이: 스텝모터를 보고 놓아야 함). */
+    private String[] stageLcd() {
+        switch (mainStage) {
+            case DRILL: {
+                String pct = drillProgress >= DRILL_BLUR_FROM ? "??" : two((int) (drillProgress * 100));
+                return new String[] { "M DRILL  " + pct + "%" + (glassBreaks > 0 ? " G" + Math.min(9, glassBreaks) : ""), susBar() };
+            }
+            case BLOW: {
+                long wait = (breathReadyAtMs - now + 999) / 1000;
+                return new String[] { "M BLOW THE DUST", wait > 0 ? "BREATH " + wait + "s L/R" : "BREATHE  or L/R" };
+            }
+            default:
+                return new String[] { relockOpen ? "M RELOCK OPEN" : "M PICK  " + Math.min(wireIndex + 1, pickAngles.length) + "/" + pickAngles.length, susBar() };
         }
     }
 
@@ -1406,14 +1853,23 @@ public final class GameEngine {
             r.guardLevel = playing ? guard.level() : 0;
             r.watching = playing && guard.watching();
         }
-        r.stethoActive = stethoActive();
-        r.stethoLeft = stethoLeft;
-        r.stethoFrac = r.stethoActive ? (stethoUntilMs - now) / (float) STETHO_DURATION_MS : 0;
         r.hintText = hintText;
         r.readyLeftMs = phase == Phase.READY ? Math.max(0, READY_MS - (now - phaseStartMs)) : 0;
         r.phaseMs = now - phaseStartMs;
         if (phase == Phase.INTRO) { r.introShot = introShot; r.introShotMs = now - shotStartMs; }
-        r.openingFrac = mode == Mode.OPENING ? Math.min(1f, (now - modeStartMs) / (float) OPENING_MS) : 0;
+        r.safeStage = SafeStage.DIAL;
+        r.wireAngles = NO_WIRES;
+        r.pickAttemptMs = NO_ATTEMPT_MS;
+        if (mode == Mode.OPENING) {
+            r.openingTotalMs = mainOpening() ? MAIN_OPENING_MS : OPENING_MS;
+            r.openingMs = Math.min(r.openingTotalMs, clock() - modeStartMs);
+            r.openingFrac = r.openingMs / (float) r.openingTotalMs;
+        }
+        if (phase == Phase.ENDING) {
+            r.endShot = endShot; r.endShotMs = Math.max(0, now - endShotStartMs);
+            r.endLeadMs = Math.max(0, endShotStartMs - now);
+            r.endNoHints = stats.hintCount == 0 && outcome == Outcome.CLEAR;
+        }
         r.outcome = outcome; r.score = score;
         r.rankEntry = rankEntry; r.initials = initials.toString(); r.currentLetter = currentLetter();
         r.ranking = new ArrayList<Ranking.Entry>(ranking.entries());
@@ -1421,8 +1877,6 @@ public final class GameEngine {
         r.hintsUsed = stats.hintCount; r.escaped = stats.escaped;
         r.breathWaitMs = inPlay() ? Math.max(0, breathReadyAtMs - now) : 0;
         r.wrongs = stats.wrongCount + stats.keypadWrong; r.violations = stats.caughtCount;
-        r.stethoNear = r.stethoActive && dialing() && !watchingNow() && locks != null && !locks[lockIndex].keypad
-                ? Math.min(1f, profile().duty(distance()) / 45f) : 0;
         if (mapMode && room != null) mapSnapshot(r);
         return r;
     }
@@ -1462,7 +1916,7 @@ public final class GameEngine {
         r.seen = seen;
         r.escape = escapeShown();
         r.escapeLeftMs = escapeLeftMs;
-        r.stethoOwned = stethoOwned; r.keypadOpen = keypadOpen;
+        r.toolsOwned = toolsOwned; r.keypadOpen = keypadOpen;
         r.toast = toast != null && now < toastUntilMs ? toast : null;
         r.fade = Math.max(0, 1 - (now - doorFadeMs) / (float) DOOR_FADE_MS);
         if (mode == Mode.MAP) {
@@ -1493,6 +1947,7 @@ public final class GameEngine {
             }
         }
         if (locks != null) r.safeName = lockIndex == 2 ? "safe_main" : "safe_small";
+        if (lockIndex == 2 && (mode == Mode.SAFE || mode == Mode.OPENING) && (inPlay() || phase == Phase.PAUSED)) stageSnapshot(r);
         for (MapHints.Hint h : hintSlots.values()) if (h.real) r.hintsTotal++;
         if (mode == Mode.KEYPAD) {
             r.keypadEntered = new int[keyEntered.size()];
@@ -1522,7 +1977,39 @@ public final class GameEngine {
         }
     }
 
+    /** 메인 금고 화면(1인칭 3D 장면)의 단계 상태. */
+    private void stageSnapshot(RenderSnapshot r) {
+        r.mainSafe = true;
+        r.safeStage = mainStage;
+        r.stageMs = clock() - stageStartMs;
+        r.drillOn = drillOn;
+        r.drillPressure = drillPressure();
+        float c = drillZoneCenter();
+        r.drillZoneLo = c - drillZoneW / 2; r.drillZoneHi = c + drillZoneW / 2;
+        r.drillBand = drillBand();
+        r.drillProgress = drillProgress;
+        float blur = (drillProgress - DRILL_BLUR_FROM) / DRILL_BLUR_SPAN;
+        r.drillBlur = blur < 0 ? 0 : blur > 1 ? 1 : blur;
+        r.drillThrough = drillThrough;
+        r.drillHeat = drillHeat;
+        r.drillLocked = drillLocked();
+        r.drillLockFrac = !drillLocked() ? 0 : Math.max(Math.max(0, drillLockUntilMs - now) / (float) drillLockMs(),
+                Math.max(0, drillHeat - DRILL_UNLOCK_HEAT) / (1 - DRILL_UNLOCK_HEAT));
+        r.glassBreaks = glassBreaks;
+        r.chipsAlpha = chipsAlpha();
+        r.brushCount = brushCount; r.brushNeeded = BLOW_BRUSH_PRESSES;
+        r.wireCount = pickAngles.length; r.wireIndex = wireIndex;
+        r.wireAngles = wireAngles;
+        r.pickAttempts = pickAttempts; r.pickTurn = pickTurn;
+        r.pickSetTurn = 1 - PICK_TOL[di()] / (float) PICK_RANGE;
+        r.pickHistAngles = pickHistAngles; r.pickHistTurn = pickHistTurn; r.pickHistCount = pickHistAngles.length;
+        if (pickAttemptAtMs >= 0) r.pickAttemptMs = clock() - pickAttemptAtMs;
+        r.relockOpen = relockOpen;
+    }
+
     // 테스트용
+    int[] pickAnglesForTest() { return pickAngles; }
+    float drillRateForTest() { return drillRate; }
     Lock lockForTest(int i) { return locks[i]; }
     CycleGuard guardForTest() { return guard; }
     MapGuard mapGuardForTest() { return guards[0]; }

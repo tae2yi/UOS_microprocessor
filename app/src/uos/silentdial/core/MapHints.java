@@ -36,8 +36,7 @@ public final class MapHints {
 
     /** 난이도별 자리 채우는 순서 (§5.9 표). [난이도][0=S1, 1=M] */
     private static final HintKind[][][] KINDS = {
-            { { HintKind.RANGE, HintKind.DIGIT }, { HintKind.RANGE, HintKind.DIGIT } },
-            { { HintKind.RANGE, HintKind.DIGIT }, { HintKind.RANGE, HintKind.RELATION } },
+            { { HintKind.RANGE, HintKind.DIGIT }, { HintKind.RANGE, HintKind.DIGIT } },         // EASY
             { { HintKind.EXCLUDE, HintKind.RANGE }, { HintKind.RELATION, HintKind.EXCLUDE } },   // HARD (예전 EXTREME 줄)
     };
 

@@ -76,6 +76,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final Overlay overlay;
     private final Stage stage = new Stage();
     private final IntroMovie movie;
+    private int tSheet, sheetVer, sheetW = 1, sheetH = 1;   // 엔딩 편지의 글씨 판 (Stage.Sheet), 0 = 아직 없음
     private final MapScene mapScene;
     private final GLPainter painter = new GLPainter();
 
@@ -96,6 +97,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private float shownAngle = 0, gray = 0, dark = 0, beam = 0, red = 0, lightOn = 1;
     private long lastFrame;
     private final SafeFx safeFx = new SafeFx();
+    private Safe3D safe3d;             // 메인 금고 1인칭 3D 장면 (못 만들면 null → 2D 금고 그림)
+    private final Safe3DHud safeHud = new Safe3DHud();
+    private int safe3dFrames, safe3dDraws;
 
     // GL 상태 캐시 (같은 값은 다시 보내지 않음)
     private int boundTex0 = -1;
@@ -119,11 +123,34 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             public void volume(float v) { movie.volume(v); }
             public void play(String asset, long startMs) { movie.play(asset, startMs); }
             public void seek(long ms) { movie.seek(ms); }
+            public void pause() { movie.pause(); }
+            public void resume() { movie.resume(); }
             public void stop() { movie.stop(); }
             public long positionMs() { return movie.positionMs(); }
             public boolean ready() { return movie.ready(); }
-            public boolean failed() { return movie.failed(); }
+            public boolean failed(String asset) { return movie.failed(asset); }
             public void draw(float alpha) { movie.draw(alpha); quadPtr = false; boundTex0 = -1; }
+        });
+        // 엔딩 편지의 글씨 판: 텍스처 하나에 한 번 올리고 조각만 잘라 그린다 (타이핑하는 동안 다시 올리지 않음)
+        stage.setSheet(new Stage.Sheet() {
+            public void load(Bitmap b, int version) {
+                if (tSheet != 0 && version == sheetVer) return;
+                if (tSheet == 0) tSheet = texture(b);
+                else { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tSheet); GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0); }
+                boundTex0 = -1;
+                sheetVer = version; sheetW = b.getWidth(); sheetH = b.getHeight();
+            }
+            public void draw(float sx, float sy, float sw, float sh, float x, float y, float w, float h, float alpha) {
+                if (tSheet == 0 || sw <= 0 || sh <= 0) return;
+                useTex(tSheet, alpha, 0, 0, 1, 1, 1);
+                float u0 = sx / sheetW, v0 = sy / sheetH, u1 = (sx + sw) / sheetW, v1 = (sy + sh) / sheetH;
+                quad.clear();
+                quad.put(x).put(y).put(u0).put(v0);
+                quad.put(x + w).put(y).put(u1).put(v0);
+                quad.put(x).put(y + h).put(u0).put(v1);
+                quad.put(x + w).put(y + h).put(u1).put(v1);
+                submit();
+            }
         });
         this.mapScene = map != null ? new MapScene(map) : null;
     }
@@ -138,7 +165,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform2f(texProg.u("uScreen"), 800, 1280);
         GLES20.glUniform1i(texProg.u("uTex"), 0);
         movie.init();
-        stage.restart();   // 새 GL 문맥: 인트로 중이었으면 영상을 그 장면부터 다시
+        tSheet = 0;        // 글씨 판 텍스처도 새 문맥에서는 없음 → 편지 컷이 다시 올림
+        stage.restart();   // 새 GL 문맥: 컷신(인트로·엔딩) 중이었으면 영상을 그 장면부터 다시
         fxProg = new Prog(Shaders.VS, Shaders.FS_FX, "aPos", "aUV");
         personProg = new Prog(Shaders.VS_P, Shaders.FS_PERSON, "aPos", "aUV");
         batchProg = new Prog(Shaders.VS_B, Shaders.FS_B, "aPos", "aUV", "aCol");
@@ -198,7 +226,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                 tex("bg_room_" + r); tex("bg_room_" + r + "_n"); tex("bg_room_" + r + "_z"); tex("bg_room_" + r + "_a");
             }
             for (String n : new String[] { "ui_icon_inspect", "ui_icon_safe", "ui_icon_keypad", "ui_icon_exit",
-                    "ui_icon_alert", "ui_icon_question", "ui_icon_stetho", "fx_smudge" }) tex(n);
+                    "ui_icon_alert", "ui_icon_question", "fx_smudge" }) tex(n);
             // 3D 캐릭터 (없거나 잘못됐으면 스프라이트)
             if (GameConfig.GFX_MODELS && depthRb != 0 && nfbo != 0 && zfbo != 0) {
                 try {
@@ -209,6 +237,10 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             }
             if (!models.containsKey("player")) { tex("spr_player"); tex("spr_player_n"); }
             if (!models.containsKey("guard")) { tex("spr_guard"); tex("spr_guard_n"); }
+            // 메인 금고 3D 장면 (assets/model/safe_main.sds, 없으면 코드로 만든 대체 메시). 메시·아틀라스를 여기서 한 번에 올린다
+            safe3d = new Safe3D();
+            if (!safe3d.init(assets)) safe3d = null;
+            boundTex0 = -1;
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
@@ -285,8 +317,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         float k = 1 - (float) Math.exp(-dt * 8);
         lightOn += ((s.lightCovered ? 0 : 1) - lightOn) * (1 - (float) Math.exp(-dt * 14));
-        boolean mapView = mapScene != null && mapScene.handles(s, now);
-        boolean safeScene = !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
+        boolean staged = Stage.handles(s);   // 메뉴·컷신·맵 버전 결과 화면: 배경을 Stage가 그림 (맵·금고 장면 아님)
+        boolean mapView = !staged && mapScene != null && mapScene.handles(s, now);
+        boolean safeScene = !staged && !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
                 || s.phase == Phase.READY || s.phase == Phase.RESULT);
 
         // 효과 세기는 부드럽게 따라감
@@ -315,11 +348,6 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         }
         if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
 
-        // 청진기 남은 시간 막대 (매 프레임 바뀌어서 글자 층 대신 사각형으로)
-        if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.stethoActive && s.mode == Mode.SAFE) {
-            drawSolid(300, 210, 200, 8, 0.25f, 0.25f, 0.25f, 0.8f);
-            drawSolid(300, 210, 200 * s.stethoFrac, 8, 0.85f, 0.75f, 0.54f, 1f);
-        }
 
         if (overlay.update(s, now, stage)) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
@@ -343,8 +371,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         if (now - statAt < 2000) return;
         float ms = (now - statAt) / (float) frames;
         if (Log.isLoggable("SilentDialFps", Log.DEBUG)) {
-            Log.d("SilentDialFps", String.format(java.util.Locale.US, "%.1f fps, frame %.1f ms (worst %d), render thread %.2f ms, %d draw calls, march=%b",
-                    1000f / ms, ms, worstMs, cpuNs / 1e6f / frames, draws, march));
+            Log.d("SilentDialFps", String.format(java.util.Locale.US, "%.1f fps, frame %.1f ms (worst %d), render thread %.2f ms, %d draw calls, march=%b%s",
+                    1000f / ms, ms, worstMs, cpuNs / 1e6f / frames, draws, march,
+                    safe3dFrames > 0 ? ", safe3d " + safe3dFrames + "/" + frames + " frames (" + safe3dDraws + " mesh draws)" : ""));
             int err = GLES20.glGetError();   // 디버그 때만 (glGetError는 드라이버를 기다리게 해서 평소엔 안 부름)
             if (err != GLES20.GL_NO_ERROR) Log.w("SilentDialFps", "GL error 0x" + Integer.toHexString(err));
         }
@@ -364,7 +393,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             Log.w(TAG, "frames too slow (" + ms + " ms): shadow march off");
             march = false; slowRuns = 0; slowMs = ms; probe = 1; probeMs = 0;
         }
-        statAt = now; frames = 0; cpuNs = 0; worstMs = 0; slowFrames = 0;
+        statAt = now; frames = 0; cpuNs = 0; worstMs = 0; slowFrames = 0; safe3dFrames = 0;
     }
 
     private void drawSafe(RenderSnapshot s, long now, float dt) {
@@ -374,6 +403,17 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         safeFx.update(s, now, dt, target);
         shownAngle = safeFx.angle;
         float fl = safeFx.flicker;
+        if (s.mainSafe && safe3d != null) {
+            // 메인 금고: 1인칭 3D 장면 (깊이 버퍼 한 패스). 셰이더·텍스처·정점 포인터를 바꾸므로 그린 뒤 캐시를 버린다
+            painter.setDim(0, 0); painter.setFlat(false, 0);
+            safe3dDraws = safe3d.draw(s, now, dt, gray, dark, lightOn, safeFx);
+            draws += safe3dDraws; safe3dFrames++;
+            quadPtr = false; boundTex0 = -1;
+            safe3d.drawOver(s, now, safeFx, painter, lightOn);
+            safe3d.pickFrame(safeHud);   // PICK 눈금 고리를 구멍·철사 방향에 맞춤
+            safeHud.draw(painter, s, now, dt, safeFx, false);
+            return;
+        }
         // 카메라: 다이얼 중심이 화면 (cx, cy), 배치 1px = 화면 z px. 배경·손잡이·효과가 모두 이 값 하나로 움직인다
         float z = safeFx.zoom, cx = safeFx.camX, cy = safeFx.camY;
         float bx = cx - SafeFx.ART_CX * z, by = cy - SafeFx.ART_CY * z, bw = SafeFx.ART_W * z, bh = SafeFx.ART_H * z;
@@ -396,6 +436,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         drawQuad(tBg, bx, by, bw, bh, 1, gray, dark + fl);
         drawRotated(tKnob, cx + safeFx.knobDx, cy + safeFx.knobDy, kd, kd, shownAngle, gray, dark + fl, 1, 1, 1, 1);
         safeFx.draw(painter, s, now);
+        if (s.mainSafe) safeHud.draw(painter, s, now, dt, safeFx, true);   // 3D를 못 쓸 때: 2D 그림 위에 단계 게이지만
     }
 
     // ------------------------------------------------------------------
@@ -538,6 +579,41 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         private void bv(float x, float y, float u, float v, float cr, float cg, float cb, float a) {
             batch.put(x).put(y).put(u).put(v).put(cr).put(cg).put(cb).put(a);
+        }
+
+        /** 색·크기·기울기가 제각각인 조각을 드로우콜 하나로 (3D 금고 장면의 입자·빛 번짐·게이지). */
+        public void sprites(float[] v, int n, boolean soft, boolean additive) {
+            if (n <= 0) return;
+            n = Math.min(n, BATCH_MAX);
+            batch.clear();
+            for (int i = 0; i < n; i++) {
+                int o = i * SPRITE;
+                float x = v[o], y = v[o + 1], hw = v[o + 2], hh = v[o + 3], rot = v[o + 4];
+                float cr = v[o + 5], cg = v[o + 6], cb = v[o + 7], a = v[o + 8];
+                float ax = hw, ay = 0, bx = 0, by = hh;   // 가로·세로 반축 (시계 방향 회전)
+                if (rot != 0) {
+                    float cs = (float) Math.cos(rot), sn = (float) Math.sin(rot);
+                    ax = hw * cs; ay = hw * sn; bx = -hh * sn; by = hh * cs;
+                }
+                float x0 = x - ax - bx, y0 = y - ay - by, x1 = x + ax - bx, y1 = y + ay - by;
+                float x2 = x - ax + bx, y2 = y - ay + by, x3 = x + ax + bx, y3 = y + ay + by;
+                bv(x0, y0, 0, 0, cr, cg, cb, a); bv(x1, y1, 1, 0, cr, cg, cb, a); bv(x2, y2, 0, 1, cr, cg, cb, a);
+                bv(x1, y1, 1, 0, cr, cg, cb, a); bv(x3, y3, 1, 1, cr, cg, cb, a); bv(x2, y2, 0, 1, cr, cg, cb, a);
+            }
+            GLES20.glUseProgram(batchProg.id);
+            GLES20.glUniform2f(batchProg.u("uScreen"), 800, 1280);
+            GLES20.glUniform1i(batchProg.u("uTex"), 0);
+            bind0(soft ? tBlob : tWhite);
+            batch.position(0); GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 32, batch);
+            batch.position(2); GLES20.glVertexAttribPointer(1, 2, GLES20.GL_FLOAT, false, 32, batch);
+            batch.position(4); GLES20.glVertexAttribPointer(2, 4, GLES20.GL_FLOAT, false, 32, batch);
+            GLES20.glEnableVertexAttribArray(2);
+            if (additive) GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, n * 6);
+            draws++;
+            if (additive) GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glDisableVertexAttribArray(2);
+            quadPtr = false;
         }
 
         public void beginRoom(MapCamera c, float sx, float sy, String depth) {

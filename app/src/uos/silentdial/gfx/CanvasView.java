@@ -44,6 +44,7 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
     private final CanvasPainter painter = new CanvasPainter();
     private final Bitmap knob, fallbackBg, fallbackOpen;
     private final SafeFx safeFx = new SafeFx();
+    private final Safe3DHud safeHud = new Safe3DHud();
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint fx = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Matrix m = new Matrix();
@@ -73,6 +74,23 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         fallbackBg = Art.safeBg();
         fallbackOpen = Art.safeOpen();
         overlay.setLogo(Art.load(assets, "ui_logo"));
+        // 엔딩 편지의 글씨 판 (영상은 없음: Stage가 정지 그림으로 같은 순서를 그림). 비트맵에서 조각만 잘라 그린다
+        stage.setSheet(new Stage.Sheet() {
+            private Bitmap sheet;
+            private final Rect src = new Rect();
+            private final RectF dst = new RectF();
+            private final Paint sp = new Paint(Paint.FILTER_BITMAP_FLAG);
+            public void load(Bitmap b, int version) { sheet = b; }
+            public void draw(float sx, float sy, float sw, float sh, float x, float y, float w, float h, float alpha) {
+                if (sheet == null || painter.c == null || sw < 1 || sh < 1) return;
+                src.set((int) sx, (int) sy, Math.round(sx + sw), Math.round(sy + sh));
+                // 조각이 정수 px로 맞춰진 만큼 화면 자리도 같이 맞춤 (글씨가 늘어나지 않게)
+                float kx = w / sw, ky = h / sh;
+                dst.set(x + (src.left - sx) * kx, y + (src.top - sy) * ky, x + (src.right - sx) * kx, y + (src.bottom - sy) * ky);
+                sp.setAlpha((int) (alpha * 255));
+                painter.c.drawBitmap(sheet, src, dst, sp);
+            }
+        });
         getHolder().addCallback(this);
     }
 
@@ -128,8 +146,9 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         c.clipRect(0, 0, 800, 1280);
         painter.c = c;
 
-        boolean mapView = mapScene != null && mapScene.handles(s, now);
-        boolean safeScene = !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
+        boolean staged = Stage.handles(s);   // 메뉴·컷신·맵 버전 결과 화면: 배경을 Stage가 그림 (맵·금고 장면 아님)
+        boolean mapView = !staged && mapScene != null && mapScene.handles(s, now);
+        boolean safeScene = !staged && !mapView && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE || s.phase == Phase.PAUSED
                 || s.phase == Phase.READY || s.phase == Phase.RESULT);
         float k = 1 - (float) Math.exp(-dt * 8);
         boolean dimmed = safeScene && s.lightCovered && s.phase != Phase.RESULT;
@@ -158,11 +177,6 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         }
         fx.setShader(null);
         if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
-
-        if ((s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.stethoActive && s.mode == Mode.SAFE) {
-            fx.setColor(0xcc404040); c.drawRect(300, 210, 500, 218, fx);
-            fx.setColor(0xffd8c08a); c.drawRect(300, 210, 300 + 200 * s.stethoFrac, 218, fx);
-        }
 
         overlay.update(s, now, stage);
         uiPaint.setAlpha((int) (stage.uiAlpha(now) * 255));
@@ -204,6 +218,8 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
         m.postTranslate((cx + safeFx.knobDx) * sx, cy + safeFx.knobDy);
         c.drawBitmap(knob, m, paint);
         paint.setColorFilter(null);
+        // 메인 금고 4단계: 3D 장면 없이 이 그림 위에 단계 게이지와 단순한 구멍·철사만 (진행은 되게)
+        if (s.mainSafe) safeHud.draw(painter, s, now, dt, safeFx, true);
     }
 
     /** 흑백 g + 어둡게 d + 곱할 색. */
@@ -384,6 +400,21 @@ public final class CanvasView extends SurfaceView implements SurfaceHolder.Callb
             for (int i = 0; i < n; i++) {
                 solid.setColor(((int) (Math.min(1f, v[i * 4 + 3]) * 160) << 24) | (rgb & 0xffffff));
                 c.drawCircle(v[i * 4], v[i * 4 + 1], v[i * 4 + 2] * 0.6f, solid);
+            }
+        }
+
+        public void sprites(float[] v, int n, boolean soft, boolean additive) {
+            solid.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < n; i++) {
+                int o = i * SPRITE;
+                float a = Math.min(1f, v[o + 8]) * (soft ? 0.6f : 1f);
+                solid.setARGB((int) (a * 255), (int) (v[o + 5] * 255), (int) (v[o + 6] * 255), (int) (v[o + 7] * 255));
+                c.save();
+                c.translate(v[o], v[o + 1]);
+                if (v[o + 4] != 0) c.rotate((float) Math.toDegrees(v[o + 4]));
+                dst.set(-v[o + 2], -v[o + 3], v[o + 2], v[o + 3]);
+                if (soft) c.drawOval(dst, solid); else c.drawRect(dst, solid);
+                c.restore();
             }
         }
 
