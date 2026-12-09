@@ -81,7 +81,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final GLPainter painter = new GLPainter();
 
     private Prog texProg, fxProg, personProg, modelProg, batchProg, lightProg, lightFlatProg, shadowProg, blurProg;
-    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tNoise;
+    private int tKnob, tWhite, tRing, tBlob, tOverlay, tFallbackBg, tFallbackOpen, tNoise, tVig;
     private int fbo, fboTex, nfbo, nTex, zfbo, zTex, sfbo, sTex, bfbo, bTex, depthRb, shW, shH;
     private boolean march;          // 깊이 버퍼 그림자 (GFX_SHADOW_MARCH, 느리면 저절로 꺼짐)
     private final java.util.Set<String> available = new java.util.HashSet<String>();   // assets/art 안의 그림 이름
@@ -90,6 +90,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private final Map<String, GlModel> models = new HashMap<String, GlModel>();
     private final FloatBuffer quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private static final int BATCH_MAX = 96;
+    private static final double TWO_PI = Math.PI * 2;
     private final FloatBuffer batch = ByteBuffer.allocateDirect(BATCH_MAX * 6 * 8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private final float[] mW = new float[16], mN = new float[9];
 
@@ -112,6 +113,12 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private float slowMs, probeMs;
     private long holdUntil;
     private long statAt, cpuNs, worstMs;
+    // 패스별 GPU 시간 (`adb shell setprop log.tag.SilentDialGpu DEBUG`): 패스 끝마다 glFinish로 기다려 잰다. 켜면 전체가 느려지므로 비율만 볼 것
+    private static final String[] GPU_PASS = { "pre", "color", "normal", "depth", "shadow", "light", "marks", "hud", "text", "front" };
+    private boolean gpuProbe;
+    private final long[] gpuNs = new long[GPU_PASS.length];
+    private long gpuT;
+    private int gpuFrames;
 
     public SceneRenderer(AssetManager assets, Source source, MapData map) {
         this.assets = assets; this.source = source;
@@ -178,6 +185,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         tRing = texture(Art.ring());
         tBlob = texture(Art.blob());
         tNoise = noiseTexture();
+        tVig = texture(Bitmap.createBitmap(Shaders.vignettePixels(), 64, 64, Bitmap.Config.ARGB_8888));
         overlay.setLogo(Art.load(assets, "ui_logo"));
         tOverlay = texture(overlay.bitmap);
         overlay.update(source.snapshot(), SystemClock.uptimeMillis(), stage);
@@ -216,6 +224,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                     blurProg = new Prog(Shaders.VS, Shaders.FS_BLUR, "aPos", "aUV");
                 }
                 lightProg = new Prog(Shaders.VS_L, Shaders.light(march, GameConfig.GFX_GRAIN), "aPos", "aUV");
+                if (march && GameConfig.GFX_AUTO_FALLBACK) painter.flatLight();   // 낮출 때 쓸 셰이더도 지금 (처음 낮출 때 컴파일로 0.3초 멈추지 않게)
             } catch (RuntimeException e) {   // 이 GPU에서 안 되면 예전 식 그림자로
                 Log.w(TAG, "shadow march off: " + e);
                 march = false; shadowProg = null;
@@ -307,6 +316,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         stage.track(s, now);
         draws = 0;
 
+        if (gpuProbe) { GLES20.glFinish(); gpuT = System.nanoTime(); }
         GLES20.glViewport(0, 0, surfW, surfH);
         GLES20.glClearColor(0, 0, 0, 1);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
@@ -332,7 +342,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         beam += (beamT - beam) * k;
         red += (redT - red) * k;
 
-        if (mapView) mapScene.draw(painter, s, now, dt);
+        if (mapView) { mapScene.draw(painter, s, now, dt); gpuMark(6); }
         else if (safeScene) drawSafe(s, now, dt);
         else { stage.drawBackground(painter, s, now); quadPtr = false; boundTex0 = -1; }
         stage.preload(painter, s);
@@ -347,6 +357,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             drawRect(0, 0, 800, 1280);
         }
         if (mapScene != null) mapScene.drawOver(painter, s, now, dt, mapView);
+        gpuMark(7);
 
 
         if (overlay.update(s, now, stage)) {
@@ -358,9 +369,21 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         painter.setDim(0, 0);
         painter.setFlat(false, 0);
         drawQuad(tOverlay, 0, stage.uiDy(now), 800, 1280, stage.uiAlpha(now), 0, 0);
+        gpuMark(8);
         stage.drawFront(painter, s, now);
 
+        gpuMark(9);
+        if (gpuProbe && mapView) gpuFrames++;
         stats(now, gap, System.nanoTime() - t0, mapView);
+    }
+
+    /** 패스 i가 끝남: GPU를 기다려 그동안 걸린 시간을 i에 더한다 (gpuProbe일 때만). */
+    private void gpuMark(int i) {
+        if (!gpuProbe) return;
+        GLES20.glFinish();
+        long t = System.nanoTime();
+        gpuNs[i] += t - gpuT;
+        gpuT = t;
     }
 
     /** 2초마다: 느린 프레임이 이어지면 그림자를 예전 식으로 낮추고, 로그 태그가 켜져 있으면 프레임 시간·드로우콜을 낸다. */
@@ -377,6 +400,13 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             int err = GLES20.glGetError();   // 디버그 때만 (glGetError는 드라이버를 기다리게 해서 평소엔 안 부름)
             if (err != GLES20.GL_NO_ERROR) Log.w("SilentDialFps", "GL error 0x" + Integer.toHexString(err));
         }
+        if (gpuProbe && gpuFrames > 0) {
+            StringBuilder b = new StringBuilder("gpu ms/frame (map):");
+            for (int i = 0; i < GPU_PASS.length; i++) b.append(' ').append(GPU_PASS[i]).append('=').append(String.format(java.util.Locale.US, "%.1f", gpuNs[i] / 1e6f / gpuFrames));
+            Log.d("SilentDialGpu", b.toString());
+        }
+        java.util.Arrays.fill(gpuNs, 0); gpuFrames = 0;
+        gpuProbe = Log.isLoggable("SilentDialGpu", Log.DEBUG);
         // 느린 구간이 세 번(6초) 이어져야 낮춤: 화면 전환·불러오기로 잠깐 느린 것은 넘어감.
         // 낮춘 뒤 세 구간을 재서 20% 넘게 빨라지지 않았으면 그림자 탓이 아니므로 되돌리고 1분 동안은 다시 낮추지 않음
         if (mapView && frames > 8 && slowFrames > frames * 0.7f) slowRuns++; else if (mapView) slowRuns = 0;
@@ -389,7 +419,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                 }
                 probe = 0; slowRuns = 0;
             }
-        } else if (GameConfig.GFX_AUTO_FALLBACK && march && slowRuns >= 3 && now > holdUntil) {
+        } else if (GameConfig.GFX_AUTO_FALLBACK && !gpuProbe && march && slowRuns >= 3 && now > holdUntil) {   // 재는 중에는 바꾸지 않음
             Log.w(TAG, "frames too slow (" + ms + " ms): shadow march off");
             march = false; slowRuns = 0; slowMs = ms; probe = 1; probeMs = 0;
         }
@@ -762,6 +792,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         public void beginNormals() {
             if (!wantsNormals()) return;
+            gpuMark(1);
             normalsDrawn = true;
             pass = 1;
             target(nfbo);
@@ -773,6 +804,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         public void beginDepth() {
             if (!wantsDepth()) return;
+            gpuMark(2);
             depthDrawn = true;
             pass = 2;
             target(zfbo);
@@ -797,6 +829,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
 
         public void beginLit(boolean on) {
             pass = 0;
+            gpuMark(0);
             if (fbo == 0) return;   // FBO가 안 되면 빛 없이 바로 화면에
             lit = true;
             normalsDrawn = false;
@@ -810,6 +843,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         public void endLit(Light l) {
             pass = 0;
             if (!lit) return;
+            gpuMark(3);
             lit = false;
             flat = false;
             if (modelArrays) { modelArrays = false; for (int i = 2; i <= 6; i++) GLES20.glDisableVertexAttribArray(i); }
@@ -835,27 +869,48 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                 boundTex0 = sTex;
                 drawRect(0, 0, 800, 1280);
             }
+            gpuMark(4);
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
             GLES20.glViewport(vpX, vpY, vpW, vpH);
             Prog pr = m || shadowProg == null ? lightProg : flatLight();   // 그림자 버퍼를 못 쓰는 프레임은 예전 식
             int amb = l.ambient == null ? 0 : tex(l.ambient)[0];
             GLES20.glUseProgram(pr.id);
-            GLES20.glUniform2f(pr.u("uScreen"), 800, 1280);
-            GLES20.glUniform3f(pr.u("uView"), l.viewCx, l.viewCy, 1f / l.zoom);
-            GLES20.glUniform2f(pr.u("uVOff"), l.viewOffX, l.viewOffY);
             bindUnit(pr, "uNrm", 1, normalsDrawn ? nTex : fboTex);
             bindUnit(pr, "uZ", 2, depthDrawn ? zTex : fboTex);
             bindUnit(pr, "uAmb", 3, amb != 0 ? amb : tWhite);
             bindUnit(pr, "uShd", 4, m ? bTex : tWhite);
             bindUnit(pr, "uNoise", 5, tNoise);
+            bindUnit(pr, "uVig", 6, tVig);
             bindUnit(pr, "uTex", 0, fboTex);
             boundTex0 = fboTex;
-            camera(pr, c, l);
-            lights(pr, l);
-            GLES20.glUniform2f(pr.u("uImg"), c.width, c.height);
+            // 정점 셰이더: 화면 → G버퍼, 화소마다 일차인 값 (Shaders.VS_L)
+            float ip = 1f / c.ppm;
+            GLES20.glUniform2f(pr.u("uScreen"), 800, 1280);
+            GLES20.glUniform3f(pr.u("uView"), l.viewCx, l.viewCy, 1f / l.zoom);
+            GLES20.glUniform2f(pr.u("uVOff"), l.viewOffX, l.viewOffY);
+            GLES20.glUniform4f(pr.u("uAB"), ip, (l.scrollX - c.u0) * ip, -ip, (c.v0 - l.scrollY) * ip);
+            GLES20.glUniform3fv(pr.u("uVR"), 1, c.r, 0);
+            GLES20.glUniform3fv(pr.u("uVU"), 1, c.u, 0);
+            GLES20.glUniform4f(pr.u("uAmbT"), l.scrollX / c.width, l.scrollY / c.height, 1f / c.width, 1f / c.height);
+            int fr = (int) (l.time * 30);
+            GLES20.glUniform2f(pr.u("uNoiseOff"), (fr * 37 % 64) / 64f, (fr * 53 % 64) / 64f);
+            // 카메라·깊이
+            GLES20.glUniform3fv(pr.u("uR"), 1, c.r, 0);
+            GLES20.glUniform3fv(pr.u("uU"), 1, c.u, 0);
+            GLES20.glUniform3fv(pr.u("uF"), 1, c.f, 0);
+            GLES20.glUniform3fv(pr.u("uFh"), 1, c.f, 0);
+            float zr = c.zmax - c.zmin;
+            GLES20.glUniform3f(pr.u("uZK"), zr * 65280f / 65535f, zr * 255f / 65535f, c.zmin);
+            GLES20.glUniform1f(pr.u("uK1"), -c.u[2] / c.f[2]);
+            GLES20.glUniform1f(pr.u("uHasZ"), depthDrawn ? 1 : 0);
+            GLES20.glUniform1f(pr.u("uBgZ"), l.roomDepth ? 1 : 0);
             GLES20.glUniform1f(pr.u("uHasN"), normalsDrawn ? 1 : 0);
             GLES20.glUniform1f(pr.u("uHasA"), amb != 0 ? 1 : 0);
-            GLES20.glUniform1f(pr.u("uBgZ"), l.roomDepth ? 1 : 0);
+            // 발밑 바닥 (P.x, P.y, 0) → 밤 빛 좌표: uFt0.xy + uFt0.zw·P.x + uFt1·P.y
+            GLES20.glUniform4f(pr.u("uFt0"), c.u0 / c.width, c.v0 / c.height, c.ppm * c.r[0] / c.width, -c.ppm * c.u[0] / c.height);
+            GLES20.glUniform2f(pr.u("uFt1"), c.ppm * c.r[1] / c.width, -c.ppm * c.u[1] / c.height);
+            // 빛
+            lights(pr, l);
             GLES20.glUniform3fv(pr.u("uPHit"), 1, l.pHit, 0);
             GLES20.glUniform2f(pr.u("uPFoot"), l.pFootX, l.pFootY);
             GLES20.glUniform2f(pr.u("uGFoot"), l.gFootX, l.gFootY);
@@ -867,25 +922,27 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform1f(pr.u("uRed"), l.red);
             GLES20.glUniform1f(pr.u("uPVis"), l.pLensVis);
             GLES20.glUniform1f(pr.u("uGVis"), l.gLensVis);
-            GLES20.glUniform1f(pr.u("uTime"), l.time);
             GLES20.glUniform1f(pr.u("uSeen"), l.seen);
             GLES20.glUniform1f(pr.u("uFlash"), l.flash);
-            GLES20.glUniform1f(pr.u("uAmbK"), l.ambientGain);
+            // 밤 빛: 손전등을 끄면 조금 탈색 (uAmbM.x), 세기 (uAmbM.y = 세기 × 켜면 0.72)
+            GLES20.glUniform2f(pr.u("uAmbM"), 0.40f * (1 - lightOn), l.ambientGain * (1 + (0.72f - 1) * lightOn));
             GLES20.glUniform3f(pr.u("uDk"), l.dark, GameConfig.GFX_DARK_RADIUS_M, GameConfig.GFX_DARK_FAR);
+            // 일렁임 위상 (시간 × 빠르기를 2π로 접어서: mediump에서도 정확하게)
+            double t = l.time;
+            GLES20.glUniform3f(pr.u("uPh"), (float) ((t * 3.2) % TWO_PI), (float) ((t * 1.7) % TWO_PI), (float) ((t * 0.9) % TWO_PI));
             GLES20.glUniform4f(pr.u("uCone"), (l.coneRgb >> 16 & 0xff) / 255f, (l.coneRgb >> 8 & 0xff) / 255f, (l.coneRgb & 0xff) / 255f, l.guard ? l.cone : 0);
             GLES20.glUniform4f(pr.u("uGView"), l.gGameX, l.gGameY, l.gFwdX, l.gFwdY);
-            GLES20.glUniform2f(pr.u("uGViewK"), l.coneCos, l.coneRange);
+            GLES20.glUniform2f(pr.u("uGViewK"), l.coneCos, 1f / Math.max(1f, l.coneRange));
             GLES20.glUniform4f(pr.u("uHi"), l.hiX, l.hiY, l.hiW, l.hiH);
             GLES20.glUniform1f(pr.u("uHiK"), l.hiK);
-            int fr = (int) (l.time * 30);
-            GLES20.glUniform2f(pr.u("uNoiseOff"), (fr * 37 % 64) / 64f, (fr * 53 % 64) / 64f);
             drawRect(0, 0, 800, 1280);
+            gpuMark(5);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
             GLES20.glEnable(GLES20.GL_BLEND);
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         }
 
-        /** 예전 식 그림자 (다른 사람만 원기둥으로)의 빛 셰이더: 처음 필요할 때 만든다. */
+        /** 예전 식 그림자 (다른 사람만 원기둥으로)의 빛 셰이더 (GFX_AUTO_FALLBACK이면 onSurfaceCreated에서 미리 만듦). */
         private Prog flatLight() {
             if (lightFlatProg == null) lightFlatProg = new Prog(Shaders.VS_L, Shaders.light(false, GameConfig.GFX_GRAIN), "aPos", "aUV");
             return lightFlatProg;
