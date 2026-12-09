@@ -7,6 +7,7 @@ import uos.silentdial.core.Types.Difficulty;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
+import uos.silentdial.core.Types.SafeStage;
 import uos.silentdial.sfx.AudioDirector;
 import uos.silentdial.sfx.AudioSink;
 import uos.silentdial.sfx.Cue;
@@ -98,7 +99,9 @@ final class AudioTest {
             eq(Phase.PLAYING, s().phase, "playing");
         }
 
+        boolean noPark;   // true: 경비원을 건드리지 않음 (데모: 대본대로 움직여야 함)
         void parkGuard() {
+            if (noPark) return;
             for (int i = 0; i < eng.guardCountForTest(); i++) {   // HARD는 2명
                 if ("vault".equals(eng.roomForTest())) eng.mapGuardForTest(i).placeForTest("storage", 700, 1150, 0);
                 else eng.mapGuardForTest(i).placeForTest("vault", 700, 1150, 0);
@@ -116,6 +119,46 @@ final class AudioTest {
             eq(Phase.READY, s().phase, "ready");
             run(GameConfig.READY_MS + 200);
             eq(Phase.PLAYING, s().phase, "playing");
+        }
+
+        void aimDrill() {
+            RenderSnapshot s = s();
+            int v = Math.round((s.drillZoneLo + s.drillZoneHi) / 2 * GameConfig.DIAL_MAX);
+            if (v != s.dialValue) handle(GameEvent.dial(t, v, 5f));
+        }
+        /** DRILL: 구간에 맞춰 CENTER를 누른 채 관통까지 (놓지는 않음). */
+        void drillThrough() {
+            aimDrill();
+            if (!s().drillOn) down(BTN_CENTER);
+            for (int i = 0; i < 2000 && !s().drillThrough; i++) {
+                if (!s().drillOn && !s().drillLocked) down(BTN_CENTER);   // 과열 잠금이 풀리면 다시 누름
+                aimDrill(); parkGuard(); run(50);
+            }
+            check(s().drillThrough, "drilled through");
+        }
+        /** 메인 금고의 DRILL → BLOW → PICK을 제대로 해서 DIAL 단계까지. */
+        void crackStages() {
+            if (s().safeStage == SafeStage.DRILL) { drillThrough(); up(BTN_CENTER); }
+            if (s().safeStage == SafeStage.BLOW) { breath(); quiet(GameConfig.BLOW_CLEAR_MS + 100); }
+            if (s().safeStage == SafeStage.PICK) {
+                int[] a = eng.pickAnglesForTest();
+                for (int i = s().wireIndex; i < a.length; i++) { quiet(GameConfig.PICK_ATTEMPT_MS); dial(a[i], 5); parkGuard(); press(BTN_CENTER); }
+                quiet(GameConfig.PICK_DONE_MS + 100);
+            }
+            eq(SafeStage.DIAL, s().safeStage, "dial stage");
+        }
+        /** 안쪽 문을 열고 메인 금고 화면(DRILL 단계)까지. */
+        void toMainSafe() {
+            eng.placeForTest("storage", 400, 300);
+            quiet(100);
+            parkGuard(); press(BTN_CENTER);
+            for (int k : eng.lockForTest(1).code) { parkGuard(); press(k); }
+            quiet(GameConfig.OPENING_MS + 200);
+            eng.placeForTest("vault", 400, 410);
+            quiet(100);
+            parkGuard(); press(BTN_CENTER);
+            eq(Mode.SAFE, s().mode, "main safe");
+            eq(SafeStage.DRILL, s().safeStage, "drill stage");
         }
 
         /** 경비원을 치워 둔 채로 시간을 보냄. */
@@ -162,7 +205,7 @@ final class AudioTest {
 
     static void audioSafesOnly() throws Exception {
         Bench b = new Bench(42, false, true);
-        b.start(0, Difficulty.NORMAL);   // 금고 1: 숫자 1개, 금고 2: 숫자 2개
+        b.start(0, Difficulty.HARD);     // 금고마다 숫자 2개
         b.cover(true);                   // 손전등을 가려 둠 (감시에 안 걸리게)
         eq(1, b.rec.count("sfx_light_off"), "light off");
         check(Math.abs(b.rec.loop[Cue.L_STEALTH] - Mix.DUCK_SAFE) < 0.05f, "music ducked on the safe screen: " + b.rec.loop[Cue.L_STEALTH]);
@@ -182,29 +225,28 @@ final class AudioTest {
         eq(1, b.rec.count("sfx_hint"), "breath hint chime");
         check(!b.rec.has("sfx_dial_set"), "hint is not a digit");
 
-        // 청진기: 켤 때 한 번, 정답 칸에서 딸깍
+        // 청진기는 없앰 (12/09): UP은 소리가 없고 정답 칸에서도 딸깍이 없음
         b.press(BTN_UP);
-        eq(1, b.rec.count("sfx_item"), "stethoscope on");
-        check(!b.rec.has("sfx_dial_near"), "no click yet");
         b.dial(code, 5);
-        eq(1, b.rec.count("sfx_dial_near"), "tumbler click on the right number");
+        check(!b.rec.has("sfx_item") && !b.rec.has("sfx_dial_near"), "no stethoscope sounds: " + b.rec.cues);
+
+        // 첫 숫자: 확정 소리
+        b.rec.clear();
+        b.press(BTN_CENTER);
+        eq(1, b.rec.count("sfx_dial_set"), "digit locked in");
+        check(!b.rec.has("sfx_hint") && !b.rec.has("sfx_safe_unlock"), "digit is not a hint or an unlock");
 
         // 마지막 숫자: 빗장 → 조금 뒤 문
         b.rec.clear();
+        b.dial(b.eng.lockForTest(0).code[1], 5);
         b.press(BTN_CENTER);
         eq(Mode.OPENING, b.s().mode, "opening");
-        check(b.rec.has("sfx_safe_unlock") && !b.rec.has("sfx_dial_set"), "unlock: " + b.rec.cues);
+        check(b.rec.has("sfx_safe_unlock") && !b.rec.has("sfx_dial_set") && !b.rec.has("sfx_bolt"), "unlock: " + b.rec.cues);
         b.run(Mix.SAFE_OPEN_AFTER_MS + 100);
         eq(1, b.rec.count("sfx_safe_open"), "door swings after the bolts");
         b.run(GameConfig.OPENING_MS);
         eq(1, b.s().lockIndex, "second safe");
-
-        // 금고 2의 첫 숫자: 확정 소리
-        b.rec.clear();
-        b.dial(b.eng.lockForTest(1).code[0], 5);
-        b.press(BTN_CENTER);
-        eq(1, b.rec.count("sfx_dial_set"), "digit locked in");
-        check(!b.rec.has("sfx_hint"), "digit is not a hint");
+        check(!b.rec.has("sfx_drill_start") && b.rec.loop[Cue.L_DRILL] == 0f, "no drill in the safes-only game");
 
         // 경비원이 다가옴: 발소리가 커지고, 감시 중에는 멈추고 심장 소리
         b.eng.guardForTest().reset();
@@ -302,7 +344,7 @@ final class AudioTest {
 
     static void audioWalk() throws Exception {
         Bench b = new Bench(7, true, true);
-        b.start(0, Difficulty.NORMAL);
+        b.start(0, Difficulty.EASY);
         b.parkGuard();
         b.rec.clear();
         b.down(BTN_RIGHT);
@@ -349,7 +391,7 @@ final class AudioTest {
 
     static void audioGuard() throws Exception {
         Bench b = new Bench(13, true, true);
-        b.start(0, Difficulty.NORMAL);
+        b.start(0, Difficulty.EASY);
         b.cover(true);
         b.eng.placeForTest("corridor", 400, 900);
         b.quiet(200);
@@ -391,7 +433,7 @@ final class AudioTest {
 
         // '?' 가 풀리면 혼잣말
         Bench c = new Bench(13, true, true);
-        c.start(0, Difficulty.NORMAL);
+        c.start(0, Difficulty.EASY);
         c.cover(true);
         c.eng.placeForTest("corridor", 400, 1100);
         c.eng.mapGuardForTest().placeForTest("workroom", 650, 680, 0);
@@ -492,12 +534,18 @@ final class AudioTest {
         b.press(BTN_CENTER);
         eq(Mode.SAFE, b.s().mode, "safe");
         b.rec.clear();
+        b.noPark = true;
+        b.crackStages();
+        check(b.rec.has("sfx_drill_start") && b.rec.has("sfx_drill_through") && b.rec.has("sfx_blow") && b.rec.has("sfx_pick_set") && b.rec.has("sfx_relock_open"),
+                "drill, breath, picks: " + b.rec.cues);
+        check(!b.rec.has("sfx_dial_tick") && !b.rec.has("sfx_glass_break"), "no dial ticks before the dial stage: " + b.rec.cues);
         b.dial(GameConfig.DEMO_MAIN_CODE - 1, 5); b.dial(GameConfig.DEMO_MAIN_CODE, 5);
         eq(2, b.rec.count("sfx_dial_tick"), "dial ticks");
         b.press(BTN_CENTER);
-        check(b.rec.has("sfx_safe_unlock"), "safe unlock");
-        b.run(GameConfig.OPENING_MS + 200);
+        check(b.rec.has("sfx_bolt") && !b.rec.has("sfx_safe_unlock"), "main safe: heavy bolts");
+        b.run(GameConfig.MAIN_OPENING_MS + 200);
         eq(Phase.ESCAPE, b.s().phase, "escape");
+        check(b.rec.has("sfx_wheel") && b.rec.has("sfx_door_heavy") && b.rec.has("sfx_ledger"), "opening beats: " + b.rec.cues);
         eq(1, b.rec.count("sfx_alarm_start"), "alarm");
         check(b.rec.loop[Cue.L_ESCAPE] > 0.5f, "escape music");
         // 복도에 나오면 경비원이 작업실에서 뛰어나온다
@@ -508,13 +556,13 @@ final class AudioTest {
         check(b.rec.has("vo_guard_alert"), "guard shouts: " + b.rec.cues);
         b.eng.placeForTest("corridor", 400, 1180);
         b.hold(BTN_DOWN, 300);
-        eq(Phase.RESULT, b.s().phase, "result");
-        eq(1, b.rec.count("sfx_clear"), "clear");
+        eq(Phase.ENDING, b.s().phase, "ending cut");
+        check(!b.rec.has("sfx_clear") && b.rec.has("sfx_door_heavy"), "out the door; the success sound waits for DAWN: " + b.rec.cues);
     }
 
     static void audioInspect() throws Exception {
         Bench b = new Bench(11, true, true);
-        b.start(0, Difficulty.NORMAL);
+        b.start(0, Difficulty.EASY);
         b.eng.placeForTest("workroom", 180, 650);   // 작업대 (먼지)
         b.quiet(3000);                               // 시작할 때 가까이 있던 경비원의 긴장이 가라앉게
         b.rec.clear();
@@ -552,7 +600,7 @@ final class AudioTest {
 
     static void audioKeypad() throws Exception {
         Bench b = new Bench(5, true, true);
-        b.start(0, Difficulty.NORMAL);
+        b.start(0, Difficulty.EASY);
         b.eng.placeForTest("storage", 400, 300);
         b.quiet(100);
         b.cover(true);
@@ -581,7 +629,7 @@ final class AudioTest {
 
     static void audioRadio() throws Exception {
         Bench b = new Bench(9, true, true);
-        b.start(0, Difficulty.NORMAL);
+        b.start(0, Difficulty.EASY);
         b.eng.placeForTest("corridor", 175, 450);   // 경비원 책상의 무전기
         b.quiet(100);
         b.rec.clear();
@@ -611,23 +659,24 @@ final class AudioTest {
     static void audioEscape() throws Exception {
         Bench b = new Bench(21, true, true);
         b.start(0, Difficulty.EASY);
-        b.eng.placeForTest("storage", 400, 300);
-        b.quiet(100);
-        b.parkGuard(); b.press(BTN_CENTER);
-        for (int k : b.eng.lockForTest(1).code) { b.parkGuard(); b.press(k); }
-        b.quiet(GameConfig.OPENING_MS + 200);
-        b.eng.placeForTest("vault", 400, 410);
-        b.quiet(100);
-        b.parkGuard(); b.press(BTN_CENTER);
-        eq(Mode.SAFE, b.s().mode, "main safe");
+        b.toMainSafe();
+        b.crackStages();
         b.rec.clear();
         for (int v : b.eng.lockForTest(2).code) { b.parkGuard(); b.dial(v, 5); b.parkGuard(); b.press(BTN_CENTER); }
         eq(Mode.OPENING, b.s().mode, "opening");
-        b.quiet(GameConfig.OPENING_MS + 300);
+        // 열림 연출: 빗장 → 손잡이 → 문 → 장부 → 경보 (GameConfig.MAIN_OPEN_*)
+        eq(1, b.rec.count("sfx_bolt"), "bolts at once");
+        check(!b.rec.has("sfx_wheel") && !b.rec.has("sfx_safe_unlock") && !b.rec.has("sfx_safe_open"), "not the small-safe sounds: " + b.rec.cues);
+        b.quiet(GameConfig.MAIN_OPEN_WHEEL_MS + 100);
+        check(b.rec.has("sfx_wheel") && !b.rec.has("sfx_door_heavy"), "wheel turns: " + b.rec.cues);
+        b.quiet(GameConfig.MAIN_OPEN_DOOR_MS - GameConfig.MAIN_OPEN_WHEEL_MS);
+        check(b.rec.has("sfx_door_heavy") && !b.rec.has("sfx_ledger"), "door swings: " + b.rec.cues);
+        b.quiet(GameConfig.MAIN_OPEN_LEDGER_MS - GameConfig.MAIN_OPEN_DOOR_MS);
+        check(b.rec.has("sfx_ledger") && !b.rec.has("sfx_alarm_start"), "ledger: " + b.rec.cues);
+        b.quiet(GameConfig.MAIN_OPENING_MS - GameConfig.MAIN_OPEN_LEDGER_MS + 200);
         eq(Phase.ESCAPE, b.s().phase, "escape");
-        eq(1, b.rec.count("sfx_safe_unlock"), "unlock");
-        eq(1, b.rec.count("sfx_safe_open"), "open");
-        eq(1, b.rec.count("sfx_alarm_start"), "alarm");
+        eq(1, b.rec.count("sfx_bolt") + b.rec.count("sfx_wheel") + b.rec.count("sfx_door_heavy") + b.rec.count("sfx_ledger") - 3, "each beat once");
+        eq(1, b.rec.count("sfx_alarm_start"), "alarm once (in the opening or at the escape, not both)");
         check(!b.rec.has("sfx_guard_alert"), "the alarm stands in for the alert sting: " + b.rec.cues);
         check(b.rec.loop[Cue.L_ALARM] > 0.5f && b.rec.loop[Cue.L_ESCAPE] > 0.9f, "alarm bell + escape music");
         eq(0f, b.rec.loop[Cue.L_STEALTH], "stealth music off");
@@ -642,8 +691,159 @@ final class AudioTest {
         b.eng.mapGuardForTest().placeForTest("vault", 400, 440, 90);
         b.run(200);
         eq(Outcome.CAUGHT, b.s().outcome, "caught");
+        eq(Phase.ENDING, b.s().phase, "ending cut");
         eq(1, b.rec.count("sfx_caught"), "caught stinger");
         eq(0f, b.rec.loop[Cue.L_ALARM], "alarm off");
+        b.run(EndingScript.of(Outcome.CAUGHT)[0].durMs + 200);
+        eq(Phase.RESULT, b.s().phase, "result");
+        eq(1, b.rec.count("sfx_caught"), "no second stinger on the result screen");
+    }
+
+    /** 메인 금고 단계의 소리: 드릴(시작·반복·멈춤·관통), 유리, 쓸기/입김, 철사(가까울수록 높고 큼), 걸쇠. 다이얼 틱은 DIAL 단계만. */
+    static void audioMainSafe() throws Exception {
+        Bench b = new Bench(21, true, true);
+        b.start(0, Difficulty.EASY);
+        b.toMainSafe();
+        b.rec.clear();
+        // 드릴: 강도에 따라 반복 소리 크기만 바뀐다
+        int lo = Math.round((b.s().drillZoneLo - 0.08f) * GameConfig.DIAL_MAX), hi = Math.round((b.s().drillZoneHi + 0.08f) * GameConfig.DIAL_MAX);
+        b.handle(GameEvent.dial(b.t, lo, 5f));
+        check(!b.rec.has("sfx_dial_tick"), "the dial is the drill's power here, no tumbler tick");
+        eq(0f, b.rec.loop[Cue.L_DRILL], "drill off");
+        b.down(BTN_CENTER); b.quiet(300);
+        eq(1, b.rec.count("sfx_drill_start"), "drill start");
+        eq(Mix.DRILL_UNDER, b.rec.loop[Cue.L_DRILL], "soft");
+        b.aimDrill(); b.quiet(300);
+        eq(Mix.DRILL_IN, b.rec.loop[Cue.L_DRILL], "biting");
+        b.handle(GameEvent.dial(b.t, hi, 5f)); b.quiet(300);
+        eq(Mix.DRILL_OVER, b.rec.loop[Cue.L_DRILL], "straining");
+        b.up(BTN_CENTER); b.quiet(300);
+        eq(1, b.rec.count("sfx_drill_stop"), "drill stop");
+        eq(0f, b.rec.loop[Cue.L_DRILL], "loop off");
+        check(!b.rec.has("sfx_noise") && !b.rec.has("sfx_dial_tick"), "the drill's own noise only: " + b.rec.cues);
+        // 관통 → 늦게 놓음: 유리 (드릴 멈춤 소리는 유리에 묻힘)
+        b.rec.clear();
+        b.drillThrough();
+        eq(1, b.rec.count("sfx_drill_through"), "break-through");
+        eq(Mix.DRILL_FREE, b.rec.loop[Cue.L_DRILL], "free spin");
+        int stops = b.rec.count("sfx_drill_stop");   // 도중에 과열로 쉬었으면 그때의 멈춤 소리
+        b.quiet(GameConfig.DRILL_REACT_MS[0] + 200);
+        eq(1, b.rec.count("sfx_glass_break"), "glass");
+        eq(stops, b.rec.count("sfx_drill_stop"), "no stop sound under the glass: " + b.rec.cues);
+        eq(0f, b.rec.loop[Cue.L_DRILL], "loop off after the glass");
+        b.up(BTN_CENTER);
+        // 다시 뚫고 제때 놓음
+        b.rec.clear();
+        b.drillThrough(); b.up(BTN_CENTER); b.quiet(200);
+        eq(SafeStage.BLOW, b.s().safeStage, "blow");
+        eq(1, b.rec.count("sfx_drill_stop"), "stop after the break-through");
+        // 쓸기: 한 번에 한 소리, 좌우 번갈아. 입김 소리는 아님
+        b.rec.clear();
+        b.press(BTN_LEFT);
+        float pan1 = b.rec.pans[Cue.BRUSH];
+        b.press(BTN_RIGHT);
+        eq(2, b.rec.count("sfx_brush"), "two strokes");
+        check(pan1 * b.rec.pans[Cue.BRUSH] < 0, "left and right: " + pan1 + " / " + b.rec.pans[Cue.BRUSH]);
+        for (int i = 2; i < GameConfig.BLOW_BRUSH_PRESSES; i++) { b.parkGuard(); b.press(i % 2 == 0 ? BTN_LEFT : BTN_RIGHT); }
+        eq(GameConfig.BLOW_BRUSH_PRESSES, b.rec.count("sfx_brush"), "one per stroke");
+        check(!b.rec.has("sfx_blow") && !b.rec.has("sfx_hint"), "brushing is not a breath: " + b.rec.cues);
+        b.quiet(GameConfig.BLOW_CLEAR_MS + 100);
+        eq(SafeStage.PICK, b.s().safeStage, "pick");
+        // 철사: 멀면 낮고 작게, 가까우면 높고 크게, 맞으면 고정
+        int[] a = b.eng.pickAnglesForTest();
+        int dir = a[0] > 50 ? -1 : 1;
+        b.rec.clear();
+        b.dial(a[0] + 25 * dir, 5); b.parkGuard(); b.press(BTN_CENTER);
+        eq(1, b.rec.count("sfx_pick_ting"), "ting");
+        float g1 = b.rec.gains[Cue.PICK_TING], r1 = b.rec.rates[Cue.PICK_TING];
+        b.quiet(GameConfig.PICK_ATTEMPT_MS);
+        b.dial(a[0] + 5 * dir, 5); b.parkGuard(); b.press(BTN_CENTER);
+        check(b.rec.gains[Cue.PICK_TING] > g1 && b.rec.rates[Cue.PICK_TING] > r1, "nearer: louder and higher");
+        check(r1 >= Mix.PICK_TING_RATE_MIN && b.rec.rates[Cue.PICK_TING] <= Mix.PICK_TING_RATE_MAX, "rate in range");
+        check(!b.rec.has("sfx_dial_tick") && !b.rec.has("sfx_dial_wrong") && !b.rec.has("sfx_pick_set") && !b.rec.has("sfx_radio_beep"), "not dial or radio sounds: " + b.rec.cues);
+        float k1 = (r1 - Mix.PICK_TING_RATE_MIN) / (Mix.PICK_TING_RATE_MAX - Mix.PICK_TING_RATE_MIN);
+        check(Math.abs(k1 - (1 - 25f / GameConfig.PICK_RANGE)) < 0.01f, "pitch follows the turn, deterministically: " + r1);
+        b.quiet(GameConfig.PICK_ATTEMPT_MS);
+        b.rec.clear();
+        for (int i = 0; i < a.length; i++) { b.dial(a[i], 5); b.parkGuard(); b.press(BTN_CENTER); b.quiet(GameConfig.PICK_ATTEMPT_MS); }
+        eq(a.length, b.rec.count("sfx_pick_set"), "one click per wire");
+        b.quiet(Mix.RELOCK_AFTER_SET_MS + 100);
+        eq(1, b.rec.count("sfx_relock_open"), "relocker");
+        check(!b.rec.has("sfx_pick_ting"), "a set wire does not ting");
+        b.quiet(GameConfig.PICK_DONE_MS);
+        eq(SafeStage.DIAL, b.s().safeStage, "dial");
+        b.rec.clear();
+        b.dial(b.s().dialValue > 50 ? b.s().dialValue - 1 : b.s().dialValue + 1, 5);
+        eq(1, b.rec.count("sfx_dial_tick"), "dial ticks again in the dial stage");
+    }
+
+    /** 엔딩 컷: 결과음은 한 번. 영상 장면은 음악을 끄고(영상이 제 소리를 냄), 편지 장면에는 잔잔한 음악과 편지 펴는 소리. */
+    static void audioEnding() throws Exception {
+        Bench b = new Bench(21, true, true);
+        b.start(0, Difficulty.EASY);
+        b.toMainSafe();
+        b.crackStages();
+        for (int v : b.eng.lockForTest(2).code) { b.parkGuard(); b.dial(v, 5); b.parkGuard(); b.press(BTN_CENTER); }
+        b.quiet(GameConfig.MAIN_OPENING_MS + 200);
+        b.eng.placeForTest("corridor", 400, 1180);
+        b.rec.clear();
+        b.parkGuard(); b.hold(BTN_DOWN, 300);
+        eq(Phase.ENDING, b.s().phase, "ending");
+        EndingScript.Shot[] sh = EndingScript.of(Outcome.CLEAR);
+        eq(0, b.rec.count("sfx_clear"), "no stinger at the exit");
+        eq(1, b.rec.count("sfx_door_heavy"), "pushing the door open");
+        check(!b.rec.has("sfx_letter"), "no letter yet");
+        b.run(EndingScript.LEAD_IN_MS + sh[0].durMs - 600);
+        eq(0, b.s().endShot, "first shot (OUT)");
+        eq(0, b.rec.count("sfx_clear"), "still tense through OUT");
+        check(b.rec.loop[Cue.L_TITLE] == 0f && b.rec.loop[Cue.L_ESCAPE] == 0f && b.rec.loop[Cue.L_AMB] == 0f && b.rec.loop[Cue.L_ALARM] > 0f,
+                "OUT: the video's sound and the alarm behind");
+        b.run(700);
+        eq(1, b.s().endShot, "DAWN");
+        eq(1, b.rec.count("sfx_clear"), "the stinger comes with DAWN, once");
+        eq(0f, b.rec.loop[Cue.L_ALARM], "the alarm is gone at dawn");
+        b.run(sh[1].durMs - 700);
+        eq(1, b.s().endShot, "second shot");
+        eq(0f, b.rec.loop[Cue.L_TITLE], "still the video's sound");
+        b.run(1000);
+        eq(EndingScript.Kind.LETTER, sh[b.s().endShot].kind, "letter shot");
+        eq(1, b.rec.count("sfx_letter"), "letter unfolds");
+        eq(Mix.ENDING_MUSIC, b.rec.loop[Cue.L_TITLE], "gentle music under the letter");
+        b.run(sh[2].durMs);
+        eq(3, b.s().endShot, "last shot");
+        eq(0f, b.rec.loop[Cue.L_TITLE], "video again");
+        b.run(sh[3].durMs);
+        eq(Phase.RESULT, b.s().phase, "result");
+        b.run(Mix.RESULT_MUSIC_AFTER_MS + 200);
+        eq(1, b.rec.count("sfx_clear"), "no second stinger");
+        eq(1, b.rec.count("sfx_letter"), "letter once");
+        check(b.rec.loop[Cue.L_TITLE] > 0, "music on the result screen");
+        check(!b.rec.has("sfx_heartbeat") && !b.rec.has("sfx_gstep") && !b.rec.has("sfx_ui_move"), "nothing else through the ending: " + b.rec.cues);
+
+        // 영상이 없으면(Canvas) 영상 장면에도 음악. 건너뛰어도 결과음은 한 번
+        Bench c = new Bench(21, true, false);
+        c.start(0, Difficulty.EASY);
+        c.cover(true);
+        c.eng.placeForTest("vault", 700, 1150);
+        c.rec.clear();
+        for (int i = 0; i < 700 && c.s().phase == Phase.PLAYING; i++) c.quiet(1000);
+        check(c.s().phase == Phase.ENDING && c.s().outcome == Outcome.TIMEOUT, "timeout ending");
+        eq(1, c.rec.count("sfx_timeout"), "timeout stinger");
+        check(!c.rec.has("sfx_dial_wrong") && !c.rec.has("sfx_letter"), "the engine's FAIL is not a wrong number: " + c.rec.cues);
+        c.run(Mix.RESULT_MUSIC_AFTER_MS - 500);
+        eq(0f, c.rec.loop[Cue.L_TITLE], "quiet for the stinger");
+        c.run(700);
+        eq(Phase.RESULT, c.s().phase, "one shot, then the result");
+        Bench d = new Bench(21, true, false);
+        d.start(0, Difficulty.EASY);
+        d.eng.placeForTest("corridor", 400, 900);
+        d.rec.clear();
+        for (int i = 0; i < 200 && d.s().phase == Phase.PLAYING; i++) { d.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); d.run(50); }
+        check(d.s().phase == Phase.ENDING && d.s().outcome == Outcome.CAUGHT, "caught ending");
+        d.run(GameConfig.ENDING_INPUT_GUARD_MS + 100);
+        d.press(BTN_DOWN);
+        eq(Phase.RESULT, d.s().phase, "skipped");
+        eq(1, d.rec.count("sfx_caught"), "one stinger");
     }
 
     static void audioHelpers() {

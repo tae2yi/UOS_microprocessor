@@ -25,9 +25,6 @@ public final class RenderSnapshot {
     public long timeLeftMs, timeLimitMs;
     public int guardLevel;             // 0..4 → 문틈 빛줄기 세기
     public boolean watching;           // 붉은 비네트
-    public boolean stethoActive;
-    public int stethoLeft;
-    public float stethoFrac;           // 남은 시간 비율 1→0
     public String hintText;            // 보이는 동안만 (예: "3x"), 아니면 null
     public long readyLeftMs;           // READY 남은 시간
     public long phaseMs;               // 지금 화면(phase)에 들어온 뒤 지난 시간 (화면 전환 연출)
@@ -71,9 +68,9 @@ public final class RenderSnapshot {
     public float fade;                 // 문을 지날 때 어두워짐 0..1
     public long escapeLeftMs;
     public boolean escape;             // 탈출 중
-    public boolean stethoOwned, keypadOpen;
+    public boolean toolsOwned, keypadOpen;   // toolsOwned: 작은 금고의 연장 주머니(드릴·철사)를 얻음 (12/09, 청진기 없앰)
     public String safeName;            // SAFE 화면 그림: safe_small / safe_main
-    public String toast;               // 잠깐 보이는 한 줄 (힌트 기록, 청진기 획득)
+    public String toast;               // 잠깐 보이는 한 줄 (힌트 기록, 연장 주머니 획득)
     public int hintsUsed;
     public boolean escaped;
     public long breathWaitMs;          // 입김을 다시 감지할 수 있을 때까지 (0이면 준비됨, §5.8)
@@ -83,7 +80,6 @@ public final class RenderSnapshot {
     public int hintsTotal;             // 이 판의 진짜 힌트 수 (HUD: 찾은 수 hintsUsed / 전체)
     public int wrongs;                 // 틀린 횟수 (금고 + 키패드): 늘어나는 순간 화면이 흔들림
     public int violations;             // 감시 중 적발 횟수: 늘어나는 순간 붉게 번쩍
-    public float stethoNear;           // 청진기 사용 중 정답에 가까운 정도 0..1 (진동 세기와 같은 정보)
 
     // 경비원이 2명일 때 (HARD). 위의 gx·gy·guardIcon…은 "대표" 경비원: 같은 방에 있는 경비원(둘 다면 번호가 앞선 쪽),
     // 같은 방에 없으면 '?'·'!'가 뜬 쪽 → 가까운 쪽. 아래는 같은 방에 둘 다 있을 때의 나머지 한 명.
@@ -101,6 +97,48 @@ public final class RenderSnapshot {
     public boolean tutTarget;          // 지금 방에 가야 할 곳이 있음
     public float tutX, tutY;           // 그 자리 (방 픽셀)
     public String tutObj;              // 그 물건 id (가까이 가서 안내 칩이 뜨면 표시를 겹치지 않게)
+
+    // ---- 메인 금고 4단계 (docs/upgrade.md §3). mainSafe=false면 아래는 기본값 ----
+    public boolean mainSafe;           // 지금 금고 화면(SAFE/OPENING)이 맵 버전 메인 금고 → 1인칭 3D 장면
+    public Types.SafeStage safeStage;  // SAFE 화면의 단계 (작은 금고·금고만 버전은 늘 DIAL). null 아님
+    public long stageMs;               // 이 단계에 들어온 뒤 지난 시간 (단계 전환 카메라 연출)
+    // DRILL
+    public boolean drillOn;            // 드릴 방아쇠를 누르고 있음 (날이 돌고 있음)
+    public float drillPressure;        // 다이얼로 정한 드릴 강도 0..1
+    public float drillZoneLo, drillZoneHi;   // 적정(녹색) 구간 0..1 (HARD는 천천히 움직임)
+    public int drillBand;              // 강도가 구간보다 −1 낮음 / 0 안 / +1 높음 (drillOn일 때만 뜻이 있음)
+    public float drillProgress;        // 천공 진행 0..1 (참값). drillBlur > 0이면 화면에는 흐리게만 보여 줄 것
+    public float drillBlur;            // 0 = 또렷 → 1 = 판별 불가 (DRILL_BLUR_FROM 뒤)
+    public boolean drillThrough;       // 관통함: 날이 헛돌고 있고 아직 빼지 않음 (이 상태가 길면 유리 파손)
+    public float drillHeat;            // 과열 0..1 (구간 안이면 천천히, 구간보다 세면 빨리 오름)
+    public boolean drillLocked;        // 과열 잠금: 드릴이 꺼졌고 잠시 안 돎 (12/09)
+    public float drillLockFrac;        // 잠금이 풀릴 때까지 남은 비율 1 → 0 (시간·식는 열 가운데 늦은 쪽)
+    public int glassBreaks;            // 보호 유리를 깬 횟수: 늘어나는 순간 파손 연출
+    // BLOW
+    public float chipsAlpha;           // 구멍을 덮은 쇳가루 1 → 0
+    public int brushCount, brushNeeded;   // 좌·우 버튼으로 쓸어 낸 횟수 / 필요한 횟수
+    // PICK
+    public int wireCount, wireIndex;   // 철사 전체 수 / 지금 잡고 있는 철사 (= 고정된 수)
+    public float[] wireAngles;         // 이미 고정된 철사들의 각도 (다이얼 값 0..DIAL_MAX). 없으면 길이 0
+    public int pickAttempts;           // 텐션 렌치로 돌려 본 횟수: 늘어나는 순간 실린더 회전 연출
+    public float pickTurn;             // 마지막 시도에서 실린더가 돌아간 정도 0..1 (1 = 끝까지 = 고정)
+    public long pickAttemptMs;         // 마지막 시도 뒤 지난 시간 (시도가 없었으면 큰 값)
+    public float pickSetTurn = 1;      // 이 가까운 정도(pickTurn) 이상이면 고정됨 (= 1 − 허용 오차 / PICK_RANGE): 막대의 "SET" 눈금
+    private static final int[] NO_INTS = new int[0];
+    private static final float[] NO_FLOATS = new float[0];
+    // 지금 철사의 지난 빗나간 시도 (오래된 것부터, 고정되면 지움). EASY·DEMO만, HARD는 늘 0개. 엔진이 시도마다 새로 만든 배열을 같이 씀
+    public int[] pickHistAngles = NO_INTS;   // 그때의 다이얼 값
+    public float[] pickHistTurn = NO_FLOATS; // 그때의 pickTurn (= 점의 밝기)
+    public int pickHistCount;
+    public boolean relockOpen;         // 보조 걸쇠가 풀림 (DIAL 단계)
+    // OPENING (메인 금고는 길고 여러 박자: 빗장 → 손잡이 → 문 → 장부·편지 → 경보)
+    public long openingMs, openingTotalMs;
+
+    // ---- 엔딩 컷 (Phase.ENDING, core/EndingScript) ----
+    public int endShot;                // EndingScript.of(outcome)의 지금 장면
+    public long endShotMs;             // 그 장면이 시작된 뒤 지난 시간 (리드인 동안은 0)
+    public long endLeadMs;             // 성공 엔딩의 리드인이 남은 시간 (EndingScript.LEAD_IN_MS → 0, 그 밖에는 0): 게임 장면이 검게 닫히는 중
+    public boolean endNoHints;         // 힌트 없이 성공 (편지에 한 줄 더)
 
     // 보드 출력 미러 (발표 모드에서 화면 위쪽 띠)
     public int led;

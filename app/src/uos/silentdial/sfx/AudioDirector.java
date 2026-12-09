@@ -1,5 +1,6 @@
 package uos.silentdial.sfx;
 
+import uos.silentdial.core.EndingScript;
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.OutputCmd;
 import uos.silentdial.core.RenderSnapshot;
@@ -7,6 +8,8 @@ import uos.silentdial.core.Types;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
+import uos.silentdial.core.Types.SafeStage;
+import uos.silentdial.core.VibTuning;
 
 /**
  * 게임 상태 → 소리 (안드로이드 없는 순수 Java, PC 테스트 대상).
@@ -40,14 +43,19 @@ public final class AudioDirector {
     private Mode lMode;
     private int lMenu, lIcon, lInitials, lNoiseN;
     private char lLetter;
-    private boolean lCovered, lStethoOwned, lKeypadOpen, lGuardVisible, lRevealed, lRank;
+    private boolean lCovered, lToolsOwned, lKeypadOpen, lGuardVisible, lRevealed, lRank;
     private String lRoom, lFocus;
     private float lPx, lPy, lGx, lNoiseAge;
+    // 메인 금고 4단계 · 열림 연출 · 엔딩
+    private boolean lMain, lDrillOn, lThrough, lLocked;
+    private int lBrush, lEndShot;
+    private long lOpenMs;
 
     // ---- 시각 ----
     private long now, lastTick = NEVER;
     private long nextStep = NEVER, nextGStep = NEVER, lastMoveAt = NEVER;
     private long hintAt = NEVER, failAt = NEVER, radioLockAt = NEVER, resultAt = NEVER;
+    private boolean stingDone = true;   // 이번 판의 결과 스팅어를 냈음
     private long leaveAt = NEVER, revealAt = NEVER;
     private boolean revealDecoy, revealDust, beating;
     private float tension;
@@ -77,8 +85,13 @@ public final class AudioDirector {
     public void command(OutputCmd c, RenderSnapshot before, RenderSnapshot after, long t) {
         now = t;
         switch (c.type) {
-            case VIB_TICK: dialTick(c.a); break;   // 다이얼이 한 칸 넘어감 (금고 화면에서만 옴, 감시 중에는 안 옴)
-            case PIEZO_TONE: emit(Cue.RADIO_BEEP, 1f, 0f, BEEP_RATE[c.a < 0 ? 0 : c.a > 23 ? 23 : c.a]); break;
+            case VIB_TICK:   // 다이얼이 한 칸 넘어감 (금고 화면에서만 옴, 감시 중에는 안 옴). 메인 금고의 쓸기·철사 진동은 제 소리가 따로 있음
+                if (after.safeStage == SafeStage.DIAL) dialTick(c.a);
+                break;
+            case PIEZO_TONE:   // 메인 금고 PICK에서는 철사 찔러 보기 (음 높이 = 가까운 정도), 그 밖에는 무전 삑
+                if (after.mainSafe && after.mode == Mode.SAFE && after.safeStage == SafeStage.PICK) pickTing(after);
+                else emit(Cue.RADIO_BEEP, 1f, 0f, BEEP_RATE[c.a < 0 ? 0 : c.a > 23 ? 23 : c.a]);
+                break;
             case PIEZO: if (c.sound != null) piezo(c.sound, before, after); break;
             default: break;
         }
@@ -89,10 +102,6 @@ public final class AudioDirector {
             case KEY:   // 키패드 키
                 emit(Cue.KEY_PRESS, 1f, 0f, 1f);
                 break;
-            case CLICK:   // 청진기를 씀 / 청진기를 쓴 채 정답 칸을 지남
-                if (after.stethoActive && !before.stethoActive) emit(Cue.ITEM, 0.6f, 0f, 1.12f);
-                else emit(Cue.DIAL_NEAR, 1f, 0f, 1f);
-                break;
             case OK:   // 숫자 확정 (마지막 숫자는 OPEN이 옴) / 힌트 획득 (조사, 지문, 무전, 금고만 버전 입김)
                 if (before.mode == Mode.SAFE && after.mode == Mode.SAFE && after.digitIndex != before.digitIndex) emit(Cue.DIAL_SET, 1f, 0f, 1f);
                 else chime(Cue.HINT, before, after);
@@ -101,12 +110,13 @@ public final class AudioDirector {
                 chime(Cue.DECOY, before, after);
                 break;
             case FAIL:   // 틀린 숫자 / 틀린 키패드 / 시간 초과 (결과음은 화면 전환에서 냄)
-                if (after.phase == Phase.RESULT && before.phase != Phase.RESULT && after.outcome == Outcome.TIMEOUT) break;
+                if ((after.phase == Phase.RESULT || after.phase == Phase.ENDING) && before.phase != after.phase && after.outcome == Outcome.TIMEOUT) break;
                 failAt = now;
                 emit(before.mode == Mode.KEYPAD ? Cue.KEY_WRONG : Cue.DIAL_WRONG, 1f, 0f, 1f);
                 break;
             case OPEN:   // 잠금이 풀림: 키패드면 승인음, 금고면 빗장 → 문
                 if (before.mode == Mode.KEYPAD) emit(Cue.KEY_OK, 1f, 0f, 1f);
+                else if (after.mainSafe) emit(Cue.BOLT, 1f, 0f, 1f);   // 메인 금고: 휠 → 문 → 장부는 열림 연출 박자(openingMs)에 맞춰 opening()에서
                 else { emit(Cue.SAFE_UNLOCK, 1f, 0f, 1f); later(Cue.SAFE_OPEN, Mix.SAFE_OPEN_AFTER_MS, 1f, 0f, 1f); }
                 break;
             case WARN:   // 감시 중에 움직이거나 빛을 켬 (적발) / 탈출 시작 (경보는 화면 전환에서 냄)
@@ -118,7 +128,23 @@ public final class AudioDirector {
                 emit(Cue.RADIO_LOCK, 1f, 0f, 1f);
                 later(Cue.VO_RADIO, 400, 1f, 0f, 1f);
                 break;
-            default:   // STEP(경비원 접근), SIREN·CLEAR(결과): 스냅샷에서 더 정확히 알 수 있어 거기서 냄
+            case PING:   // 예전 엔진의 철사 소리 (지금 엔진은 PIEZO_TONE으로 냄)
+                pickTing(after);
+                break;
+            case SET:   // 철사 고정 (마지막 철사는 RELOCK이 옴)
+                emit(Cue.PICK_SET, 1f, 0f, 1f);
+                break;
+            case RELOCK:   // 마지막 철사 고정 → 보조 걸쇠 해제
+                emit(Cue.PICK_SET, 1f, 0f, 1f);
+                later(Cue.RELOCK_OPEN, Mix.RELOCK_AFTER_SET_MS, 1f, 0f, 1f);
+                break;
+            case GLASS:   // 보호 유리 파손
+                emit(Cue.GLASS_BREAK, 1f, 0f, 1f);
+                break;
+            case SWEEP:   // 쇳가루가 걷힘: 입김이면 입김 소리, 다 쓸어 낸 것이면 쓸기 소리(stage)가 대신함
+                if (after.brushCount == before.brushCount) emit(Cue.BLOW, 1f, 0f, 1f);
+                break;
+            default:   // STEP(경비원 접근), SIREN·CLEAR(결과), GRIND(드릴 과부하): 스냅샷에서 더 정확히 알 수 있어 거기서 냄
                 break;
         }
     }
@@ -133,9 +159,10 @@ public final class AudioDirector {
     private void dialTick(int ms) {
         if (now - cueAt[Cue.DIAL_TICK] < Mix.DIAL_TICK_GAP_MS) return;
         // 틱이 길수록(P4: 정답에 가까울수록) 조금 낮고 묵직하게 — 진동이 알려 주는 것과 같은 정보
-        float k = ms - GameConfig.VIB_TICK_MS;
-        if (k < 0) k = 0; else if (k > 12) k = 12;
-        emit(Cue.DIAL_TICK, 0.85f + k * 0.0125f, 0f, 1f - k * 0.012f);
+        // 틱 길이는 core/VibTuning(파일로 조정)이 정하므로 가장 짧은 틱 → 가장 긴 틱을 0..1로 옮겨 씀
+        float k = (ms - VibTuning.baseTickMs()) / (float) VibTuning.tickSpanMs();
+        if (k < 0) k = 0; else if (k > 1) k = 1;
+        emit(Cue.DIAL_TICK, 0.85f + k * 0.15f, 0f, 1f - k * 0.144f);
     }
 
     // =====================================================================
@@ -164,10 +191,13 @@ public final class AudioDirector {
         lRank = s.rankEntry; lInitials = s.initials == null ? 0 : s.initials.length(); lLetter = s.currentLetter;
         lRoom = s.room; lPx = s.px; lPy = s.py; lGx = s.gx;
         lGuardVisible = s.guardVisible; lIcon = s.guardIcon;
-        lStethoOwned = s.stethoOwned; lKeypadOpen = s.keypadOpen;
+        lToolsOwned = s.toolsOwned; lKeypadOpen = s.keypadOpen;
         lFocus = s.focusId; lRevealed = s.focusRevealed;
         lNoiseN = s.noises == null ? 0 : s.noises.length / 4;
         lNoiseAge = youngest(s.noises);
+        lMain = s.mainSafe; lDrillOn = s.drillOn; lThrough = s.drillThrough; lLocked = s.drillLocked; lBrush = s.brushCount;
+        lOpenMs = s.mainSafe && s.mode == Mode.OPENING ? s.openingMs : -1;
+        lEndShot = s.endShot;
     }
 
     private static float youngest(float[] noises) {
@@ -188,11 +218,18 @@ public final class AudioDirector {
             return;
         }
         if (ph == Phase.RESULT) { resultChanged(s); return; }
+        if (ph == Phase.ENDING) {   // 편지 장면이 시작되면 편지를 펼치는 소리. 성공은 안도하는 장면(DAWN)이 시작될 때 결과음
+            if (s.endShot != lEndShot) letter(s);
+            if (!stingDone && s.outcome == Outcome.CLEAR && s.endShot >= EndingScript.CLEAR_STING_SHOT) sting(s);
+            return;
+        }
         if (!play || !lPlay) return;
 
         Mode md = s.mode;
         if (s.lightCovered != lCovered) emit(s.lightCovered ? Cue.LIGHT_OFF : Cue.LIGHT_ON, 1f, 0f, 1f);
         if (md != lMode) modeChanged(lMode, md);
+        if (s.mainSafe && md == Mode.OPENING) opening(s);
+        else if (s.mainSafe || lMain) stage(s);   // 금고 화면을 떠나며 드릴이 멈춘 것도 여기서
         if (!s.map || s.room == null || lRoom == null) return;
 
         boolean sameRoom = s.room.equals(lRoom);
@@ -216,7 +253,7 @@ public final class AudioDirector {
             }
         }
 
-        if (s.stethoOwned && !lStethoOwned) emit(Cue.ITEM, 1f, 0f, 1f);
+        if (s.toolsOwned && !lToolsOwned) emit(Cue.ITEM, 1f, 0f, 1f);   // 작은 금고의 연장 주머니
         if (s.keypadOpen && !lKeypadOpen) emit(Cue.DOOR, 0.9f, 0f, 0.92f);   // 안쪽 문이 열림
 
         // 조사 중인 물건이 드러남 (입김 / 손전등을 켬)
@@ -228,8 +265,36 @@ public final class AudioDirector {
 
         // 플레이어가 낸 소음 (부딪힘, 다이얼을 빨리 돌림). 틀린 키패드는 그 소리가 대신함
         int n = s.noises == null ? 0 : s.noises.length / 4;
-        if (n > 0 && sameRoom && (n > lNoiseN || youngest(s.noises) < lNoiseAge - 0.02f) && !(lMode == Mode.KEYPAD && md != Mode.KEYPAD))
+        // 메인 금고 단계(드릴 과부하·유리 파손·쓸기)의 소음도 제 소리가 대신함
+        if (n > 0 && sameRoom && (n > lNoiseN || youngest(s.noises) < lNoiseAge - 0.02f) && !(lMode == Mode.KEYPAD && md != Mode.KEYPAD)
+                && !(s.mainSafe && s.safeStage != SafeStage.DIAL))
             emit(Cue.NOISE, md == Mode.MAP ? 1f : 0.6f, 0f, 1f);
+    }
+
+    /** 메인 금고 DRILL·BLOW 단계에서 바뀐 것 (철사·유리·입김은 엔진 명령으로 난다). */
+    private void stage(RenderSnapshot s) {
+        if (s.drillOn != lDrillOn) {
+            if (s.drillOn) emit(Cue.DRILL_START, 1f, 0f, 1f);
+            else if (now - cueAt[Cue.GLASS_BREAK] > 300) emit(Cue.DRILL_STOP, 1f, 0f, 1f);   // 유리가 깨져 멈춘 것이면 그 소리가 대신함
+        }
+        if (s.drillThrough && !lThrough) emit(Cue.DRILL_THROUGH, 1f, 0f, 1f);
+        // 과열 잠금: 멈춤 소리(위) + 달아오른 날이 식는 '치익' (전용 파일이 없어 입김 소리를 높고 작게)
+        if (s.drillLocked && !lLocked) emit(Cue.BLOW, Mix.OVERHEAT_HISS_GAIN, 0f, Mix.OVERHEAT_HISS_RATE);
+        if (lMain && s.brushCount > lBrush) emit(Cue.BRUSH, 1f, (s.brushCount & 1) == 0 ? 0.3f : -0.3f, 1f);   // 좌우로 번갈아
+    }
+
+    /** 메인 금고 열림 연출: 빗장(엔진 명령 OPEN) → 휠 → 문 → 장부 → 경보. 박자는 GameConfig.MAIN_OPEN_*. */
+    private void opening(RenderSnapshot s) {
+        long a = lOpenMs, b = s.openingMs;
+        if (a < GameConfig.MAIN_OPEN_WHEEL_MS && b >= GameConfig.MAIN_OPEN_WHEEL_MS) emit(Cue.WHEEL, 1f, 0f, 1f);
+        if (a < GameConfig.MAIN_OPEN_DOOR_MS && b >= GameConfig.MAIN_OPEN_DOOR_MS) emit(Cue.DOOR_HEAVY, 1f, 0f, 1f);
+        if (a < GameConfig.MAIN_OPEN_LEDGER_MS && b >= GameConfig.MAIN_OPEN_LEDGER_MS) emit(Cue.LEDGER, 1f, 0f, 1f);
+        if (a < GameConfig.MAIN_OPEN_ALARM_MS && b >= GameConfig.MAIN_OPEN_ALARM_MS) emit(Cue.ALARM_START, 1f, 0f, 1f);
+    }
+
+    private void letter(RenderSnapshot s) {
+        EndingScript.Shot[] shots = EndingScript.of(s.outcome);
+        if (s.endShot >= 0 && s.endShot < shots.length && shots[s.endShot].kind == EndingScript.Kind.LETTER) emit(Cue.LETTER, 1f, 0f, 1f);
     }
 
     private void phaseChanged(Phase from, Phase to, RenderSnapshot s) {
@@ -257,14 +322,28 @@ public final class AudioDirector {
                 break;
             case ESCAPE:
                 if (from == Phase.PAUSED) emit(Cue.UI_OK, 0.8f, 0f, 1f);
-                else emit(Cue.ALARM_START, 1f, 0f, 1f);
+                // 메인 금고 열림 연출을 끝까지 봤으면 경보는 그 안(MAIN_OPEN_ALARM_MS)에서 이미 울림
+                else if (now - cueAt[Cue.ALARM_START] > Mix.ALARM_START_GAP_MS) emit(Cue.ALARM_START, 1f, 0f, 1f);
+                break;
+            case ENDING:   // 판이 끝남 (맵 버전). 성공은 문을 밀고 나가는 소리만 (결과음은 DAWN에서), 붙잡힘·시간 초과는 여기서 결과음
+                stingDone = false;
+                if (s.outcome == Outcome.CLEAR && s.endLeadMs > 0) { resultAt = NEVER; emit(Cue.DOOR_HEAVY, 1f, 0f, 1f); }
+                else sting(s);
+                letter(s);
                 break;
             case RESULT:
-                resultAt = now;
-                emit(s.outcome == Outcome.CLEAR ? Cue.CLEAR : s.outcome == Outcome.CAUGHT ? Cue.CAUGHT : Cue.TIMEOUT, 1f, 0f, 1f);
+                if (from == Phase.ENDING && stingDone) break;   // 엔딩에서 이미 냄 (DAWN 전에 건너뛰었으면 여기서)
+                sting(s);
                 break;
             default: break;
         }
+    }
+
+    /** 결과 스팅어 한 번 (판마다). */
+    private void sting(RenderSnapshot s) {
+        stingDone = true;
+        resultAt = now;
+        emit(s.outcome == Outcome.CLEAR ? Cue.CLEAR : s.outcome == Outcome.CAUGHT ? Cue.CAUGHT : Cue.TIMEOUT, 1f, 0f, 1f);
     }
 
     /** 결과 화면의 이니셜 입력: 글자 고르기(다이얼), 확정, 지우기, 저장·건너뛰기. */
@@ -403,7 +482,7 @@ public final class AudioDirector {
     // ---------------------------------------------------------------------
 
     private void loops(RenderSnapshot s) {
-        float amb = 0, title = 0, stealth = 0, tense = 0, esc = 0, alarm = 0, radio = 0;
+        float amb = 0, title = 0, stealth = 0, tense = 0, esc = 0, alarm = 0, radio = 0, drill = 0;
         int fade = 600;
         switch (s.phase) {
             case BOOT: case TITLE: case DIFFICULTY: case HOW_TO: case RANKING:
@@ -423,7 +502,11 @@ public final class AudioDirector {
                 } else {
                     float duck = 1f, ambK = 1f;
                     switch (s.mode) {
-                        case SAFE: duck = Mix.DUCK_SAFE; ambK = Mix.AMB_SAFE; break;
+                        case SAFE:
+                            duck = Mix.DUCK_SAFE; ambK = Mix.AMB_SAFE;
+                            // 드릴: 반복 소리의 속도는 바꿀 수 없어서(AudioSink.loop) 크기로만 — 약하면 작게, 과하면·헛돌면 크게
+                            if (s.drillOn) drill = s.drillThrough ? Mix.DRILL_FREE : s.drillBand < 0 ? Mix.DRILL_UNDER : s.drillBand > 0 ? Mix.DRILL_OVER : Mix.DRILL_IN;
+                            break;
                         case KEYPAD: duck = Mix.DUCK_KEYPAD; break;
                         case INSPECT: duck = Mix.DUCK_INSPECT; break;
                         case OPENING: duck = Mix.DUCK_OPENING; break;
@@ -445,11 +528,25 @@ public final class AudioDirector {
                 if (resultAt != NEVER && now - resultAt >= Mix.RESULT_MUSIC_AFTER_MS) { title = Mix.RESULT_MUSIC; fade = 2500; }
                 else fade = 400;
                 break;
+            case ENDING: {   // 엔딩 컷: 영상 장면은 영상이 제 소리를 내므로 음악을 끄고, 편지 장면(영상 소리 없음)에는 잔잔한 음악
+                EndingScript.Shot[] shots = EndingScript.of(s.outcome);
+                if (s.outcome == Outcome.CLEAR && s.endShot < EndingScript.CLEAR_STING_SHOT) {   // 리드인·OUT: 긴장 유지 (경보가 멀어지며 계속)
+                    alarm = Mix.ESCAPE_ALARM * (s.endLeadMs > 0 ? 1f : Mix.ENDING_OUT_ALARM); fade = 600;
+                    break;
+                }
+                boolean letter = s.endShot >= 0 && s.endShot < shots.length && shots[s.endShot].kind == EndingScript.Kind.LETTER;
+                if (letter) { title = Mix.ENDING_MUSIC; fade = 1500; }
+                else if (introHasAudio) fade = 600;
+                else if (resultAt != NEVER && now - resultAt >= Mix.RESULT_MUSIC_AFTER_MS) { title = Mix.ENDING_MUSIC; fade = 2500; }   // 영상이 없으면(Canvas) 결과음 뒤로 음악
+                else fade = 400;
+                break;
+            }
             default: break;
         }
         set(Cue.L_AMB, amb, fade); set(Cue.L_TITLE, title, fade);
         set(Cue.L_STEALTH, stealth, fade); set(Cue.L_TENSE, tense, fade);
         set(Cue.L_ESCAPE, esc, fade); set(Cue.L_ALARM, alarm, fade); set(Cue.L_RADIO, radio, fade);
+        set(Cue.L_DRILL, drill, drill > 0 ? Mix.DRILL_FADE_MS : Mix.DRILL_STOP_FADE_MS);
     }
 
     /** 목표가 눈에 띄게 바뀔 때만 보냄 (틱마다 부르지 않게). */
@@ -500,6 +597,13 @@ public final class AudioDirector {
         cueAt[cue] = now;
         float g = 0.45f + 0.55f * guardGain(s);
         if (delayMs <= 0) emit(cue, g, guardPan(s), 1f); else later(cue, delayMs, g, guardPan(s), 1f);
+    }
+
+    /** 철사 찔러 보기: 실린더가 많이 돌수록(정답에 가까울수록) 높고 또렷하게. 이 단계의 단서는 이 소리·스텝모터·화면 막대뿐 (진동 없음). */
+    private void pickTing(RenderSnapshot after) {
+        float k = after.pickTurn < 0 ? 0 : after.pickTurn > 1 ? 1 : after.pickTurn;
+        emit(Cue.PICK_TING, Mix.PICK_TING_GAIN_MIN + (1f - Mix.PICK_TING_GAIN_MIN) * k, 0f,
+                Mix.PICK_TING_RATE_MIN + (Mix.PICK_TING_RATE_MAX - Mix.PICK_TING_RATE_MIN) * k);
     }
 
     private void emit(int cue, float gain, float pan, float rate) {

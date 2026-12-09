@@ -3,6 +3,10 @@ package uos.silentdial.hw;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
@@ -18,18 +22,21 @@ import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Sensors;
 import uos.silentdial.core.Types;
+import uos.silentdial.core.VibTuning;
 
 /**
  * 스레드 묶음 (project-overview.md 스레드 표, game-schema.md §4).
  *
  *  DialThread · CdsThread · ClimateThread · ButtonThread ──GameEvent──▶ EngineThread(GameEngine)
- *  EngineThread ──OutputCmd──▶ OutputThread ─┬─ 진동·LED·FND (빠름, 바로)
+ *  EngineThread ──OutputCmd──▶ OutputThread ─┬─ 진동·LED·FND·스텝모터 연속 회전 (빠름, 바로)
  *                                            ├─ LcdWorker   (글자당 4ms, 최신 것만)
  *                                            ├─ PiezoWorker (기존 드라이버는 소리마다 500ms 블록)
  *                                            ├─ StepWorker  (스텝마다 5ms)
  *                                            └─ EepromWorker(64바이트 약 0.2초)
  *  EngineThread ──RenderSnapshot(volatile)──▶ 렌더 스레드
  *  EngineThread ──OutputTap(소리 나는 명령 + 직전·직후 스냅샷)──▶ 게임 소리 (sfx.GameAudio, 스피커)
+ *
+ *  VibTuneThread(1초마다 조정 파일을 봄) ──바뀐 글──▶ EngineThread (VibTuning.apply)
  *
  * 센서 스레드는 "무슨 일이 일어났는지"만 보고하고 판단은 GameEngine이 한다.
  * 장치가 없으면 그 스레드는 만들지 않는다 (에뮬레이터에서는 화면 입력으로 대신).
@@ -71,9 +78,63 @@ public final class Hub implements GameEngine.Host {
         tapped.clear();
     }
 
+    // ---- [진동 조정] 재빌드 없이 진동 수치를 바꾸는 파일 (app/README.md "진동 조정") ----
+    /** 앞의 것부터 찾아 처음 있는 파일 하나만 읽는다. */
+    public static final String[] VIB_FILES = { "/sdcard/silentdial/vib.properties", "/data/local/tmp/silentdial_vib.properties" };
+    private static final int VIB_FILE_MAX = 64 * 1024, VIB_POLL_MS = 1000;
+
+    private String vibSeen = "";              // 마지막으로 읽은 파일의 경로·시각·크기 ("" = 파일 없음). 읽는 스레드만 씀
+    private volatile String vibPending;       // 엔진 스레드가 적용할 글 ("" = 파일이 사라짐 → 기본값)
+
+    /** 조정 파일이 바뀌었으면 읽어 온다. 바뀐 게 없으면 null, 파일이 사라졌으면 "". 파일을 읽으므로 엔진 스레드에서 부르지 않는다 (시작할 때만 예외). */
+    private String readVibFile() {
+        for (String path : VIB_FILES) {
+            File f = new File(path);
+            if (!f.isFile() || !f.canRead()) continue;
+            String sig = path + '@' + f.lastModified() + '/' + f.length();
+            if (sig.equals(vibSeen)) return null;
+            FileInputStream in = null;
+            try {
+                in = new FileInputStream(f);
+                ByteArrayOutputStream b = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0 && b.size() < VIB_FILE_MAX) b.write(buf, 0, n);
+                vibSeen = sig;
+                Log.i(TAG, "vib tuning: read " + path + " (" + b.size() + " bytes)");
+                return new String(b.toByteArray(), "UTF-8");
+            } catch (IOException e) {
+                Log.w(TAG, "vib tuning: cannot read " + path + ": " + e);
+            } finally {
+                if (in != null) try { in.close(); } catch (IOException ignored) {}
+            }
+        }
+        if (vibSeen.length() == 0) return null;
+        vibSeen = "";
+        return "";
+    }
+
+    /** 기본값으로 돌린 뒤 파일 글을 덮어쓰고, 경고와 적용된 전체 값을 logcat에. 엔진을 만들기 전이나 엔진 스레드에서만 부른다. */
+    private static void applyVib(String text) {
+        VibTuning.reset();
+        if (text.length() == 0) { Log.i(TAG, "vib tuning: file removed, back to defaults"); return; }
+        for (String w : VibTuning.applyText(text)) Log.w(TAG, "vib tuning: " + w);
+        Log.i(TAG, "vib tuning applied:");
+        for (String line : VibTuning.dump(false).split("\n")) if (line.length() > 0) Log.i(TAG, "  " + line);
+    }
+
+    private void vibTuneLoop() {
+        while (running && sleep(VIB_POLL_MS)) {
+            String t = readVibFile();
+            if (t != null) vibPending = t;
+        }
+    }
+
     public Hub(MapData map) {
         devices = Native.LOADED ? Native.open(GameConfig.VR_CHANNEL, GameConfig.CDS_CHANNEL, true) : 0;
         Log.i(TAG, "devices: " + Native.describe(devices));
+        String vib = readVibFile();   // 없으면 아무 일도 없음 (core/VibTuning의 기본값)
+        if (vib != null) applyVib(vib);
         Ranking ranking = new Ranking();
         if (has(Native.D_EEPROM)) ranking = Ranking.decode(Native.eepromRead(0, Ranking.SIZE));
         engine = new GameEngine(new OutputCmd.Sink() {
@@ -107,6 +168,8 @@ public final class Hub implements GameEngine.Host {
         if (has(Native.D_CDS)) spawn("CdsThread", new Runnable() { public void run() { cdsLoop(); } });
         if (has(Native.D_SHT)) spawn("ClimateThread", new Runnable() { public void run() { climateLoop(); } });
         if (has(Native.D_BTN)) spawn("ButtonThread", new Runnable() { public void run() { buttonLoop(); } });
+        // 진동 장치가 있을 때만: 앱을 켠 채로 조정 파일을 다시 넣으면(adb push) 1초 안에 반영
+        if (has(Native.D_VIB)) spawn("VibTuneThread", new Runnable() { public void run() { vibTuneLoop(); } });
     }
 
     public void stop() {
@@ -115,6 +178,7 @@ public final class Hub implements GameEngine.Host {
         // ButtonThread는 read()에서 블록 중이라 close()가 fd를 닫아야 풀린다.
         if (Native.LOADED && devices != 0) {
             Native.vibStop();
+            Native.stepStop();
             Native.close();
         }
         threads.clear();
@@ -140,6 +204,8 @@ public final class Hub implements GameEngine.Host {
         while (running) {
             long wait = nextTick - now();
             if (wait <= 0) {
+                String vib = vibPending;
+                if (vib != null) { vibPending = null; applyVib(vib); engine.vibTuningChanged(); }
                 handle(GameEvent.tick(now()));
                 nextTick += GameConfig.ENGINE_TICK_MS;
                 if (nextTick < now()) nextTick = now() + GameConfig.ENGINE_TICK_MS;   // 밀렸으면 따라잡지 않음
@@ -238,11 +304,15 @@ public final class Hub implements GameEngine.Host {
                     case VIB_LEVEL: if (has(Native.D_VIB)) Native.vibDuty(c.a); break;
                     case VIB_TICK: if (has(Native.D_VIB)) Native.vibTick(c.a, c.b); break;
                     case VIB_STOP: if (has(Native.D_VIB)) Native.vibStop(); break;
+                    case VIB_PATTERN: if (has(Native.D_VIB)) Native.vibPattern(c.a, c.b, c.c, c.d); break;
                     case LED_SET: if (has(Native.D_LED)) Native.ledSet(c.a); break;
                     case FND_SHOW: if (has(Native.D_FND)) Native.fndShow(c.s1); break;
                     case LCD_SHOW: if (has(Native.D_LCD)) lcd.offer(c); break;
                     case PIEZO: case PIEZO_TONE: if (has(Native.D_PIEZO)) piezo.offer(c); break;
                     case STEP_MOVE: if (has(Native.D_STEP)) step.offer(c); break;
+                    // 연속 회전(드릴)은 작업자 큐를 거치지 않고 바로: 속도 변화·정지가 밀리면 안 됨
+                    case STEP_RUN: if (has(Native.D_STEP)) Native.stepRun(c.a * 1000, c.b); break;
+                    case STEP_STOP: if (has(Native.D_STEP)) Native.stepStop(); break;
                     case EEPROM_SAVE: if (has(Native.D_EEPROM)) eeprom.offer(c); break;
                 }
             }
@@ -287,6 +357,13 @@ public final class Hub implements GameEngine.Host {
         private static final int[][] FAIL = { { 7, 150 }, { 0, 300 } };
         private static final int[][] KEY = { { 14, 30 } };
         private static final int[][] RADIO = { { 19, 60 }, { -1, 40 }, { 21, 60 }, { -1, 40 }, { 23, 120 } };
+        // 메인 금고 4단계 (드릴 소리 자체는 피에조로 못 냄: 과부하일 때 낮은 '드드'만)
+        private static final int[][] GRIND = { { 0, 50 }, { 1, 50 } };
+        private static final int[][] GLASS = { { 23, 40 }, { 20, 40 }, { 22, 40 }, { 17, 40 }, { 5, 160 } };
+        private static final int[][] SWEEP = { { 16, 30 }, { 14, 30 }, { 12, 40 } };
+        private static final int[][] PING = { { 21, 25 } };
+        private static final int[][] SET = { { 14, 40 }, { 19, 60 } };
+        private static final int[][] RELOCK = { { 7, 80 }, { 12, 80 }, { 19, 160 } };
 
         /** 무전 삑 하나 (수정 드라이버만, 바로 반환). */
         static void tone(int note, int ms) { if (kernel) Native.piezoTone(note, ms); }
@@ -304,11 +381,18 @@ public final class Hub implements GameEngine.Host {
                 case CLEAR: seq = CLEAR; break;
                 case KEY: seq = KEY; break;
                 case RADIO: seq = RADIO; break;
+                case GRIND: seq = GRIND; break;
+                case GLASS: seq = GLASS; break;
+                case SWEEP: seq = SWEEP; break;
+                case PING: seq = PING; break;
+                case SET: seq = SET; break;
+                case RELOCK: seq = RELOCK; break;
                 default: seq = FAIL; break;
             }
             if (!kernel) {
                 // 기존 드라이버: 소리마다 500ms 블록이라 짧은 소리는 생략하고 첫 음만 낸다.
-                if (seq == TICK || seq == CLICK || seq == STEP || seq == KEY) return;
+                if (seq == TICK || seq == CLICK || seq == STEP || seq == KEY
+                        || seq == GRIND || seq == SWEEP || seq == PING || seq == SET) return;
                 Native.piezoTone(seq[0][0], 500);
                 return;
             }
