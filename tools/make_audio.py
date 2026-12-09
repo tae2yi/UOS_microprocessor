@@ -17,6 +17,8 @@ Blender 내장 파이썬으로 실행합니다 (ffmpeg 가 따로 없어 Blender
     oneshot  효과음 하나: 앞 무음 제거, 길이 제한(max), 꼬리 페이드, 피크 -2 dBFS, 모노
              event: "first"/"loudest" 한 이벤트만 | start_db: 시작으로 볼 크기 | repeat: 되풀이
              overlay: 이미 만든 다른 .ogg 를 겹침 | hp: 저음 차단(Hz) | drive: 포화로 배음 추가
+             from / to: 원본에서 쓸 구간(초). 앞뒤에 다른 소리가 붙어 나온 원본에서 필요한 부분만
+             also: [{file, pitch}] 같은 소리를 높이만 바꿔 변형 파일로 (원본이 한 번만 울렸을 때)
     voice    대사: 앞뒤 무음 제거 뒤 oneshot 과 같음. room: 짧은 방 울림 섞는 양
     radio    대사를 무전기 스피커처럼 (400 Hz~3 kHz 대역 제한 + 살짝 찌그러짐 + 잡음)
     loop     반복 재생용: 끝을 처음에 겹쳐(xfade 초) 이음매를 없앰, rms: 목표 음량(dBFS)
@@ -266,6 +268,8 @@ def op_slice(cue, x, post):
 
 def op_oneshot(cue, x, post):
     x = pre_filter(x, post)
+    if post.get("from") or post.get("to"):
+        x = x[int(post.get("from", 0) * SR):int(post["to"] * SR) if post.get("to") else len(x)]
     lo, _ = first_loud(x, post.get("start_db", -40.0))
     start = max(lo - int(0.002 * SR), 0)
     end = min(first_loud(x, -52.0)[1] + int(0.03 * SR), len(x))
@@ -294,7 +298,11 @@ def op_oneshot(cue, x, post):
     if rep:  # 같은 소리를 간격을 두고 되풀이 (예: 버즈 두 번)
         gap = np.zeros((int(rep["gap"] * SR), seg.shape[1]))
         seg = np.vstack([seg] + [gap, seg] * (rep["count"] - 1))
-    return [(post.get("file", cue["id"]), seg)]
+    out = [(post.get("file", cue["id"]), seg)]
+    for extra in post.get("also", []):  # 높이만 바꾼 변형 (pitch 1.09 = 9% 높고 그만큼 짧게)
+        snd = aud.Sound.buffer(np.ascontiguousarray(seg, dtype=np.float32), SR * extra["pitch"])
+        out.append((extra["file"], finish_shot(snd.resample(SR, 3).data().astype(np.float64), False)))
+    return out
 
 
 def trim_voice(x, post):
@@ -608,7 +616,9 @@ def plot(cue, x):
 
 def outputs_of(cue):
     post = cue["post"]
-    return post["files"] if post["op"] == "slice" else [post.get("file", cue["id"])]
+    if post["op"] == "slice":
+        return post["files"]
+    return [post.get("file", cue["id"])] + [extra["file"] for extra in post.get("also", [])]
 
 
 def find_raw(raw_dir, cue):

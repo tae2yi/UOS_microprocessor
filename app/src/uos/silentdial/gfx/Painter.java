@@ -46,6 +46,16 @@ interface Painter {
     /** 부드러운 점 n개를 한 번에 (먼지·불티). v = [x, y, 반지름, 알파] × n, 색 rgb. Canvas는 원으로. */
     void blobs(float[] v, int n, int rgb, boolean additive);
 
+    /** sprites()의 조각 하나가 차지하는 칸 수. */
+    int SPRITE = 9;
+
+    /**
+     * 색·크기·기울기가 제각각인 조각 n개를 한 번에 (불티·쇳가루·파편·빛 번짐·게이지 칸).
+     * v = [x, y, 반폭, 반높이, 각도(rad, 시계 방향), r, g, b, a] × n (가운데 기준, 색은 0..1).
+     * soft면 가장자리로 갈수록 투명한 점, 아니면 꽉 찬 사각형. additive면 더하기 (빛). GL은 드로우콜 하나.
+     */
+    void sprites(float[] v, int n, boolean soft, boolean additive);
+
     /** 3D 캐릭터 모델 (GL만, assets/model/<name>.sdm). 없으면 null → 스프라이트로 그린다. */
     Sdm model(String name);
 

@@ -13,6 +13,7 @@ import uos.silentdial.core.Types.HintKind;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
+import uos.silentdial.core.Types.SafeStage;
 
 import static uos.silentdial.core.CoreTest.check;
 import static uos.silentdial.core.CoreTest.eq;
@@ -55,8 +56,11 @@ final class MapTest {
             }
         }
         void ticks(long ms) { for (long k = 0; k < ms; k += GameConfig.ENGINE_TICK_MS) tick(); }
-        void down(int id) { eng.handle(GameEvent.button(t, id, true, true)); }
-        void up(int id) { eng.handle(GameEvent.button(t, id, false, true)); }
+        boolean stock;           // true: 기존 버튼 드라이버처럼 눌림만 보냄 (뗌 없음)
+        void down(int id) { eng.handle(GameEvent.button(t, id, true, !stock)); }
+        void up(int id) { if (!stock) eng.handle(GameEvent.button(t, id, false, true)); }
+        /** 시간을 보내지 않고 다이얼만 (드릴 강도를 틱 사이에 바꿀 때). */
+        void dialNow(int v) { eng.handle(GameEvent.dial(t, v, 5f)); }
         void press(int id) { down(id); t += 80; up(id); }
         void hold(int id, long ms) { down(id); ticks(ms); up(id); }
         void dial(int v, float speed) { t += 200; eng.handle(GameEvent.dial(t, v, speed)); }
@@ -92,6 +96,87 @@ final class MapTest {
             }
         }
         void place(String room, float x, float y) { eng.placeForTest(room, x, y); }
+
+        /** 경비원을 치워 둔 채로 시간을 보냄 (park = false면 그대로 둠: 데모의 대본 경비원). */
+        void quiet(long ms, boolean park) { for (long k = 0; k < ms; k += GameConfig.ENGINE_TICK_MS) { if (park) parkGuard(); tick(); } }
+        void quiet(long ms) { quiet(ms, true); }
+
+        // ---- 메인 금고 4단계 (DRILL → BLOW → PICK → DIAL) ----
+        /** 드릴 강도(다이얼)를 지금 적정 구간의 가운데로 (HARD는 구간이 움직이므로 틱마다 부른다). 시간은 안 감. */
+        void aimDrill() {
+            RenderSnapshot s = s();
+            int v = Math.round((s.drillZoneLo + s.drillZoneHi) / 2 * GameConfig.DIAL_MAX);
+            if (v != s.dialValue) eng.handle(GameEvent.dial(t, v, 5f));
+        }
+        /** 드릴 강도를 매 틱 지금 구간에 맞춰 둔 채 ms 동안 (band: −1 아래, 0 가운데, +1 위). 경비원은 치움. */
+        void holdBand(int band, long ms) {
+            for (long k = 0; k < ms; k += GameConfig.ENGINE_TICK_MS) {
+                RenderSnapshot s = s();
+                float p = band < 0 ? s.drillZoneLo - 0.08f : band > 0 ? s.drillZoneHi + 0.08f : (s.drillZoneLo + s.drillZoneHi) / 2;
+                int v = Math.max(0, Math.min(GameConfig.DIAL_MAX, Math.round(p * GameConfig.DIAL_MAX)));
+                if (v != s.dialValue) eng.handle(GameEvent.dial(t, v, 5f));
+                parkGuard(); tick();
+            }
+        }
+        int count(OutputCmd.Type type) { int n = 0; for (OutputCmd c : sent) if (c.type == type) n++; return n; }
+        OutputCmd last(OutputCmd.Type type) { OutputCmd l = null; for (OutputCmd c : sent) if (c.type == type) l = c; return l; }
+
+        /** DRILL: 구간에 맞춰 CENTER를 누른 채 관통까지 (놓지는 않음). 걸린 ms. */
+        long drillUntilThrough(boolean park) {
+            long t0 = t;
+            aimDrill();
+            if (!s().drillOn) down(BTN_CENTER);
+            for (int i = 0; i < 2000 && !s().drillThrough && s().phase == Phase.PLAYING; i++) {
+                if (!s().drillOn && !s().drillLocked) down(BTN_CENTER);   // 과열 잠금이 풀리면 다시 누름 (쉬어 가며 뚫기)
+                aimDrill(); if (park) parkGuard(); tick();
+            }
+            check(s().drillThrough, "drilled through");
+            return t - t0;
+        }
+
+        /** DRILL → BLOW → PICK → DIAL을 제대로 해서 지나간다 (관통하면 바로 놓고, 입김, 철사는 정답 각도). */
+        void crackStages(boolean park) {
+            check(s().mainSafe && s().mode == Mode.SAFE, "at the main safe");
+            if (s().safeStage == SafeStage.DRILL) {
+                drillUntilThrough(park);
+                up(BTN_CENTER);
+                eq(SafeStage.BLOW, s().safeStage, "released in time: blow stage");
+            }
+            if (s().safeStage == SafeStage.BLOW) {
+                breath();
+                quiet(GameConfig.BLOW_CLEAR_MS + 100, park);
+                eq(SafeStage.PICK, s().safeStage, "chips cleared: pick stage");
+            }
+            if (s().safeStage == SafeStage.PICK) {
+                int[] a = eng.pickAnglesForTest();
+                for (int i = s().wireIndex; i < a.length; i++) {
+                    dial(a[i], 5);
+                    if (park) parkGuard();
+                    press(BTN_CENTER);
+                    eq(i + 1, s().wireIndex, "wire " + (i + 1) + " set");
+                    quiet(GameConfig.PICK_ATTEMPT_MS, park);
+                }
+                check(s().relockOpen, "relocker open");
+                quiet(GameConfig.PICK_DONE_MS + 100, park);
+            }
+            eq(SafeStage.DIAL, s().safeStage, "dial stage");
+        }
+        void crackStages() { crackStages(true); }
+
+        /** 메인 금고를 끝까지: 4단계 → 숫자 → OPENING. */
+        void openMainSafe() {
+            crackStages();
+            for (int v : eng.lockForTest(2).code) { parkGuard(); dial(v, 5); press(BTN_CENTER); }
+            eq(Mode.OPENING, s().mode, "main safe opening");
+        }
+
+        /** 엔딩 컷을 DOWN으로 건너뛰어 결과 화면으로. */
+        void skipEnding() {
+            eq(Phase.ENDING, s().phase, "ending cut before the result");
+            ticks(EndingScript.leadInMs(s().outcome) + GameConfig.ENDING_INPUT_GUARD_MS + 50);   // 성공은 리드인 뒤부터 셈
+            press(BTN_DOWN);
+            eq(Phase.RESULT, s().phase, "result after the ending");
+        }
 
         /** 타이틀 → DEMO: 난이도 화면 없이 인트로(건너뜀) → READY → PLAYING. */
         void startDemo() {
@@ -227,7 +312,7 @@ final class MapTest {
     /** 빛만 들키면 의심도가 LIGHT_GAIN/초로 오름 (몸이 보이면 SEEN_GAIN). */
     static void lightNoticeSuspicion() throws Exception {
         MapRig r = new MapRig(3);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("corridor", 400, 1150);
         r.eng.mapGuardForTest().placeForTest("corridor", 400, 560, 90);
         r.eng.mapGuardForTest().onNoise("corridor", 400, 1150, 2000, r.t);   // 플레이어 쪽으로 걸어오게 (정면에 빛)
@@ -329,7 +414,7 @@ final class MapTest {
 
     static void walkAndCollide() throws Exception {
         MapRig r = new MapRig(7);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         float[] p0 = r.eng.playerForTest();
         r.parkGuard();
         r.hold(BTN_RIGHT, 1000);
@@ -349,7 +434,7 @@ final class MapTest {
 
     static void doors() throws Exception {
         MapRig r = new MapRig(7);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("corridor", 70, 680);
         r.parkGuard();
         r.hold(BTN_LEFT, 300);
@@ -364,7 +449,7 @@ final class MapTest {
 
     static void inspectDust() throws Exception {
         MapRig r = new MapRig(11);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("workroom", 180, 650);   // 작업대 (60,520,240,100) 앞
         r.parkGuard();
         r.press(BTN_CENTER);
@@ -386,7 +471,7 @@ final class MapTest {
 
     static void inspectClean() throws Exception {
         MapRig r = new MapRig(11);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("storage", 650, 1060);   // 상자 위 메모 (600,960,110,70) 앞
         r.parkGuard();
         r.cover(true);
@@ -401,7 +486,7 @@ final class MapTest {
 
     static void keypad() throws Exception {
         MapRig r = new MapRig(5);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("storage", 400, 300);
         r.parkGuard();
         r.cover(true);
@@ -432,7 +517,7 @@ final class MapTest {
 
     static void keypadIdle() throws Exception {
         MapRig r = new MapRig(5);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("storage", 400, 300);
         r.parkGuard();
         r.press(BTN_CENTER);
@@ -449,8 +534,6 @@ final class MapTest {
         r.press(BTN_CENTER);
         eq(Mode.SAFE, r.s().mode, "safe");
         eq("safe_small", r.s().safeName, "small safe art");
-        r.press(BTN_UP);
-        eq(0, r.eng.statsForTest().stethoUsed, "no stethoscope yet");
         int[] code = r.eng.lockForTest(0).code;
         eq(2, code.length, "HARD small safe has 2 numbers");
         r.dial(code[0], 5); r.press(BTN_CENTER);
@@ -463,13 +546,14 @@ final class MapTest {
         eq(Mode.OPENING, r.s().mode, "opening");
         r.ticks(GameConfig.OPENING_MS + 100);
         eq(Mode.MAP, r.s().mode, "back on the map");
-        check(r.s().stethoOwned && r.s().stethoLeft == GameConfig.STETHO_COUNT, "stethoscope found");
+        check(r.s().toolsOwned, "grandfather's tool roll found");
+        check(r.s().toast != null && r.s().toast.startsWith("Grandfather's tool roll"), "tool roll toast: " + r.s().toast);
         eq(1, Integer.parseInt(r.s().fnd.substring(0, 1)), "FND: 1 lock open");
     }
 
     static void radio() throws Exception {
         MapRig r = new MapRig(9);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("corridor", 175, 450);   // 경비원 책상 (90,330,170,70) 앞
         r.parkGuard();
         r.press(BTN_CENTER);
@@ -494,7 +578,7 @@ final class MapTest {
 
     static void seenRaisesSuspicion() throws Exception {
         MapRig r = new MapRig(13);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("corridor", 400, 900);
         for (int i = 0; i < 20; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }
         float s = r.eng.suspicionForTest();
@@ -512,24 +596,577 @@ final class MapTest {
         r.press(BTN_CENTER);
         eq(Mode.SAFE, r.s().mode, "main safe");
         eq("safe_main", r.s().safeName, "main safe art");
-        int[] code = r.eng.lockForTest(2).code;
-        for (int v : code) { r.dial(v, 5); r.press(BTN_CENTER); }
-        eq(Mode.OPENING, r.s().mode, "opening");
-        boolean fullTurn = false;
-        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.STEP_MOVE && c.a == GameConfig.ESCAPE_OPEN_STEPS) fullTurn = true;
-        check(fullTurn, "step motor full turn");
-        r.ticks(GameConfig.OPENING_MS + 100);
+        check(r.s().mainSafe && r.s().safeStage == SafeStage.DRILL, "the main safe starts with the drill");
+        r.dial(r.eng.lockForTest(2).code[0], 5); r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "the dial does nothing before the DIAL stage");
+        eq(0, r.s().digitIndex, "no number entered yet");
+        r.openMainSafe();
+        // 긴 열림 연출: 빗장(진동) → 문이 열리는 박자에 스텝모터 한 바퀴(천천히) → 끝나면 경보
+        eq((long) GameConfig.MAIN_OPENING_MS, r.s().openingTotalMs, "long opening for the main safe");
+        check(fullTurn(r) == null, "no step turn before the door beat");
+        eq(VibTuning.openBolt().toString(), String.valueOf(r.last(OutputCmd.Type.VIB_PATTERN)), "bolt thump on the vibrator");
+        r.ticks(GameConfig.MAIN_OPEN_DOOR_MS - 200);
+        check(fullTurn(r) == null, "still waiting for the door");
+        r.ticks(400);
+        OutputCmd turn = fullTurn(r);
+        check(turn != null && turn.b == GameConfig.MAIN_OPEN_STEP_MS, "step motor full turn, slowly, as the door swings");
+        eq(Mode.OPENING, r.s().mode, "still opening");
+        check(r.s().openingMs >= GameConfig.MAIN_OPEN_DOOR_MS && r.s().openingFrac > 0.3f && r.s().openingFrac < 0.4f, "opening clock: " + r.s().openingMs);
+        r.ticks(GameConfig.MAIN_OPENING_MS - GameConfig.MAIN_OPEN_DOOR_MS);
         eq(Phase.ESCAPE, r.s().phase, "escape");
         check(r.s().fnd.startsWith("E0"), "FND escape: " + r.s().fnd);
         eq("!! ALARM !!     ", r.s().lcd1, "alarm LCD");
+        eq(1, turns(r), "one full turn only");
         // 출구로 순간 이동해 걸어 들어감
         r.place("corridor", 400, 1180);
         r.parkGuard();
         r.hold(BTN_DOWN, 300);
-        eq(Phase.RESULT, r.s().phase, "result");
+        eq(Phase.ENDING, r.s().phase, "ending cut");
         eq(Outcome.CLEAR, r.s().outcome, "clear");
         check(r.s().escaped, "escaped");
         check(r.s().score > 3000, "score with escape bonus: " + r.s().score);
+        r.skipEnding();
+        eq(Outcome.CLEAR, r.s().outcome, "still clear on the result screen");
+    }
+
+    // ------------------------------------------------------------------
+    // 메인 금고 4단계 (docs/upgrade.md §3)
+    // ------------------------------------------------------------------
+
+    /** 안쪽 문을 열고 메인 금고 화면(DRILL 단계)까지. */
+    private static MapRig atMainSafe(long seed, Difficulty d, boolean stock) throws Exception {
+        MapRig r = new MapRig(seed);
+        r.stock = stock;
+        r.startMap(d);
+        openKeypadQuick(r);
+        r.place("vault", 400, 410);
+        r.parkGuard();
+        r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "main safe");
+        eq(SafeStage.DRILL, r.s().safeStage, "drill stage");
+        return r;
+    }
+    private static MapRig atMainSafe(long seed, Difficulty d) throws Exception { return atMainSafe(seed, d, false); }
+
+    private static int below(MapRig r) { return Math.round((r.s().drillZoneLo - 0.08f) * GameConfig.DIAL_MAX); }
+    private static int above(MapRig r) { return Math.round((r.s().drillZoneHi + 0.08f) * GameConfig.DIAL_MAX); }
+
+    /** 드릴: 강도가 구간 아래면 진행 없음, 안이면 DRILL_TIME_MS에 100%, 위면 느리고 과열·의심·소음. 명령은 바뀔 때만. */
+    static void drillBands() throws Exception {
+        MapRig r = atMainSafe(21, Difficulty.EASY);
+        RenderSnapshot s = r.s();
+        check(Math.abs(s.drillZoneHi - s.drillZoneLo - GameConfig.DRILL_ZONE_W[0]) < 0.001f, "zone width");
+        check(s.drillZoneLo >= GameConfig.DRILL_ZONE_EDGE - 0.001f && s.drillZoneHi <= 1 - GameConfig.DRILL_ZONE_EDGE + 0.001f, "zone away from the ends");
+        check(!s.drillOn && s.drillProgress == 0 && s.glassBreaks == 0 && s.wireAngles.length == 0 && s.pickAttemptMs > 1000000, "fresh stage fields");
+        r.aimDrill(); r.quiet(1000);
+        eq(0f, r.s().drillProgress, "no progress without the trigger");
+        r.sent.clear();
+        r.dialNow(below(r));
+        r.down(BTN_CENTER); r.holdBand(-1, 2000);
+        check(r.s().drillOn && r.s().drillBand == -1 && r.s().drillProgress == 0, "too soft: spins, no progress");
+        eq(GameConfig.DRILL_STEP_IDLE_MS, r.last(OutputCmd.Type.STEP_RUN).a, "motor idles");
+        eq(VibTuning.drill(VibTuning.DRILL_UNDER).toString(), r.last(OutputCmd.Type.VIB_PATTERN).toString(), "weak hammer");
+        eq(1, r.count(OutputCmd.Type.STEP_RUN), "sent once, not every tick");
+        eq(1, r.count(OutputCmd.Type.VIB_PATTERN), "pattern sent once");
+        r.aimDrill();
+        eq(GameConfig.DRILL_STEP_LOAD_MS, r.last(OutputCmd.Type.STEP_RUN).a, "motor under load, changed on the dial event");
+        r.holdBand(0, 2000);
+        float p1 = r.s().drillProgress;
+        float heatIn = 2000f * GameConfig.DRILL_HEAT_IN_RATE / GameConfig.DRILL_HEAT_UP_MS;
+        check(Math.abs(p1 - 2000f / GameConfig.DRILL_TIME_MS[0]) < 0.01f && r.s().drillBand == 0, "in the zone: " + p1);
+        check(Math.abs(r.s().drillHeat - heatIn) < 0.02f, "warms slowly in the zone too: " + r.s().drillHeat);
+        check(Math.abs(r.s().chipsAlpha - p1) < 0.001f, "chips pile up with progress");
+        float sus = r.s().suspicion;
+        r.dialNow(above(r));
+        eq(GameConfig.DRILL_STEP_OVER_MS, r.last(OutputCmd.Type.STEP_RUN).a, "motor strains");
+        r.holdBand(1, 1500);   // (2초면 과열 잠금)
+        float p2 = r.s().drillProgress - p1;
+        check(Math.abs(p2 - 1500f / GameConfig.DRILL_TIME_MS[0] * GameConfig.DRILL_OVER_RATE) < 0.01f && r.s().drillBand == 1, "too hard: slow " + p2);
+        check(Math.abs(r.s().drillHeat - heatIn - 1500f / GameConfig.DRILL_HEAT_UP_MS) < 0.05f, "heats up fast: " + r.s().drillHeat);
+        check(Math.abs(r.s().suspicion - sus - 1.5f * (GameConfig.DRILL_OVER_SUS - GameConfig.SUSPICION_DECAY)) < 1f, "suspicion rises (less the usual decay): " + (r.s().suspicion - sus));
+        check(r.sound(Types.Sound.GRIND) && r.s().noises != null, "grinding noise");
+        r.holdBand(-1, 1000);
+        check(Math.abs(r.s().drillHeat - (heatIn + 1500f / GameConfig.DRILL_HEAT_UP_MS - 1000f / GameConfig.DRILL_HEAT_DOWN_MS)) < 0.05f, "cools when too soft: " + r.s().drillHeat);
+        eq(0, r.count(OutputCmd.Type.VIB_TICK) + r.count(OutputCmd.Type.VIB_LEVEL), "no dial vibration in the drill stage");
+        // 진동 수치를 바꾸면 (조정 파일) 지금 패턴을 새 값으로 다시 보낸다
+        try {
+            VibTuning.applyText("drill.under=20,30,90");   // 지금은 구간 아래 (식히는 중)
+            r.eng.vibTuningChanged();
+            eq("VIB_PATTERN(20,30,0,90)", r.last(OutputCmd.Type.VIB_PATTERN).toString(), "retuned pattern");
+        } finally { VibTuning.reset(); }
+        r.up(BTN_CENTER);
+        check(!r.s().drillOn, "trigger released");
+        eq(OutputCmd.Type.VIB_STOP, r.sent.get(r.sent.size() - 1).type, "vibration stops");
+        eq(1, r.count(OutputCmd.Type.STEP_STOP), "motor stops");
+        eq(4, r.count(OutputCmd.Type.STEP_RUN), "four band changes (under, in, over, under), four commands");
+        // 구간은 모든 난이도에서 드릴을 돌리는 동안 떠다니고 (HARD는 좁고 빠름), 놓으면 멈춘다
+        MapRig e = atMainSafe(21, Difficulty.EASY);
+        float e0 = e.s().drillZoneLo;
+        e.aimDrill(); e.down(BTN_CENTER); e.holdBand(0, 3000);
+        check(Math.abs(e.s().drillZoneLo - e0) > 0.03f, "EASY zone drifts too: " + e0 + " -> " + e.s().drillZoneLo);
+        e.up(BTN_CENTER);
+        float e1 = e.s().drillZoneLo;
+        e.quiet(1000);
+        eq(e1, e.s().drillZoneLo, "and rests when the trigger is let go");
+        MapRig h = atMainSafe(21, Difficulty.HARD);
+        check(Math.abs(h.s().drillZoneHi - h.s().drillZoneLo - GameConfig.DRILL_ZONE_W[1]) < 0.001f, "HARD zone narrower");
+        float lo0 = h.s().drillZoneLo, min = 1, max = 0;
+        h.quiet(2000);
+        eq(lo0, h.s().drillZoneLo, "zone rests while the drill is off");
+        h.aimDrill(); h.down(BTN_CENTER);
+        for (int i = 0; i < 200; i++) {
+            h.aimDrill(); h.parkGuard(); h.tick();
+            min = Math.min(min, h.s().drillZoneLo); max = Math.max(max, h.s().drillZoneLo);
+            check(h.s().drillZoneLo >= GameConfig.DRILL_ZONE_EDGE - 0.001f && h.s().drillZoneHi <= 1 - GameConfig.DRILL_ZONE_EDGE + 0.001f, "moving zone stays inside");
+        }
+        check(max - min > GameConfig.DRILL_ZONE_SWING[1], "zone drifts on HARD: " + (max - min));
+    }
+
+    /** 과열 잠금 (12/09): 구간 안에서도 천천히 달아올라 1이 되면 드릴이 꺼지고, DRILL_LOCK_MS가 지나고 열이 식어야 다시 돈다. */
+    static void drillOverheat() throws Exception {
+        MapRig r = atMainSafe(21, Difficulty.EASY);
+        r.aimDrill(); r.down(BTN_CENTER);
+        r.sent.clear();
+        int n = 0;
+        while (!r.s().drillLocked && n++ < 400) r.holdBand(0, GameConfig.ENGINE_TICK_MS);
+        check(r.s().drillLocked && !r.s().drillOn, "overheats in the zone after a while: " + n * GameConfig.ENGINE_TICK_MS + " ms");
+        long expect = (long) (GameConfig.DRILL_HEAT_UP_MS / GameConfig.DRILL_HEAT_IN_RATE);
+        check(Math.abs(n * GameConfig.ENGINE_TICK_MS - expect) <= 200, "about " + expect + " ms of steady drilling");
+        check(r.s().drillProgress < 1 && r.s().drillProgress > 0.8f, "not through yet: " + r.s().drillProgress);
+        eq(VibTuning.drillOverheat().toString(), r.last(OutputCmd.Type.VIB_TICK).toString(), "one short buzz");
+        eq(1, r.count(OutputCmd.Type.VIB_TICK), "only one");
+        check(r.count(OutputCmd.Type.STEP_STOP) > 0, "motor stops");
+        float f0 = r.s().drillLockFrac;
+        check(f0 > 0.9f, "lock just started: " + f0);
+        r.press(BTN_CENTER);
+        check(!r.s().drillOn, "CENTER does nothing while locked");
+        r.quiet(1000);
+        check(r.s().drillLocked && r.s().drillLockFrac < f0 && r.s().drillHeat < 1, "cooling down: " + r.s().drillLockFrac);
+        r.quiet(GameConfig.DRILL_LOCK_MS[0]);
+        check(!r.s().drillLocked && r.s().drillLockFrac == 0 && r.s().drillHeat <= GameConfig.DRILL_UNLOCK_HEAT, "unlocked: time passed and cool enough");
+        r.down(BTN_CENTER);
+        check(r.s().drillOn, "drills again");
+    }
+
+    /** 75% 뒤로는 게이지가 흐려지고 시도마다 빠르기가 다르다 (시드로 정해짐: 같은 시드면 같은 시점에 관통). */
+    static void drillBlurRate() throws Exception {
+        long[] to75 = new long[3], total = new long[3];
+        float[] rate = new float[3], rate2 = new float[3];
+        long[] seeds = { 21, 21, 22 };
+        for (int k = 0; k < 3; k++) {
+            MapRig r = atMainSafe(seeds[k], Difficulty.EASY);
+            rate[k] = r.eng.drillRateForTest();
+            check(rate[k] >= GameConfig.DRILL_RATE_MIN && rate[k] <= GameConfig.DRILL_RATE_MAX, "rate in range: " + rate[k]);
+            r.aimDrill(); r.down(BTN_CENTER);
+            long on = 0;   // 드릴이 돈 시간만 (과열 잠금으로 쉰 시간은 뺌)
+            while (r.s().drillProgress < GameConfig.DRILL_BLUR_FROM) {
+                check(r.s().drillBlur == 0, "sharp before 75%");
+                if (!r.s().drillOn && !r.s().drillLocked) r.down(BTN_CENTER);
+                boolean was = r.s().drillOn; r.aimDrill(); r.parkGuard(); r.tick(); if (was) on += GameConfig.ENGINE_TICK_MS;
+            }
+            to75[k] = on;
+            boolean mid = false;
+            while (!r.s().drillThrough) {
+                if (!r.s().drillOn && !r.s().drillLocked) r.down(BTN_CENTER);
+                boolean was = r.s().drillOn; r.aimDrill(); r.parkGuard(); r.tick(); if (was) on += GameConfig.ENGINE_TICK_MS;
+                mid |= r.s().drillBlur > 0 && r.s().drillBlur < 1;
+                if (r.s().drillProgress >= GameConfig.DRILL_BLUR_FROM + GameConfig.DRILL_BLUR_SPAN) eq(1f, r.s().drillBlur, "fully blurred");
+            }
+            check(mid, "blur ramps up");
+            total[k] = on;
+            float expect = GameConfig.DRILL_TIME_MS[0] * (GameConfig.DRILL_BLUR_FROM + (1 - GameConfig.DRILL_BLUR_FROM) / rate[k]);
+            check(Math.abs(total[k] - expect) <= 150, "break-through time follows the rate: " + total[k] + " vs " + expect);
+            r.quiet(GameConfig.DRILL_REACT_MS[0] + 100);   // 놓지 않아 유리가 깨짐 → 다음 시도는 다른 빠르기
+            eq(1, r.s().glassBreaks, "glass broke");
+            rate2[k] = r.eng.drillRateForTest();
+        }
+        eq(to75[0], to75[1], "same seed: same time to 75%");
+        eq(total[0], total[1], "same seed: same break-through");
+        eq(rate2[0], rate2[1], "same seed: same second attempt");
+        eq(to75[0], to75[2], "up to 75% the seed does not matter");
+        check(rate[0] != rate[2] && total[0] != total[2], "another seed breaks through at another time: " + total[0] + " / " + total[2]);
+        check(rate2[0] != rate[0], "each attempt has its own rate");
+    }
+
+    /** 관통: 모터가 치솟고, 제때 놓으면 다음 단계, 늦으면 유리 파손 (의심도·소음·진행도 되돌림). 기존 버튼 드라이버는 누를 때마다 켬/끔. */
+    static void drillRelease() throws Exception {
+        MapRig r = atMainSafe(5, Difficulty.EASY);
+        r.drillUntilThrough(true);
+        eq(GameConfig.DRILL_STEP_FREE_MS, r.last(OutputCmd.Type.STEP_RUN).a, "motor races");
+        eq(VibTuning.drill(VibTuning.DRILL_FREE).toString(), r.last(OutputCmd.Type.VIB_PATTERN).toString(), "free-spin pattern");
+        eq(1f, r.s().drillProgress, "progress full");
+        r.quiet(GameConfig.DRILL_REACT_MS[0] - 100);
+        eq(0, r.s().glassBreaks, "still in time");
+        r.up(BTN_CENTER);
+        eq(SafeStage.BLOW, r.s().safeStage, "released in time");
+        check(r.s().stageMs < 100 && r.s().chipsAlpha == 1f, "new stage clock, hole covered in chips");
+        eq(OutputCmd.Type.STEP_STOP, r.last(OutputCmd.Type.STEP_STOP).type, "motor stopped");
+        // 늦음
+        MapRig q = atMainSafe(5, Difficulty.EASY);
+        long first = q.drillUntilThrough(true);
+        float sus = q.s().suspicion;
+        q.sent.clear();
+        q.quiet(GameConfig.DRILL_REACT_MS[0] + 100);
+        eq(1, q.s().glassBreaks, "too late: glass breaks");
+        check(!q.s().drillOn && !q.s().drillThrough && q.s().safeStage == SafeStage.DRILL, "back to drilling");
+        check(Math.abs(q.s().drillProgress - GameConfig.DRILL_RETRY_PROGRESS) < 0.001f, "progress falls back");
+        check(Math.abs(q.s().suspicion - sus - GameConfig.GLASS_PENALTY) < 0.2f, "glass penalty: " + (q.s().suspicion - sus));
+        check(q.sound(Types.Sound.GLASS) && q.s().noises != null, "loud");
+        eq(VibTuning.glass().toString(), q.last(OutputCmd.Type.VIB_PATTERN).toString(), "glass pattern after the drill stops");
+        eq(1, q.count(OutputCmd.Type.STEP_STOP), "motor stopped");
+        eq(Phase.PLAYING, q.s().phase, "EASY: not caught for the glass itself");
+        q.up(BTN_CENTER);
+        eq(1, q.s().glassBreaks, "letting go afterwards changes nothing");
+        long second = q.drillUntilThrough(true);
+        check(second < first * 0.6, "second attempt starts from " + GameConfig.DRILL_RETRY_PROGRESS + ": " + second + " vs " + first);
+        // 관통한 뒤 늦게 뗀 것도 파손
+        MapRig l = atMainSafe(5, Difficulty.EASY);
+        l.drillUntilThrough(true);
+        l.t += GameConfig.DRILL_REACT_MS[0] + 30;
+        l.up(BTN_CENTER);
+        eq(1, l.s().glassBreaks, "released late");
+        // 기존 버튼 드라이버 (뗌이 안 옴): 한 번 누르면 켜지고 다시 누르면 꺼짐
+        MapRig s = atMainSafe(5, Difficulty.EASY, true);
+        s.aimDrill(); s.press(BTN_CENTER);
+        check(s.s().drillOn, "toggle on");
+        s.quiet(1000);
+        check(s.s().drillOn && s.s().drillProgress > 0.05f, "keeps drilling without holding");
+        s.press(BTN_CENTER);
+        check(!s.s().drillOn, "toggle off");
+        s.press(BTN_CENTER);
+        s.drillUntilThrough(true);
+        s.press(BTN_CENTER);
+        eq(SafeStage.BLOW, s.s().safeStage, "toggle off in time after the break-through");
+    }
+
+    /** HARD는 유리를 두 번 깨면 바로 잡힌다. EASY는 횟수로는 안 잡힌다. */
+    static void glassOnHard() throws Exception {
+        MapRig h = atMainSafe(8, Difficulty.HARD);
+        h.drillUntilThrough(true);
+        h.quiet(GameConfig.DRILL_REACT_MS[1] - 100);
+        eq(0, h.s().glassBreaks, "HARD reaction time not over yet");
+        h.quiet(200);
+        eq(1, h.s().glassBreaks, "first break");
+        eq(Phase.PLAYING, h.s().phase, "first break: still playing");
+        h.up(BTN_CENTER);
+        h.drillUntilThrough(true);
+        h.quiet(GameConfig.DRILL_REACT_MS[1] + 100);
+        eq(Outcome.CAUGHT, h.s().outcome, "HARD: second break is caught");
+        eq(Phase.ENDING, h.s().phase, "ending");
+        check(h.s().suspicion < 100, "caught for the glass, not for suspicion: " + h.s().suspicion);
+        check(h.sound(Types.Sound.SIREN), "siren");
+        MapRig e = atMainSafe(8, Difficulty.EASY);
+        for (int k = 0; k < 2; k++) { e.drillUntilThrough(true); e.quiet(GameConfig.DRILL_REACT_MS[0] + 100); e.up(BTN_CENTER); }
+        eq(2, e.s().glassBreaks, "two breaks on EASY");
+        eq(Phase.PLAYING, e.s().phase, "EASY keeps playing");
+    }
+
+    /** BLOW: 입김 한 번, 또는 LEFT·RIGHT를 번갈아 BLOW_BRUSH_PRESSES번 (의심도와 작은 소음이 든다). */
+    static void brushAlternative() throws Exception {
+        MapRig r = atMainSafe(5, Difficulty.EASY);
+        r.drillUntilThrough(true); r.up(BTN_CENTER);
+        eq(SafeStage.BLOW, r.s().safeStage, "blow stage");
+        eq(GameConfig.BLOW_BRUSH_PRESSES, r.s().brushNeeded, "brushNeeded");
+        float sus = r.s().suspicion;
+        r.sent.clear();
+        r.press(BTN_LEFT); r.press(BTN_LEFT); r.press(BTN_LEFT);
+        eq(1, r.s().brushCount, "the same button again does not count");
+        for (int i = 1; i < GameConfig.BLOW_BRUSH_PRESSES; i++) {
+            check(Math.abs(r.s().chipsAlpha - (1f - i / (float) GameConfig.BLOW_BRUSH_PRESSES)) < 0.001f, "chips thin out: " + r.s().chipsAlpha);
+            r.parkGuard();
+            r.press(i % 2 == 1 ? BTN_RIGHT : BTN_LEFT);
+        }
+        eq(GameConfig.BLOW_BRUSH_PRESSES, r.s().brushCount, "brushed enough");
+        check(Math.abs(r.s().suspicion - sus - GameConfig.BLOW_BRUSH_PRESSES * GameConfig.BLOW_BRUSH_SUS) < 0.01f, "brushing costs suspicion");
+        eq(GameConfig.BLOW_BRUSH_PRESSES, r.count(OutputCmd.Type.VIB_TICK), "one tick per stroke");
+        check(r.sound(Types.Sound.SWEEP) && r.s().noises != null, "swept clean, with a little noise");
+        eq(SafeStage.BLOW, r.s().safeStage, "chips still settling");
+        r.press(BTN_LEFT);
+        eq(GameConfig.BLOW_BRUSH_PRESSES, r.s().brushCount, "no more strokes once it clears");
+        r.quiet(GameConfig.BLOW_CLEAR_MS + 100);
+        eq(SafeStage.PICK, r.s().safeStage, "pick stage without the breath sensor");
+        eq(0f, r.s().chipsAlpha, "hole clear");
+        // 입김: 한 번에
+        MapRig b = atMainSafe(5, Difficulty.EASY);
+        b.drillUntilThrough(true); b.up(BTN_CENTER);
+        float s0 = b.s().suspicion;
+        int hints = b.eng.statsForTest().hintCount;
+        b.breath();
+        b.quiet(GameConfig.BLOW_CLEAR_MS / 2);
+        check(b.s().chipsAlpha > 0.2f && b.s().chipsAlpha < 0.8f, "chips blowing away: " + b.s().chipsAlpha);
+        b.quiet(GameConfig.BLOW_CLEAR_MS / 2 + 100);
+        eq(SafeStage.PICK, b.s().safeStage, "pick stage");
+        check(b.s().suspicion <= s0, "breath is free");
+        eq(hints, b.eng.statsForTest().hintCount, "not a hint");
+    }
+
+    /**
+     * PICK: 다이얼 각도가 정답에 가까울수록 실린더가 많이 돈다 (pickTurn). 단서는 피에조 음 높이와 스텝모터 (진동 없음, 고정될 때만 한 번).
+     * 오차 안이면 고정. 마지막 철사로 걸쇠가 풀려 DIAL. 지난 시도 기록은 EASY만, 고정되면 지움.
+     */
+    static void pickWires() throws Exception {
+        for (Difficulty d : Difficulty.values()) {
+            MapRig r = atMainSafe(31, d);
+            int di = d.ordinal(), tol = GameConfig.PICK_TOL[di];
+            int[] a = r.eng.pickAnglesForTest();
+            eq(GameConfig.PICK_WIRES[di], a.length, "wires");
+            for (int i = 0; i < a.length; i++) {
+                check(a[i] >= GameConfig.CODE_MIN && a[i] <= GameConfig.CODE_MAX, "angle in range");
+                for (int k = 0; k < i; k++) check(Math.abs(a[i] - a[k]) >= GameConfig.PICK_MIN_GAP, "wires apart: " + java.util.Arrays.toString(a));
+            }
+            r.drillUntilThrough(true); r.up(BTN_CENTER);
+            r.breath(); r.quiet(GameConfig.BLOW_CLEAR_MS + 100);
+            eq(SafeStage.PICK, r.s().safeStage, "pick stage");
+            check(r.s().wireCount == a.length && r.s().wireIndex == 0 && r.s().pickAttempts == 0 && r.s().pickAttemptMs > 1000000, "fresh pick fields");
+            int dir = a[0] > 50 ? -1 : 1;
+            float sus = r.s().suspicion;
+            r.sent.clear();
+            r.dialNow(a[0] + 25 * dir); r.down(BTN_CENTER);
+            eq(1, r.s().pickAttempts, "attempt on the press, not the release");
+            r.up(BTN_CENTER);
+            eq(1, r.s().pickAttempts, "release does nothing");
+            float far = r.s().pickTurn;
+            eq(0, r.count(OutputCmd.Type.VIB_TICK) + r.count(OutputCmd.Type.VIB_PATTERN) + r.count(OutputCmd.Type.VIB_LEVEL), "a miss does not vibrate");
+            int farNote = r.last(OutputCmd.Type.PIEZO_TONE).a, farSteps = r.last(OutputCmd.Type.STEP_MOVE).a;
+            eq(GameEngine.pickNote(far), farNote, "ting pitch from the turn");
+            eq(GameEngine.pickSteps(far), farSteps, "motor turns with the cylinder");
+            int hist = GameConfig.PICK_HISTORY[di];
+            eq(Math.min(1, hist), r.s().pickHistCount, "history (EASY only)");
+            if (hist > 0) check(r.s().pickHistAngles[0] == a[0] + 25 * dir && r.s().pickHistTurn[0] == far, "history keeps the angle and the turn");
+            check(Math.abs(far - (1 - 25f / GameConfig.PICK_RANGE)) < 0.001f && r.s().wireIndex == 0, "far: small turn " + far);
+            eq(sus + GameConfig.PICK_MISS_SUS[di], r.s().suspicion, "a miss costs a little");
+            check(!r.sound(Types.Sound.PING) && r.s().pickAttemptMs == 0, "the ting is a tone now");
+            r.dialNow(a[0] + 5 * dir); r.press(BTN_CENTER);
+            eq(1, r.s().pickAttempts, "too soon after the last attempt");
+            r.quiet(GameConfig.PICK_ATTEMPT_MS);
+            check(r.s().pickAttemptMs >= GameConfig.PICK_ATTEMPT_MS, "attempt clock runs");
+            r.press(BTN_CENTER);
+            float near = r.s().pickTurn;
+            check(Math.abs(near - (1 - 5f / GameConfig.PICK_RANGE)) < 0.001f && near > far, "nearer: bigger turn " + near);
+            check(r.last(OutputCmd.Type.PIEZO_TONE).a > farNote && r.last(OutputCmd.Type.STEP_MOVE).a > farSteps, "and a higher tone, more motor steps");
+            eq(0, r.count(OutputCmd.Type.VIB_TICK), "still no vibration");
+            r.quiet(GameConfig.PICK_ATTEMPT_MS);
+            r.dialNow(a[0] + (GameConfig.PICK_RANGE + 10) * dir); r.press(BTN_CENTER);
+            eq(GameConfig.PICK_TURN_MIN, r.s().pickTurn, "way off: barely moves");
+            r.quiet(GameConfig.PICK_ATTEMPT_MS);
+            r.dialNow(a[0] + (tol + 1) * dir); r.press(BTN_CENTER);
+            check(r.s().wireIndex == 0 && r.s().pickTurn <= GameConfig.PICK_TURN_MAX && r.s().pickTurn < 1, "just outside the tolerance: " + r.s().pickTurn);
+            check(r.s().pickTurn < r.s().pickSetTurn, "below the SET mark");
+            eq(Math.min(4, hist), r.s().pickHistCount, "history holds the last probes");
+            if (hist > 0) eq(a[0] + (tol + 1) * dir, r.s().pickHistAngles[r.s().pickHistCount - 1], "newest last");
+            r.sent.clear();
+            r.quiet(GameConfig.PICK_ATTEMPT_MS);
+            r.dialNow(a[0] + tol * dir); r.press(BTN_CENTER);
+            check(r.s().wireIndex == 1 && r.s().pickTurn == 1f, "within the tolerance: set");
+            check(r.s().wireAngles.length == 1 && r.s().wireAngles[0] == a[0] + tol * dir, "wire stays where the dial was");
+            check(r.sound(Types.Sound.SET) && !r.s().relockOpen, "set click");
+            eq(1, r.count(OutputCmd.Type.VIB_TICK), "one short buzz when the wire sets");
+            eq(VibTuning.pickSet().toString(), r.last(OutputCmd.Type.VIB_TICK).toString(), "set buzz");
+            eq(GameConfig.PICK_STEP_MAX, r.last(OutputCmd.Type.STEP_MOVE).a, "motor turns all the way");
+            eq(0, r.s().pickHistCount, "history cleared when the wire sets");
+            eq(5, r.s().pickAttempts, "attempts counted");
+            for (int i = 1; i < a.length; i++) { r.quiet(GameConfig.PICK_ATTEMPT_MS); r.dialNow(a[i]); r.press(BTN_CENTER); }
+            check(r.s().relockOpen && r.s().wireIndex == a.length && r.sound(Types.Sound.RELOCK), "last wire: relocker lets go");
+            eq(VibTuning.pickRelease().toString(), r.last(OutputCmd.Type.VIB_PATTERN).toString(), "relock pattern");
+            eq(GameConfig.PICK_RELEASE_STEPS, r.last(OutputCmd.Type.STEP_MOVE).a, "motor nudges");
+            int n = r.s().pickAttempts;
+            r.quiet(GameConfig.PICK_ATTEMPT_MS); r.press(BTN_CENTER);
+            eq(n, r.s().pickAttempts, "nothing left to pick");
+            r.quiet(GameConfig.PICK_DONE_MS);
+            eq(SafeStage.DIAL, r.s().safeStage, "dial stage");
+            check(r.s().relockOpen && r.s().wireAngles.length == a.length, "wires stay in the hole");
+        }
+    }
+
+    /** 감시 중에 드릴을 돌리면 적발 (다이얼과 같음): 진행 없음. */
+    static void stageWatch() throws Exception {
+        MapRig r = atMainSafe(5, Difficulty.EASY);
+        r.cover(true);
+        r.aimDrill();
+        for (int i = 0; i < 20; i++) { r.eng.mapGuardForTest().placeForTest("vault", 400, 700, 270); r.tick(); }
+        check(r.s().watching && !r.s().seen, "guard is looking this way in the dark");
+        float sus = r.s().suspicion;
+        r.down(BTN_CENTER);
+        for (int i = 0; i < 10; i++) { r.eng.mapGuardForTest().placeForTest("vault", 400, 700, 270); r.tick(); }
+        eq(sus + GameConfig.CAUGHT_MOVE_PENALTY, r.s().suspicion, "drilling while watched: caught once");
+        eq(0f, r.s().drillProgress, "and no progress");
+        check(r.sound(Types.Sound.WARN), "warn");
+        r.up(BTN_CENTER);
+        r.quiet(1000);
+        check(!r.s().watching, "guard gone");
+        r.crackStages();
+        eq(SafeStage.DIAL, r.s().safeStage, "carries on afterwards");
+    }
+
+    /** 단계 진행은 금고 화면을 나갔다 와도, 일시정지해도 남는다. 나가거나 멈추면 드릴은 꺼진다. */
+    static void stagePersistence() throws Exception {
+        MapRig r = atMainSafe(5, Difficulty.HARD);
+        r.aimDrill(); r.down(BTN_CENTER);
+        for (int i = 0; i < 60; i++) { r.aimDrill(); r.parkGuard(); r.tick(); }
+        float p = r.s().drillProgress;
+        check(p > 0.2f && r.s().drillOn, "drilling: " + p);
+        r.sent.clear();
+        r.press(BTN_DOWN);
+        eq(Mode.MAP, r.s().mode, "DOWN leaves the safe");
+        check(!r.s().mainSafe && !r.s().drillOn && r.s().safeStage == SafeStage.DIAL && r.s().wireAngles != null, "stage fields back to defaults on the map");
+        eq(1, r.count(OutputCmd.Type.STEP_STOP), "drill stops when leaving");
+        r.up(BTN_CENTER);
+        eq(Mode.MAP, r.s().mode, "the late release does nothing");
+        r.quiet(500);
+        r.press(BTN_CENTER);
+        check(r.s().mode == Mode.SAFE && r.s().safeStage == SafeStage.DRILL && r.s().drillProgress == p && !r.s().drillOn, "drill progress kept");
+        check(r.s().stageMs < 200, "stage clock restarts on re-entry");
+        // 일시정지: 드릴이 꺼지고 진행은 남는다
+        r.aimDrill(); r.down(BTN_CENTER); r.quiet(200);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        eq(Phase.PAUSED, r.s().phase, "paused");
+        float p2 = r.s().drillProgress;
+        r.ticks(3000);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        r.up(BTN_CENTER);
+        check(r.s().phase == Phase.PLAYING && !r.s().drillOn && r.s().drillProgress == p2 && p2 > p, "pause lets go of the trigger");
+        // 관통한 채 멈추면 놓은 것으로 친다
+        r.drillUntilThrough(true);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        r.ticks(5000);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        r.up(BTN_CENTER);
+        check(r.s().glassBreaks == 0 && r.s().safeStage == SafeStage.BLOW, "pausing after the break-through counts as letting go");
+        // BLOW: 쓸던 횟수가 남고, 걷히는 시간은 멈춘 동안 흐르지 않는다
+        r.press(BTN_LEFT); r.press(BTN_RIGHT); r.press(BTN_LEFT);
+        r.press(BTN_DOWN); r.quiet(300); r.press(BTN_CENTER);
+        check(r.s().safeStage == SafeStage.BLOW && r.s().brushCount == 3, "brush strokes kept");
+        r.breath(); r.quiet(300);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        r.ticks(5000);
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        r.parkGuard(); r.tick();
+        eq(SafeStage.BLOW, r.s().safeStage, "chip timer paused");
+        r.quiet(GameConfig.BLOW_CLEAR_MS - 300);
+        eq(SafeStage.PICK, r.s().safeStage, "then it clears");
+        // PICK: 고정한 철사가 남는다
+        int[] a = r.eng.pickAnglesForTest();
+        r.dial(a[0], 5); r.parkGuard(); r.press(BTN_CENTER);
+        eq(1, r.s().wireIndex, "first wire set");
+        r.press(BTN_DOWN); r.quiet(300); r.press(BTN_CENTER);
+        check(r.s().safeStage == SafeStage.PICK && r.s().wireIndex == 1 && r.s().wireAngles.length == 1 && r.s().wireAngles[0] == a[0], "wire kept");
+        r.quiet(GameConfig.PICK_ATTEMPT_MS);
+        r.crackStages();
+        // DIAL: 넣은 숫자가 남는다 (기존 규칙)
+        int[] code = r.eng.lockForTest(2).code;
+        r.parkGuard(); r.dial(code[0], 5); r.press(BTN_CENTER);
+        eq(1, r.s().digitIndex, "first number in");
+        r.press(BTN_DOWN); r.quiet(300); r.press(BTN_CENTER);
+        check(r.s().safeStage == SafeStage.DIAL && r.s().digitIndex == 1 && r.s().relockOpen, "dial progress kept");
+        // 작은 금고는 단계가 없다
+        MapRig s = new MapRig(3);
+        s.startMap(Difficulty.EASY);
+        s.place("workroom", 400, 380); s.parkGuard(); s.press(BTN_CENTER);
+        check(s.s().mode == Mode.SAFE && !s.s().mainSafe && s.s().safeStage == SafeStage.DIAL && s.s().wireAngles.length == 0, "small safe: dial only");
+    }
+
+    /** 맵 판을 성공으로 끝낸다 (ENDING 첫 장면까지). dark = 손전등을 가려 키패드 얼룩(힌트)을 안 봄. */
+    private static MapRig clearRun(long seed, boolean dark) throws Exception {
+        MapRig r = new MapRig(seed);
+        r.startMap(Difficulty.EASY);
+        if (dark) r.cover(true);
+        openKeypadQuick(r);
+        r.place("vault", 400, 410); r.parkGuard(); r.press(BTN_CENTER);
+        r.openMainSafe();
+        r.ticks(GameConfig.MAIN_OPENING_MS + 100);
+        r.place("corridor", 400, 1180); r.parkGuard();
+        r.hold(BTN_DOWN, 300);
+        eq(Phase.ENDING, r.s().phase, "ending");
+        return r;
+    }
+
+    /** 엔딩 컷 (맵 버전): 판이 끝나면 결과 화면 앞에 장면들. 길이만큼 지나거나 CENTER면 다음, DOWN이면 결과 화면. */
+    static void endingFlow() throws Exception {
+        check(GameConfig.ENDING_ENABLED, "ending on");
+        MapRig r = clearRun(21, true);
+        EndingScript.Shot[] sh = EndingScript.of(Outcome.CLEAR);
+        check(r.s().endShot == 0 && r.s().endShotMs == 0 && r.s().endLeadMs > 0, "lead-in: the door closes to black, first shot waits at 0");
+        check(r.s().endNoHints, "no hints used: extra line in the letter");
+        int score = r.s().score;
+        check(score > 0 && r.s().fnd.equals(String.valueOf(1000000 + score).substring(1)), "FND shows the score: " + r.s().fnd);
+        check(r.s().lcd1.startsWith("THE END  1/" + sh.length), "LCD: " + r.s().lcd1);
+        check(!r.sound(Types.Sound.CLEAR), "no success sound at the exit (it comes with DAWN)");
+        r.press(BTN_CENTER); r.press(BTN_DOWN);
+        check(r.s().phase == Phase.ENDING && r.s().endShot == 0, "buttons still held from the run are ignored at first");
+        r.ticks(Math.max(0, r.s().endLeadMs - 100));
+        check(r.s().endShot == 0 && r.s().endShotMs == 0 && r.s().endLeadMs > 0, "still the lead-in: shot 0 held at 0");
+        r.ticks(200);
+        check(r.s().endShot == 0 && r.s().endLeadMs == 0 && r.s().endShotMs > 0 && r.s().endShotMs <= 150, "OUT starts after the lead-in");
+        r.press(BTN_CENTER);
+        eq(0, r.s().endShot, "the button guard counts from the end of the lead-in");
+        r.ticks(GameConfig.ENDING_INPUT_GUARD_MS);
+        r.sent.clear();
+        r.press(BTN_CENTER);
+        check(r.s().endShot == 1 && r.s().endShotMs < 200, "CENTER: next shot, clock from 0");
+        check(r.sound(Types.Sound.CLEAR), "success sound when DAWN starts");
+        r.ticks(sh[1].durMs - 300);
+        eq(1, r.s().endShot, "shot lasts its length");
+        check(r.s().endShotMs > sh[1].durMs - 600, "shot clock runs");
+        r.ticks(400);
+        eq(2, r.s().endShot, "then the next by itself");
+        eq(EndingScript.Kind.LETTER, sh[2].kind, "the letter");
+        check(r.s().endNoHints, "endNoHints stays the same through the ending");
+        r.eng.handle(GameEvent.touch(r.t, GameEvent.TOUCH_PAUSE));
+        eq(Phase.ENDING, r.s().phase, "no pause in the ending");
+        r.press(BTN_CENTER); r.press(BTN_CENTER);
+        eq(Phase.RESULT, r.s().phase, "CENTER on the last shot: result");
+        check(r.s().score == score && r.s().outcome == Outcome.CLEAR && r.s().rankEntry, "same score, rank entry on the result screen");
+        // 저절로 끝까지, 힌트를 봤으면 endNoHints 아님
+        MapRig a = clearRun(21, false);
+        check(!a.s().endNoHints, "smudge hint seen: plain letter");
+        long total = 0;
+        for (EndingScript.Shot s : sh) total += s.durMs;
+        a.ticks(a.s().endLeadMs + total - 1000);   // 리드인 뒤부터
+        check(a.s().phase == Phase.ENDING && a.s().endShot == sh.length - 1, "last shot");
+        a.ticks(1200);
+        eq(Phase.RESULT, a.s().phase, "result when the shots run out");
+        // 시간 초과: 한 장면
+        MapRig t = new MapRig(21);
+        t.startMap(Difficulty.EASY);
+        t.cover(true);
+        t.place("vault", 700, 1150);
+        for (int i = 0; i < 500 && t.s().phase == Phase.PLAYING; i++) t.quiet(1000);
+        check(t.s().phase == Phase.ENDING && t.s().outcome == Outcome.TIMEOUT, "timeout ending");
+        eq(1, EndingScript.of(Outcome.TIMEOUT).length, "one shot");
+        check(t.s().lcd1.startsWith("TIMEOUT  1/1") && !t.s().endNoHints, "LCD: " + t.s().lcd1);
+        t.skipEnding();
+        // 잡힘: LED가 결과 화면처럼 깜빡인다
+        MapRig c = new MapRig(13);
+        c.startMap(Difficulty.EASY);
+        c.place("corridor", 400, 900);
+        for (int i = 0; i < 200 && c.s().phase == Phase.PLAYING; i++) { c.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); c.tick(); }
+        // 방 안에서 잡혀도, 금고 작업 중에 잡혀도 붙잡힘 컷 → 결과 (12/09)
+        check(c.s().phase == Phase.ENDING && c.s().outcome == Outcome.CAUGHT, "caught in a room: ending cut");
+        MapRig g = new MapRig(21);
+        g.startMap(Difficulty.EASY);
+        openKeypadQuick(g);
+        g.place("vault", 400, 410);
+        g.parkGuard();
+        g.press(BTN_CENTER);
+        eq(Mode.SAFE, g.s().mode, "at the safe");
+        for (int i = 0; i < 4000 && g.s().phase == Phase.PLAYING; i++) { g.eng.mapGuardForTest().placeForTest("vault", 400, 560, 270); g.tick(); }
+        check(g.s().phase == Phase.ENDING && g.s().outcome == Outcome.CAUGHT, "caught at the safe: ending cut, got " + g.s().phase);
+        Set<Integer> leds = new HashSet<Integer>();
+        for (int i = 0; i < 40; i++) { g.tick(); leds.add(g.s().led); }
+        check(leds.contains(0) && leds.contains(0xFF), "LEDs blink: " + leds);
+        g.ticks(EndingScript.of(Outcome.CAUGHT)[0].durMs);
+        eq(Phase.RESULT, g.s().phase, "result");
+    }
+
+    private static OutputCmd fullTurn(MapRig r) {
+        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.STEP_MOVE && c.a == GameConfig.ESCAPE_OPEN_STEPS) return c;
+        return null;
+    }
+
+    private static int turns(MapRig r) {
+        int n = 0;
+        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.STEP_MOVE && c.a == GameConfig.ESCAPE_OPEN_STEPS) n++;
+        return n;
     }
 
     static void escapeCaught() throws Exception {
@@ -539,12 +1176,19 @@ final class MapTest {
         r.place("vault", 400, 410);
         r.parkGuard();
         r.press(BTN_CENTER);
-        for (int v : r.eng.lockForTest(2).code) { r.dial(v, 5); r.press(BTN_CENTER); }
-        r.ticks(GameConfig.OPENING_MS + 100);
-        eq(Phase.ESCAPE, r.s().phase, "escape");
+        r.openMainSafe();
+        r.ticks(GameConfig.MAIN_OPEN_SKIP_MS - 300);
+        r.press(BTN_CENTER);
+        eq(Mode.OPENING, r.s().mode, "cannot skip the opening right away");
+        r.ticks(400);
+        r.press(BTN_CENTER);
+        eq(Phase.ESCAPE, r.s().phase, "CENTER skips the rest of the opening");
+        OutputCmd turn = fullTurn(r);
+        check(turn != null && turn.b == GameConfig.STEP_INTERVAL_MS, "skipped: the motor still makes its turn, fast");
         r.eng.mapGuardForTest().placeForTest("vault", 400, 440, 90);
         r.tick();
         eq(Outcome.CAUGHT, r.s().outcome, "caught during escape");
+        eq(Phase.ENDING, r.s().phase, "caught: ending cut");
     }
 
     private static void openKeypadQuick(MapRig r) {
@@ -559,13 +1203,13 @@ final class MapTest {
     static void hintsByDifficulty() throws Exception {
         MapData m = load();
         java.util.Random rnd = new java.util.Random(1);
-        java.util.Map<String, MapHints.Hint> h = MapHints.generate(m, new int[] { 47 }, new int[] { 12, 80 }, new int[] { BTN_UP, BTN_CENTER, BTN_LEFT },
-                Difficulty.NORMAL, rnd);
+        java.util.Map<String, MapHints.Hint> h = MapHints.generate(m, new int[] { 47 }, new int[] { 12 }, new int[] { BTN_UP, BTN_CENTER, BTN_LEFT },
+                Difficulty.EASY, rnd);
         eq(HintKind.RANGE, h.get("c_photo").kind, "first S1 slot RANGE");
         eq(HintKind.DIGIT, h.get("workbench").kind, "second S1 slot DIGIT");
         eq("S1 _7", h.get("workbench").memo, "digit memo");
         eq(HintKind.RANGE, h.get("c_clock").kind, "M slot 1");
-        eq(HintKind.RELATION, h.get("s_calendar").kind, "M slot 2");
+        eq(HintKind.DIGIT, h.get("s_calendar").kind, "M slot 2");
         eq("K U>C>L", h.get("w_toolchest").memo, "order memo");
         eq("K ULC", h.get("s_keypad").memo, "smudge memo in layout order");
         check(!h.get("v_portrait").real && !h.get("s_crate_note").real, "decoys");
@@ -589,6 +1233,11 @@ final class MapTest {
         noMap.handle(GameEvent.tick(100));
         eq("[START, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(noMap.snapshot().titleMenu), "no map data: no DEMO");
         // DEMO를 끝내고 돌아오면 고르던 난이도 그대로 (데모는 EASY 고정이지만 난이도 선택을 바꾸지 않음)
+        r.press(BTN_CENTER); r.press(BTN_DOWN);
+        eq(Difficulty.HARD.ordinal(), r.s().menuIndex, "HARD is the second of two levels");
+        r.press(BTN_CENTER);                    // HARD를 고름 → 인트로
+        r.press(BTN_LEFT); r.press(BTN_LEFT);   // 난이도 화면 → 타이틀
+        eq(Phase.TITLE, r.s().phase, "back at the title with HARD chosen");
         r.press(BTN_DOWN); r.press(BTN_CENTER);
         eq(Phase.INTRO, r.s().phase, "demo starts without the picker, with the intro");
         r.press(BTN_DOWN);
@@ -601,23 +1250,34 @@ final class MapTest {
         check(!r.s().demo, "demo flag cleared");
         r.press(BTN_CENTER);
         eq(Phase.DIFFICULTY, r.s().phase, "picker for START");
-        eq(Difficulty.NORMAL.ordinal(), r.s().menuIndex, "default difficulty kept");
+        eq(Difficulty.HARD.ordinal(), r.s().menuIndex, "chosen difficulty kept");
     }
 
-    /** 난이도 표 (12/06): EASY / NORMAL / HARD. 예전 EXTREME이 HARD가 되고 경비원 2명, 금고마다 숫자 2개. */
+    /** 난이도 표 (12/08): EASY / HARD 둘. HARD는 경비원 2명, 금고마다 숫자 2개, 틱 길이로만. 메인 금고가 길어져 맵 제한 시간이 늘었다. */
     static void difficultyTable() throws Exception {
-        eq("[EASY, NORMAL, HARD]", java.util.Arrays.toString(Difficulty.values()), "three levels");
-        Difficulty e = Difficulty.EASY, n = Difficulty.NORMAL, h = Difficulty.HARD;
+        eq("[EASY, HARD]", java.util.Arrays.toString(Difficulty.values()), "two levels");
+        Difficulty e = Difficulty.EASY, h = Difficulty.HARD;
         eq("[1, 1]", java.util.Arrays.toString(e.mapDigits), "EASY map numbers");
-        eq("[1, 2]", java.util.Arrays.toString(n.mapDigits), "NORMAL map numbers");
         eq("[2, 2]", java.util.Arrays.toString(h.mapDigits), "HARD map numbers");
+        eq("[1, 1, 1]", java.util.Arrays.toString(e.digits), "EASY safe-only numbers");
         eq("[2, 2, 2]", java.util.Arrays.toString(h.digits), "HARD safe-only numbers");
-        eq(1, e.mapGuards, "EASY guards"); eq(1, n.mapGuards, "NORMAL guards"); eq(2, h.mapGuards, "HARD guards");
-        eq(300, e.mapTimeSec, "EASY time"); eq(300, n.mapTimeSec, "NORMAL time"); eq(420, h.mapTimeSec, "HARD time");
+        eq(1, e.mapGuards, "EASY guards"); eq(2, h.mapGuards, "HARD guards");
+        eq(420, e.mapTimeSec, "EASY time"); eq(540, h.mapTimeSec, "HARD time");
+        eq(300, e.timeLimitSec, "EASY safe-only time");
         eq(420, h.timeLimitSec, "HARD safe-only time");
+        // 랭킹 기록의 난이도 값은 예전 기록(EASY 0 / NORMAL 1 / HARD 2)과 맞게 그대로
+        eq(0, e.code, "EASY rank code"); eq(2, h.code, "HARD rank code");
         for (VibProfile p : h.mapProfiles) eq(VibProfile.P4, p, "HARD is tick-length only (old EXTREME)");
-        check(h.ticksOnly(true) && h.ticksOnly(false) && !n.ticksOnly(true) && !e.ticksOnly(false), "ticksOnly");
+        check(h.ticksOnly(true) && h.ticksOnly(false) && !e.ticksOnly(true) && !e.ticksOnly(false), "ticksOnly");
         eq(Difficulty.values().length, GameConfig.HINT_RANGE_WIDTH.length, "one hint width per level");
+        // 메인 금고 4단계 수치는 난이도마다 한 칸, HARD가 더 어렵다
+        int n = Difficulty.values().length;
+        check(GameConfig.DRILL_ZONE_W.length == n && GameConfig.DRILL_ZONE_SWING.length == n && GameConfig.DRILL_ZONE_PERIOD_MS.length == n && GameConfig.DRILL_LOCK_MS.length == n && GameConfig.DRILL_TIME_MS.length == n
+                && GameConfig.DRILL_REACT_MS.length == n && GameConfig.GLASS_CAUGHT_AT.length == n && GameConfig.PICK_WIRES.length == n
+                && GameConfig.PICK_TOL.length == n && GameConfig.PICK_MISS_SUS.length == n, "one stage value per level");
+        check(GameConfig.DRILL_ZONE_W[1] < GameConfig.DRILL_ZONE_W[0] && GameConfig.DRILL_TIME_MS[1] > GameConfig.DRILL_TIME_MS[0]
+                && GameConfig.DRILL_REACT_MS[1] < GameConfig.DRILL_REACT_MS[0] && GameConfig.PICK_WIRES[1] > GameConfig.PICK_WIRES[0]
+                && GameConfig.PICK_TOL[1] < GameConfig.PICK_TOL[0], "HARD stages are harder");
         check(h.mapGuards <= GameEngine.MAX_GUARDS, "guards fit");
         // HARD 힌트 표 (예전 EXTREME 줄): S1 = EXCLUDE, RANGE / M = RELATION, EXCLUDE
         java.util.Map<String, MapHints.Hint> hh = MapHints.generate(load(), new int[] { 47, 12 }, new int[] { 12, 80 },
@@ -631,11 +1291,23 @@ final class MapTest {
         r.startMap(Difficulty.HARD);
         eq(2, r.eng.lockForTest(0).code.length, "HARD small safe: 2 numbers");
         eq(2, r.eng.lockForTest(2).code.length, "HARD main safe: 2 numbers");
-        eq(420000L, r.s().timeLimitMs, "HARD time limit");
+        eq(540000L, r.s().timeLimitMs, "HARD time limit");
         eq(2, r.s().guardCount, "HARD: 2 guards");
+        eq(GameConfig.PICK_WIRES[1], r.eng.pickAnglesForTest().length, "HARD: 3 wires");
         MapRig q = new MapRig(4);
-        q.startMap(Difficulty.NORMAL);
-        eq(1, q.s().guardCount, "NORMAL: 1 guard");
+        q.startMap(Difficulty.EASY);
+        eq(1, q.s().guardCount, "EASY: 1 guard");
+        eq(420000L, q.s().timeLimitMs, "EASY time limit");
+        eq(GameConfig.PICK_WIRES[0], q.eng.pickAnglesForTest().length, "EASY: 2 wires");
+        // 난이도 화면: 둘 사이를 돈다
+        MapRig p = new MapRig(4);
+        p.tick(); p.press(BTN_CENTER);
+        eq(Phase.DIFFICULTY, p.s().phase, "picker");
+        eq(Difficulty.EASY.ordinal(), p.s().menuIndex, "EASY first");
+        p.press(BTN_DOWN);
+        eq(Difficulty.HARD.ordinal(), p.s().menuIndex, "then HARD");
+        p.press(BTN_DOWN);
+        eq(Difficulty.EASY.ordinal(), p.s().menuIndex, "and round again");
     }
 
     /** HARD의 둘째 경비원: 따로 순찰하고, 보고, 스냅샷에 나오고, 탈출 때 잡는다. */
@@ -702,8 +1374,8 @@ final class MapTest {
         e.place("vault", 400, 410);
         e.parkGuard();
         e.press(BTN_CENTER);
-        for (int v : e.eng.lockForTest(2).code) { e.dial(v, 5); e.press(BTN_CENTER); }
-        e.ticks(GameConfig.OPENING_MS + 100);
+        e.openMainSafe();
+        e.ticks(GameConfig.MAIN_OPENING_MS + 100);
         eq(Phase.ESCAPE, e.s().phase, "escape");
         eq(MapGuard.State.CHASE, e.eng.mapGuardForTest(0).state, "guard 1 chases");
         eq(MapGuard.State.CHASE, e.eng.mapGuardForTest(1).state, "guard 2 chases");
@@ -822,41 +1494,85 @@ final class MapTest {
         r.press(BTN_CENTER); r.tick();
         eq(Mode.SAFE, r.s().mode, "safe view");
         eq(1, r.s().digitCount, "one number");
-        // 금고: 안내는 정답도 방향도 말하지 않고, 정답 위에 있어도 글이 바뀌지 않는다
-        eq(21, r.s().tutStep, "step 21: dial by feel");
+        check(r.s().mainSafe, "main safe scene");
+        // 1) 드릴: 구간에 맞추고 CENTER를 누른 채. 75% 뒤로는 게이지가 흐려지고 모터(스텝모터)를 보라는 안내
+        eq(SafeStage.DRILL, r.s().safeStage, "drill first");
+        eq(21, r.s().tutStep, "step 21: drill");
+        check(r.s().tutorial.contains("Hold CENTER"), "drill instruction: " + r.s().tutorial);
+        check(Math.abs(r.s().drillZoneHi - r.s().drillZoneLo - GameConfig.DEMO_DRILL_ZONE_W) < 0.001f, "wide zone in the demo");
+        r.ticks(pauseMs);
+        r.aimDrill();
+        r.down(BTN_CENTER); r.tick();
+        check(r.s().drillOn && r.s().drillBand == 0, "drilling in the zone");
+        for (int i = 0; i < 400 && r.s().drillProgress < GameConfig.DRILL_BLUR_FROM; i++) r.tick();
+        r.tick();
+        eq(22, r.s().tutStep, "step 22: watch the motor");
+        check(r.s().lcd1.startsWith("M DRILL  ??%"), "LCD hides the progress too: " + r.s().lcd1);
+        for (int i = 0; i < 400 && !r.s().drillThrough; i++) r.tick();
+        check(r.s().drillThrough, "through");
+        r.up(BTN_CENTER); r.tick();
+        // 2) 쇳가루: 입김
+        eq(SafeStage.BLOW, r.s().safeStage, "blow stage");
+        eq(23, r.s().tutStep, "step 23: blow the dust");
+        r.ticks(Math.max(pauseMs, 300));
+        r.breath();
+        r.ticks(GameConfig.BLOW_CLEAR_MS + 100);
+        // 3) 철사 2개: 한 번은 빗나갔다가 맞춤
+        eq(SafeStage.PICK, r.s().safeStage, "pick stage");
+        eq(24, r.s().tutStep, "step 24: pick");
+        eq(GameConfig.DEMO_PICK_ANGLES.length, r.s().wireCount, "two wires");
+        r.ticks(pauseMs);
+        for (int i = 0; i < GameConfig.DEMO_PICK_ANGLES.length; i++) {
+            int a = GameConfig.DEMO_PICK_ANGLES[i];
+            r.dial(a + 8, 5); r.press(BTN_CENTER); r.tick();
+            eq(i, r.s().wireIndex, "a miss sets nothing");
+            check(r.s().pickTurn > 0.5f && r.s().pickTurn < 1f, "but the cylinder turns part of the way: " + r.s().pickTurn);
+            r.ticks(GameConfig.PICK_ATTEMPT_MS);
+            r.dial(a, 5); r.press(BTN_CENTER); r.tick();
+            eq(i + 1, r.s().wireIndex, "wire set");
+            r.ticks(GameConfig.PICK_ATTEMPT_MS);
+        }
+        eq(25, r.s().tutStep, "step 25: relocker open");
+        check(r.s().relockOpen, "relocker open");
+        r.ticks(GameConfig.PICK_DONE_MS + 100);
+        // 4) 다이얼: 안내는 정답도 방향도 말하지 않고, 정답 위에 있어도 글이 바뀌지 않는다
+        eq(SafeStage.DIAL, r.s().safeStage, "dial stage");
+        eq(26, r.s().tutStep, "step 26: dial by the ticks");
         String dialText = r.s().tutorial;
         r.ticks(pauseMs);
-        for (int v = GameConfig.DEMO_RADIO_TARGET - 1; v >= GameConfig.DEMO_MAIN_CODE - 6; v--) {   // 정답을 지나쳤다가
+        int from = r.s().dialValue, code = GameConfig.DEMO_MAIN_CODE, dir = code < from ? -1 : 1;
+        for (int v = from + dir; v != code + 7 * dir; v += dir) {   // 정답을 지나쳤다가
             r.dial(v, 5); r.tick();
-            eq(21, r.s().tutStep, "still step 21 at " + v);
+            eq(26, r.s().tutStep, "still step 26 at " + v);
             eq(dialText, r.s().tutorial, "same text whatever the dial shows (" + v + ")");
         }
-        for (int v = GameConfig.DEMO_MAIN_CODE - 5; v <= GameConfig.DEMO_MAIN_CODE; v++) r.dial(v, 5);   // 진동이 가장 센 곳으로 돌아옴
+        for (int v = code + 5 * dir; v != code - dir; v -= dir) r.dial(v, 5);   // 틱이 가장 긴 곳으로 돌아옴
         r.tick();
-        eq(21, r.s().tutStep, "no separate 'you are on it' step");
+        eq(26, r.s().tutStep, "no separate 'you are on it' step");
         eq(dialText, r.s().tutorial, "same text on the answer");
         r.press(BTN_CENTER); r.tick();
         eq(Mode.OPENING, r.s().mode, "one number opens the safe");
-        eq(22, r.s().tutStep, "step 22: open");
-        r.ticks(GameConfig.OPENING_MS + 100);
+        eq(27, r.s().tutStep, "step 27: open");
+        r.ticks(GameConfig.MAIN_OPENING_MS + 100);
         eq(Phase.ESCAPE, r.s().phase, "escape");
-        eq(23, r.s().tutStep, "step 23: run");
+        eq(28, r.s().tutStep, "step 28: run");
         r.ticks(pauseMs);
         r.walkTo(400, 1275); r.tick();
         eq("storage", r.s().room, "back in the storage room");
-        eq(24, r.s().tutStep, "step 24: to the corridor");
+        eq(29, r.s().tutStep, "step 29: to the corridor");
         r.walkTo(400, 680); r.walkTo(5, 680); r.tick();
         eq("corridor", r.s().room, "corridor");
-        eq(25, r.s().tutStep, "step 25: exit");
+        eq(30, r.s().tutStep, "step 30: exit");
         r.walkTo(400, 1275);
-        eq(Phase.RESULT, r.s().phase, "result");
+        eq(Phase.ENDING, r.s().phase, "ending cut");
         eq(Outcome.CLEAR, r.s().outcome, "clear");
         check(r.s().escaped, "escaped");
+        r.skipEnding();
         check(!r.s().rankEntry, "demo is not ranked");
         return r.t - t0;
     }
 
-    /** 데모: 안내 단계가 순서대로 나오고, 단계마다 4초씩 읽어도 3분 안에 끝난다 (인트로 뒤 PLAYING부터 결과까지). */
+    /** 데모: 안내 단계가 순서대로 나오고, 단계마다 4초씩 읽어도 4분 안에 끝난다 (인트로 뒤 PLAYING부터 엔딩을 건너뛴 결과까지). */
     static void demoScenario() throws Exception {
         MapRig r = new MapRig(1);
         r.steps = new ArrayList<Integer>();
@@ -868,8 +1584,9 @@ final class MapTest {
         MapRig calm = new MapRig(1);
         long slow = playDemo(calm, 4000);   // 단계마다 4초씩 읽음
         System.out.println("     demo: " + brisk / 1000 + " s without pauses, " + slow / 1000 + " s reading 4 s per step");
-        check(brisk < 120000, "brisk run under 2 minutes: " + brisk);
-        check(slow < 180000, "calm run under 3 minutes: " + slow);
+        // 메인 금고가 4단계 + 긴 열림 연출이 되어 예전(2분 / 3분)보다 길다
+        check(brisk < 150000, "brisk run under 2.5 minutes: " + brisk);
+        check(slow < 240000, "calm run under 4 minutes: " + slow);
         check(calm.s().timeLeftMs > 5 * 60 * 1000L, "plenty of time left for talking: " + calm.s().timeLeftMs);
         // 끝나면 가운데로 타이틀
         calm.press(BTN_CENTER);
@@ -898,18 +1615,23 @@ final class MapTest {
         a.press(BTN_DOWN); a.press(BTN_CENTER);
         long total = 0;
         for (IntroScript.Shot sh : IntroScript.of(true)) total += sh.durMs;
-        a.ticks(total - 1000);
+        a.ticks(a.s().endLeadMs + total - 1000);   // 리드인 뒤부터
         eq(Phase.INTRO, a.s().phase, "still the intro");
         a.ticks(1200);
         eq(Phase.READY, a.s().phase, "intro ran out: demo starts");
         // 왼쪽: 타이틀로 (고르던 난이도는 그대로)
         MapRig b = new MapRig(6);
         b.tick();
+        b.press(BTN_CENTER); b.press(BTN_DOWN); b.press(BTN_CENTER);   // START → HARD를 고름 → 인트로
+        b.press(BTN_LEFT); b.press(BTN_LEFT);                           // 난이도 화면 → 타이틀
+        eq(Difficulty.HARD, b.s().difficulty, "HARD chosen");
         b.press(BTN_DOWN); b.press(BTN_CENTER);
+        eq(Phase.INTRO, b.s().phase, "demo intro");
+        eq(Difficulty.EASY, b.s().difficulty, "the demo itself is EASY");
         b.press(BTN_LEFT);
         eq(Phase.TITLE, b.s().phase, "LEFT in the demo intro: back to the title");
         check(!b.s().demo, "demo flag cleared");
-        eq(Difficulty.NORMAL, b.s().difficulty, "difficulty restored");
+        eq(Difficulty.HARD, b.s().difficulty, "difficulty restored");
     }
 
     /**
@@ -925,7 +1647,9 @@ final class MapTest {
         Set<Integer> leds = new HashSet<Integer>(), tones = new HashSet<Integer>();
         Set<String> fnd = new HashSet<String>();
         List<String> lcd = new ArrayList<String>();
-        int steps = 0, strong = 0;
+        int steps = 0, strong = 0, longTick = 0;
+        Set<Integer> runs = new HashSet<Integer>();
+        Set<String> patterns = new HashSet<String>();
         for (OutputCmd c : r.sent) {
             types.add(c.type);
             if (c.type == OutputCmd.Type.LED_SET) leds.add(c.a);
@@ -933,9 +1657,20 @@ final class MapTest {
             if (c.type == OutputCmd.Type.FND_SHOW) fnd.add(c.s1.substring(0, 2));
             if (c.type == OutputCmd.Type.LCD_SHOW) lcd.add(c.s1 + "|" + c.s2);
             if (c.type == OutputCmd.Type.STEP_MOVE) steps++;
+            if (c.type == OutputCmd.Type.STEP_RUN) runs.add(c.a);
+            if (c.type == OutputCmd.Type.VIB_PATTERN) patterns.add(c.toString());
             if (c.type == OutputCmd.Type.VIB_LEVEL) strong = Math.max(strong, c.a);
+            if (c.type == OutputCmd.Type.VIB_TICK) longTick = Math.max(longTick, c.a);
         }
-        check(types.contains(OutputCmd.Type.VIB_TICK) && strong == 45, "vibrator: ticks and the strongest level on the answer: " + strong);
+        // 진동: 메인 금고는 틱 길이로만 (연속 진동 없음, 12/08), 드릴 해머 패턴, 관통 패턴, 금고 열림
+        eq(0, strong, "vibrator: no continuous level in the demo (tick length only)");
+        check(types.contains(OutputCmd.Type.VIB_TICK) && longTick >= VibProfile.P4.tickMs(0), "vibrator: longest tick on the answer: " + longTick);
+        check(patterns.contains(VibTuning.drill(VibTuning.DRILL_IN).toString()) && patterns.contains(VibTuning.drill(VibTuning.DRILL_FREE).toString())
+                && patterns.contains(VibTuning.openBolt().toString()) && patterns.contains(VibTuning.openDoor().toString())
+                && patterns.contains(VibTuning.pickRelease().toString()), "vibrator patterns: drill, break-through, relocker, bolts, door: " + patterns);
+        // 스텝모터: 드릴이 도는 동안 연속 회전, 관통하면 급가속, 놓으면 멈춤
+        check(runs.contains(GameConfig.DRILL_STEP_LOAD_MS) && runs.contains(GameConfig.DRILL_STEP_FREE_MS), "step motor: drill speed, then racing: " + runs);
+        check(types.contains(OutputCmd.Type.STEP_STOP), "step motor stops when the trigger is let go");
         check(leds.contains(0x03) && leds.contains(0x0F) && leds.contains(0x3F) && leds.contains(0xFF), "LEDs: guard distance levels and the alarm blink: " + leds);
         check(fnd.contains("00") && fnd.contains("10") && fnd.contains("20") && fnd.contains("E0"), "FND: timer with 0, 1, 2 locks open, then the escape countdown: " + fnd);
         check(types.contains(OutputCmd.Type.LCD_SHOW), "LCD");
@@ -947,9 +1682,10 @@ final class MapTest {
         check(radioLcd && keypadLcd && clueLcd && alarmLcd, "LCD: radio frequency, keypad, clue memo, alarm");
         check(tones.size() >= 5, "piezo: radio beeps climb in pitch: " + tones);
         check(tones.contains(GameConfig.RADIO_NOTE_MAX), "highest beep on the signal");
-        for (Types.Sound snd : new Types.Sound[] { Types.Sound.STEP, Types.Sound.RADIO, Types.Sound.OK, Types.Sound.KEY, Types.Sound.OPEN, Types.Sound.WARN, Types.Sound.CLEAR })
+        for (Types.Sound snd : new Types.Sound[] { Types.Sound.STEP, Types.Sound.RADIO, Types.Sound.OK, Types.Sound.KEY, Types.Sound.OPEN, Types.Sound.WARN, Types.Sound.CLEAR,
+                Types.Sound.SWEEP, Types.Sound.SET, Types.Sound.RELOCK })   // 철사 찔러 보기는 PIEZO_TONE (음 높이)
             check(r.sound(snd), "piezo: " + snd);
-        check(steps >= 3, "step motor: inner door (out and back) and the main safe (full turn): " + steps);
+        check(steps >= 4, "step motor: inner door (out and back), the relocker, and the main safe (full turn): " + steps);
         check(!types.contains(OutputCmd.Type.EEPROM_SAVE), "demo is not ranked: nothing written to the EEPROM");
         // 정답이 새지 않음: 안내 글 전부, 그리고 확정 전까지의 LCD
         String code = String.valueOf(GameConfig.DEMO_MAIN_CODE);
@@ -960,10 +1696,17 @@ final class MapTest {
             check(!t.contains("LEFT to") && !t.contains("RIGHT to") && !t.contains("clockwise"), "no turn-direction hint: " + t);
             for (String line : t.split("\n")) check(line.length() <= 38, "banner line fits: " + line);
         }
+        boolean drillLcd = false, pickLcd = false;
         for (String l : lcd) {
             if (l.startsWith("M  OPEN!")) break;   // 금고가 열린 뒤
+            drillLcd |= l.startsWith("M DRILL"); pickLcd |= l.startsWith("M PICK");
+            if (l.startsWith("M DRILL") || l.startsWith("M BLOW")) continue;   // 드릴 진행 %, 입김 센서 대기 초 (정답과 무관한 숫자)
             check(!l.contains(code), "LCD must not show the answer before it is confirmed: " + l);
         }
+        check(drillLcd && pickLcd, "LCD: drill progress and wire count");
+        check(fnd.contains("11") && fnd.contains("12") && fnd.contains("13") && fnd.contains("14"), "FND: stage 1..4 of the main safe: " + fnd);
+        for (String l : lcd) for (int a : GameConfig.DEMO_PICK_ANGLES)
+            check(!l.startsWith("M PICK") || !l.contains(String.valueOf(a)), "LCD must not show a wire angle: " + l);
     }
 
     /** 데모는 늘 같은 판: 엔진 시드가 달라도, 같은 엔진에서 다시 해도 틱마다 상태가 같다. */
@@ -971,7 +1714,7 @@ final class MapTest {
         MapRig a = new MapRig(5), b = new MapRig(987654321L);
         a.trace = new ArrayList<String>(); b.trace = new ArrayList<String>();
         // 다른 판을 한 번 하고 와도 (시드 난수를 써 버려도) 같다
-        b.startMap(Difficulty.NORMAL);
+        b.startMap(Difficulty.HARD);
         b.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
         b.press(BTN_LEFT);
         eq(Phase.TITLE, b.s().phase, "title");
@@ -1013,11 +1756,12 @@ final class MapTest {
         GameEngine.Lock main = r.eng.lockForTest(2), small = r.eng.lockForTest(0);
         eq("[" + GameConfig.DEMO_MAIN_CODE + "]", java.util.Arrays.toString(main.code), "main safe: one fixed number");
         eq("[" + GameConfig.DEMO_SMALL_CODE + "]", java.util.Arrays.toString(small.code), "small safe: one fixed number");
-        eq(VibProfile.P1, main.profile, "clearest vibration");
+        eq(VibProfile.P4, main.profile, "tick length only (12/08: the demo shows the hardest feel)");
+        eq(java.util.Arrays.toString(GameConfig.DEMO_PICK_ANGLES), java.util.Arrays.toString(r.eng.pickAnglesForTest()), "fixed wire angles");
         check(GameConfig.DEMO_MAIN_CODE >= GameConfig.DEMO_HINT_LO && GameConfig.DEMO_MAIN_CODE <= GameConfig.DEMO_HINT_HI, "clue covers the answer");
         MapHints.Hint h = r.eng.hintsForTest().get(GameConfig.DEMO_CLUE_OBJ);
         eq("M", h.lock, "photo clue is for the main safe");
-        check(!r.s().keypadOpen && r.s().stethoOwned, "inner door locked (keypad step), stethoscope in hand");
+        check(!r.s().keypadOpen && r.s().toolsOwned, "inner door locked (keypad step), tool roll in hand");
         eq(java.util.Arrays.toString(GameConfig.DEMO_KEYPAD_CODE), java.util.Arrays.toString(r.eng.lockForTest(1).code), "fixed keypad order");
         eq(GameConfig.DEMO_RADIO_TARGET, r.eng.radioTargetForTest(), "fixed radio frequency");
         MapHints.Hint k = r.eng.hintsForTest().get(GameConfig.DEMO_KEY_OBJ);
@@ -1031,35 +1775,81 @@ final class MapTest {
         r.press(BTN_CENTER);
         eq(Mode.SAFE, r.s().mode, "safe");
         eq(1, r.s().digitCount, "digitCount 1");
+        check(Math.abs((r.s().drillZoneLo + r.s().drillZoneHi) / 2 - GameConfig.DEMO_DRILL_ZONE_C) < 0.001f, "fixed drill zone");
+        r.crackStages(false);
+        r.sent.clear();
+        r.dial(GameConfig.DEMO_MAIN_CODE - 1, 5);
         r.dial(GameConfig.DEMO_MAIN_CODE, 5);
-        boolean strong = false;
-        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.VIB_LEVEL && c.a == 45) strong = true;
-        check(strong, "strongest continuous vibration on the code");
+        eq(0, r.count(OutputCmd.Type.VIB_LEVEL), "no continuous vibration");
+        eq(VibProfile.P4.tickMs(0), r.last(OutputCmd.Type.VIB_TICK).a, "longest tick on the code");
         r.press(BTN_CENTER);
         eq(Mode.OPENING, r.s().mode, "a single confirm opens it");
-        r.ticks(GameConfig.OPENING_MS + 100);
+        r.ticks(GameConfig.MAIN_OPENING_MS + 100);
         eq(Phase.ESCAPE, r.s().phase, "escape");
         eq(GameConfig.DEMO_ESCAPE_SEC * 1000L, r.s().escapeLeftMs / 1000 * 1000 + (r.s().escapeLeftMs % 1000 > 0 ? 1000 : 0), "long escape timer");
     }
 
-    /** 데모는 봐준다: 계속 들켜도, 계속 틀려도 탈출 전에는 끝나지 않고, 입김 센서가 없어도 먼지가 걷힌다. */
-    static void demoIsForgiving() throws Exception {
+    /**
+     * 데모도 잡힐 수 있다 (12/09: 발표에서 붙잡힘 장면을 보여 주려고). 의심도 상한이 없어서 계속 들키면 CAUGHT → 붙잡힘 엔딩 컷.
+     * 경비원은 소음을 들으러 오고, 조용하면 대본 자리로 돌아간다.
+     */
+    static void demoCanBeCaught() throws Exception {
         MapRig r = new MapRig(3);
         r.startDemo();
         r.place("corridor", 400, 900);
-        for (int i = 0; i < 400; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }   // 20초 동안 들킴
-        eq(Phase.PLAYING, r.s().phase, "still playing");
-        eq(GameConfig.DEMO_SUSPICION_MAX, r.s().suspicion, "suspicion capped");
+        for (int i = 0; i < 400 && r.s().phase == Phase.PLAYING; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }   // 20초 동안 들킴
+        eq(Outcome.CAUGHT, r.s().outcome, "caught in the demo too");
+        eq(Phase.ENDING, r.s().phase, "caught ending shot");
+        // 소음: 데모 경비원도 들으러 온다
+        MapRig n = new MapRig(3);
+        n.startDemo();
+        n.cover(true);
+        n.place("corridor", 60, 900);
+        n.eng.mapGuardForTest().placeForTest("corridor", 250, 800, 270);
+        n.tick();
+        eq(MapGuard.State.PATROL, n.eng.mapGuardForTest().state, "standing at the scripted post");
+        n.hold(BTN_LEFT, 300);   // 어둠 속에서 벽에 부딪힘
+        eq(MapGuard.State.INVESTIGATE, n.eng.mapGuardForTest().state, "the demo guard hears the bump");
+    }
+
+    /** 데모는 봐준다: 계속 틀려도, 유리를 깨도 유리 횟수로는 끝나지 않고, 입김 센서가 없어도 먼지가 걷힌다. 의심도는 보통 판과 같음. */
+    static void demoIsForgiving() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startDemo();
         r.eng.mapGuardForTest().placeForTest("workroom", 640, 680, 0);
         r.place("vault", 400, 410);
         r.press(BTN_CENTER);
-        for (int i = 0; i < 12; i++) { r.dial(80, 5); r.press(BTN_CENTER); }   // 계속 틀림
-        eq(Phase.PLAYING, r.s().phase, "wrong answers do not end the demo");
-        eq(12, r.s().wrongs, "wrongs counted");
+        // 드릴을 관통하고도 계속 누르고 있음: 데모는 반응 시간이 길고, 유리가 깨져도 잡히지 않고 다시 뚫으면 된다
+        r.drillUntilThrough(false);
+        r.ticks(GameConfig.DEMO_DRILL_REACT_MS - 200);
+        eq(0, r.s().glassBreaks, "long reaction time in the demo");
+        r.ticks(400);
+        eq(1, r.s().glassBreaks, "held too long: the glass breaks");
+        check(!r.s().drillOn && Math.abs(r.s().drillProgress - GameConfig.DRILL_RETRY_PROGRESS) < 0.001f, "drill stops, progress falls back");
+        r.up(BTN_CENTER);
+        r.drillUntilThrough(false);   // 한 번 더 깸 (HARD는 두 번째에 잡히지만 데모는 횟수로 끝나지 않음. 의심도는 보통 판처럼 오름)
+        r.ticks(GameConfig.DEMO_DRILL_REACT_MS + 200);
+        r.up(BTN_CENTER);
+        eq(2, r.s().glassBreaks, "broken twice");
+        eq(Phase.PLAYING, r.s().phase, "broken glass does not end the demo");
+        check(r.s().suspicion >= 2 * GameConfig.GLASS_PENALTY - 10 && r.s().suspicion < 100, "suspicion as usual: " + r.s().suspicion);
+        // 입김 없이: 쇳가루도 잠시 보고 있으면 걷힌다
+        r.drillUntilThrough(false);
+        r.up(BTN_CENTER);
+        eq(SafeStage.BLOW, r.s().safeStage, "blow stage");
+        r.ticks(GameConfig.DEMO_BREATH_AUTO_MS - 300);
+        eq(SafeStage.BLOW, r.s().safeStage, "chips still there");
+        r.ticks(400 + GameConfig.BLOW_CLEAR_MS);
+        eq(SafeStage.PICK, r.s().safeStage, "chips clear without the breath sensor");
+        r.crackStages(false);
+        for (int i = 0; i < 3; i++) { r.dial(80, 5); r.press(BTN_CENTER); }   // 몇 번 틀림 (의심도는 보통 판처럼 오름)
+        eq(3, r.s().wrongs, "wrongs counted");
         // 입김 없이: 먼지 낀 사진을 보고만 있어도 걷힌다
         MapRig q = new MapRig(3);
         q.startDemo();
-        q.cover(true); q.tick(); q.cover(false);
+        q.cover(true); q.tick();
+        for (int i = 0; i < 600 && q.s().tutStep == 2; i++) q.tick();   // 대본대로: 경비원이 복도를 지나갈 때까지 어둠 속에서 기다림
+        q.cover(false);
         q.place("corridor", 600, 1000);
         q.press(BTN_CENTER);
         eq(Mode.INSPECT, q.s().mode, "inspect");
@@ -1067,7 +1857,7 @@ final class MapTest {
         check(!q.s().focusRevealed, "not yet");
         q.ticks(700);
         check(q.s().focusRevealed, "dust clears without the breath sensor");
-        // 키패드를 틀려도, 다이얼을 시끄럽게 돌려도 경비원은 대본 자리에 그대로 (소음은 화면·소리로만)
+        // 키패드를 틀리거나 다이얼을 시끄럽게 돌리면 소음 (12/09: 데모 경비원도 보통 판처럼 들을 수 있는 거리면 온다)
         MapRig k = new MapRig(3);
         k.startDemo();
         k.cover(true); k.tick();
@@ -1090,10 +1880,10 @@ final class MapTest {
         k.press(BTN_CENTER);
         eq(Mode.RADIO, k.s().mode, "radio");
         for (int i = 0; i < 20; i++) { k.dial(i % 2 == 0 ? 5 : 60, 200); k.tick(); }   // 마구 돌림
-        k.ticks(4000);
-        eq(MapGuard.State.PATROL, g.state, "guard keeps to the script");
-        check(g.room.equals(GameConfig.DEMO_POST_ROOM) && g.x == gx && g.y == gy, "guard has not moved");
-        eq(Phase.PLAYING, k.s().phase, "still playing");
+        k.tick();
+        // 무전기는 작업실 경비원 자리에서 DIAL_NOISE_PX 밖이라 들리지 않음: 보통 판 규칙 그대로 (가까운 소음에 오는 것은 demoCanBeCaught)
+        check(g.state == MapGuard.State.PATROL && g.x == gx && g.y == gy, "too far to hear the radio dial");
+        check(k.s().outcome == Outcome.CAUGHT || k.s().suspicion > 50, "spinning wildly costs suspicion as usual (no demo cap): " + k.s().suspicion);
     }
 
 
@@ -1112,7 +1902,7 @@ final class MapTest {
 
     static void pauseKeepsTimers() throws Exception {
         MapRig r = new MapRig(9);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("storage", 400, 300);
         r.parkGuard();
         r.press(BTN_CENTER);
@@ -1133,8 +1923,19 @@ final class MapTest {
         for (int k : e.eng.lockForTest(1).code) e.press(k);
         e.ticks(GameConfig.OPENING_MS + 100);
         e.place("vault", 400, 410); e.parkGuard(); e.press(BTN_CENTER);
-        for (int v : e.eng.lockForTest(2).code) { e.dial(v, 5); e.press(BTN_CENTER); }
-        e.ticks(GameConfig.OPENING_MS + 100);
+        e.openMainSafe();
+        // 긴 열림 연출 중에 멈추면 연출 시계도 멈춘다
+        e.ticks(2000);
+        long opening = e.s().openingMs;
+        e.eng.handle(GameEvent.touch(e.t, GameEvent.TOUCH_PAUSE));
+        eq(Phase.PAUSED, e.s().phase, "paused in the opening");
+        e.ticks(5000);
+        eq(opening, e.s().openingMs, "opening clock stopped while paused");
+        e.eng.handle(GameEvent.touch(e.t, GameEvent.TOUCH_PAUSE));
+        e.tick();
+        eq(Mode.OPENING, e.s().mode, "opening goes on");
+        check(e.s().openingMs - opening <= 100, "opening clock picks up where it was: " + opening + " -> " + e.s().openingMs);
+        e.ticks(GameConfig.MAIN_OPENING_MS - 2000 + 100);
         eq(Phase.ESCAPE, e.s().phase, "escape");
         eq(MapGuard.State.CHASE, e.eng.mapGuardForTest().state, "chasing");
         e.eng.handle(GameEvent.touch(e.t, GameEvent.TOUCH_PAUSE));
@@ -1146,7 +1947,7 @@ final class MapTest {
 
     static void leaveSafeDoesNotWalk() throws Exception {
         MapRig r = new MapRig(3);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("workroom", 400, 380);
         r.parkGuard();
         r.press(BTN_CENTER);
@@ -1162,7 +1963,7 @@ final class MapTest {
 
     static void breathWait() throws Exception {
         MapRig r = new MapRig(11);
-        r.startMap(Difficulty.NORMAL);
+        r.startMap(Difficulty.EASY);
         r.place("workroom", 180, 650);
         r.parkGuard();
         r.breath();   // 맵에서 불어 버림 → 센서가 다시 준비될 때까지 안내
@@ -1173,7 +1974,7 @@ final class MapTest {
         eq("BREATHE ON IT   ", r.s().lcd2, "ready again");
     }
 
-    /** 그리기 연출용 스냅샷 값 (읽기만): 안내 칩 이름, 진짜 힌트 수, 틀린 횟수, 청진기 가까움. 규칙·점수는 그대로. */
+    /** 그리기 연출용 스냅샷 값 (읽기만): 안내 칩 이름, 진짜 힌트 수, 틀린 횟수. 규칙·점수는 그대로. */
     static void presentationFields() throws Exception {
         MapRig r = new MapRig(3);
         r.startMap(Difficulty.HARD);
@@ -1191,7 +1992,6 @@ final class MapTest {
         r.press(BTN_CENTER);
         eq(Mode.SAFE, r.s().mode, "safe");
         check(r.s().iconName == null, "no prompt in the safe view");
-        eq(0f, r.s().stethoNear, "stethoNear is 0 without the stethoscope");
         int[] code = r.eng.lockForTest(0).code;
         float sus = r.s().suspicion;
         r.dial((code[0] + 50) % (GameConfig.DIAL_MAX + 1), 5); r.press(BTN_CENTER);   // 틀린 숫자
@@ -1201,21 +2001,7 @@ final class MapTest {
         r.dial(code[0], 5); r.press(BTN_CENTER);
         r.dial(code[1], 5); r.press(BTN_CENTER);
         r.ticks(GameConfig.OPENING_MS + 100);
-        check(r.s().stethoOwned, "stethoscope found");
-        // 큰 금고에서 청진기: 정답에 가까울수록 stethoNear가 커진다 (진동 세기와 같은 정보)
-        openKeypadQuick(r);
-        r.place("vault", 400, 410);
-        r.parkGuard();
-        r.press(BTN_CENTER);
-        eq(Mode.SAFE, r.s().mode, "main safe");
-        int[] main = r.eng.lockForTest(2).code;
-        r.press(BTN_UP);
-        check(r.s().stethoActive, "stethoscope on");
-        r.dial((main[0] + 50) % (GameConfig.DIAL_MAX + 1), 5);
-        float far = r.s().stethoNear;
-        r.dial(main[0], 5);
-        float near = r.s().stethoNear;
-        check(far >= 0 && near <= 1 && near > far, "stethoNear grows near the code: " + far + " -> " + near);
+        check(r.s().toolsOwned, "tool roll found");
     }
 
     static void mapDeterministic() throws Exception {

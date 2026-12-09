@@ -30,7 +30,7 @@ public final class CoreTest {
         run("wrongAndCancel", CoreTest::wrongAndCancel);
         run("watchViolation", CoreTest::watchViolation);
         run("breathHint", CoreTest::breathHint);
-        run("stethoscope", CoreTest::stethoscope);
+        run("noStethoscope", CoreTest::noStethoscope);
         run("longPressPause", CoreTest::longPressPause);
         run("timeout", CoreTest::timeout);
         run("caughtBySuspicion", CoreTest::caughtBySuspicion);
@@ -64,6 +64,7 @@ public final class CoreTest {
         run("demoUsesEveryDevice", MapTest::demoUsesEveryDevice);
         run("demoDeterministic", MapTest::demoDeterministic);
         run("demoOneNumberSafe", MapTest::demoOneNumberSafe);
+        run("demoCanBeCaught", MapTest::demoCanBeCaught);
         run("demoIsForgiving", MapTest::demoIsForgiving);
         run("mapDeterministic", MapTest::mapDeterministic);
         run("guardVerticalSpeed", MapTest::guardVerticalSpeed);
@@ -72,6 +73,18 @@ public final class CoreTest {
         run("breathWait", MapTest::breathWait);
         run("presentationFields", MapTest::presentationFields);
         run("introShots", MapTest::introShots);
+        run("drillBands", MapTest::drillBands);
+        run("drillOverheat", MapTest::drillOverheat);
+        run("drillBlurRate", MapTest::drillBlurRate);
+        run("drillRelease", MapTest::drillRelease);
+        run("glassOnHard", MapTest::glassOnHard);
+        run("brushAlternative", MapTest::brushAlternative);
+        run("pickWires", MapTest::pickWires);
+        run("stageWatch", MapTest::stageWatch);
+        run("stagePersistence", MapTest::stagePersistence);
+        run("endingFlow", MapTest::endingFlow);
+        run("vibTuning", CoreTest::vibTuning);
+        run("vibExampleFile", CoreTest::vibExampleFile);
         run("audioHelpers", AudioTest::audioHelpers);
         run("audioMenu", AudioTest::audioMenu);
         run("audioSafesOnly", AudioTest::audioSafesOnly);
@@ -84,6 +97,8 @@ public final class CoreTest {
         run("audioEscape", AudioTest::audioEscape);
         run("audioSecondGuard", AudioTest::audioSecondGuard);
         run("audioDemo", AudioTest::audioDemo);
+        run("audioMainSafe", AudioTest::audioMainSafe);
+        run("audioEnding", AudioTest::audioEnding);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -207,7 +222,7 @@ public final class CoreTest {
     /** #31: 금고만 버전에서 빠른 회전 이벤트가 몰려도 순찰 당김은 DIAL_NOISE_COOLDOWN_MS마다 1번. */
     static void pullRateLimited() {
         Rig r = new Rig();
-        r.startGame(Types.Difficulty.NORMAL);
+        r.startGame(Types.Difficulty.EASY);
         r.calmGuard();
         long before = r.eng.guardForTest().timeInCycle();
         for (int i = 0; i < 20; i++) { r.t += 50; r.eng.handle(GameEvent.dial(r.t, 10 + i * 3, 60f)); }   // 1초 동안 20번
@@ -290,7 +305,60 @@ public final class CoreTest {
         eq(45, VibProfile.P1.duty(0), "P1 hit");
         eq(0, VibProfile.P4.duty(0), "P4 no continuous");
         eq(22, VibProfile.P4.tickMs(0), "P4 hit tick");
-        eq(VibProfile.P2, VibProfile.P4.easier(), "P4 easier");
+    }
+
+    /** 진동 조정 (VibTuning): key=value 글로 덮어쓰고, 모르는 키·틀린 값은 경고만. dump()를 다시 읽으면 같은 값. */
+    static void vibTuning() {
+        try {
+            VibTuning.reset();
+            String def = VibTuning.dump();
+            eq(0, VibTuning.applyText(def).size(), "the dump reads back without warnings");
+            eq(def, VibTuning.dump(), "and changes nothing");
+            List<String> w = VibTuning.applyText("\uFEFF# my lab values\np4.tick = 8, 12, 20, 40\np1.duty=10,20,60\ndrill.in=30,40,80\npick.set=70,90\n"
+                    + "glass=200,100,2,90\ntick.duty=80\n");
+            eq(0, w.size(), "all accepted: " + w);
+            eq(40, VibProfile.P4.tickMs(0), "P4 hit tick from the file");
+            eq(8, VibProfile.P4.tickMs(50), "P4 far tick");
+            eq(60, VibProfile.P1.duty(0), "P1 hit duty");
+            eq(80, VibTuning.tickDuty(), "tick duty");
+            eq("VIB_PATTERN(30,40,0,80)", VibTuning.drill(VibTuning.DRILL_IN).toString(), "drill pattern repeats until stopped");
+            eq("VIB_PATTERN(200,100,2,90)", VibTuning.glass().toString(), "glass pattern");
+            eq("VIB_TICK(70,90)", VibTuning.pickSet().toString(), "pick set buzz from the file");
+            check(VibTuning.applyText("pick.tick=10,30\n").size() == 1, "pick.tick is gone (no vibration while probing)");
+            eq(35, VibProfile.P2.duty(0), "untouched keys keep their defaults");
+            // 한 번 더 돌려도 같다 (dump → apply → dump)
+            String mine = VibTuning.dump();
+            VibTuning.reset();
+            eq(def, VibTuning.dump(), "reset = defaults");
+            eq(0, VibTuning.applyText(mine).size(), "round trip");
+            eq(mine, VibTuning.dump(), "round trip keeps every value");
+            StringBuilder plain = new StringBuilder();
+            for (String line : mine.split("\n")) if (line.length() > 0 && line.charAt(0) != '#') plain.append(line).append('\n');
+            eq(plain.toString(), VibTuning.dump(false), "short dump = the same values without notes");
+            // 틀린 줄은 그 키만 버리고 경고
+            VibTuning.reset();
+            w = VibTuning.applyText("bogus.key=1\np1.duty=10,20\np2.duty=10,20,101\ndrill.in=0,40,80\np3.zone=3,5,1\npick.set=abc,3\ndrill.over=50,10,90\n");
+            eq(6, w.size(), "six warnings: " + w);
+            eq("VIB_PATTERN(50,10,0,90)", VibTuning.drill(VibTuning.DRILL_OVER).toString(), "the good line still applies");
+            eq(45, VibProfile.P1.duty(0), "bad count ignored");
+            eq(35, VibProfile.P2.duty(0), "out of range ignored");
+            eq("VIB_PATTERN(28,42,0,100)", VibTuning.drill(VibTuning.DRILL_IN).toString(), "on_ms 0 ignored");
+            eq(25, VibProfile.P3.duty(11), "bad zone order ignored");
+            java.util.Properties p = new java.util.Properties();
+            p.setProperty("open.door", "10,20,3,40");
+            eq(0, VibTuning.apply(p).size(), "Properties accepted");
+            eq("VIB_PATTERN(10,20,3,40)", VibTuning.openDoor().toString(), "from Properties");
+        } finally { VibTuning.reset(); }
+        vibProfile();   // 기본값으로 돌아옴
+    }
+
+    /** app/vib.properties.example 은 기본값의 dump()와 글자까지 같다 (줄 끝만 무시). */
+    static void vibExampleFile() throws Exception {
+        VibTuning.reset();
+        String file = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("vib.properties.example")), java.nio.charset.StandardCharsets.UTF_8);
+        eq(VibTuning.dump(), file.replace("\r\n", "\n"), "example file = dump of the defaults");
+        eq(0, VibTuning.applyText(file).size(), "example file applies cleanly");
+        eq(VibTuning.dump(), file.replace("\r\n", "\n"), "and is still the default");
     }
 
     // ------------------------------------------------------------------
@@ -299,11 +367,12 @@ public final class CoreTest {
 
     static void menuToPlaying() {
         Rig r = new Rig();
-        r.startGame(Types.Difficulty.NORMAL);
+        eq(Types.Difficulty.EASY, r.s().difficulty, "EASY by default");
+        r.startGame(Types.Difficulty.EASY);
         eq(2, r.calib.size(), "calibration begin/end");
         check(r.calib.get(0) && !r.calib.get(1), "calibration order");
         eq(Mode.SAFE, r.s().mode, "safe mode");
-        eq(1, r.s().digitCount, "NORMAL safe1 has 1 digit");
+        eq(1, r.s().digitCount, "EASY safe1 has 1 digit");
         eq(300_000L, r.s().timeLimitMs, "time limit");
         check(r.s().lcd1.startsWith("SAFE 1  __"), "LCD line1: " + r.s().lcd1);
         check(r.s().fnd.startsWith("11"), "FND safe1 digit1: " + r.s().fnd);
@@ -311,16 +380,17 @@ public final class CoreTest {
 
     static void clearAllSafes() {
         Rig r = new Rig();
-        r.startGame(Types.Difficulty.NORMAL);
-        int[] digits = Types.Difficulty.NORMAL.digits;
+        r.startGame(Types.Difficulty.HARD);
+        int[] digits = Types.Difficulty.HARD.digits;
         for (int lock = 0; lock < 3; lock++) {
             eq(lock, r.s().lockIndex, "lock index");
             for (int d = 0; d < digits[lock]; d++) { r.calmGuard(); r.solveDigit(); }
             eq(Mode.OPENING, r.s().mode, "opening after lock " + lock);
             r.ticks(GameConfig.OPENING_MS + 100);
         }
-        eq(Phase.RESULT, r.s().phase, "result");
+        eq(Phase.RESULT, r.s().phase, "result (safes-only has no ending cut)");
         eq(Outcome.CLEAR, r.s().outcome, "clear");
+        check(!r.s().mainSafe && r.count(OutputCmd.Type.STEP_RUN) == 0 && r.count(OutputCmd.Type.VIB_PATTERN) == 0, "safes-only has no drill stages");
         eq(3, r.eng.statsForTest().safesOpened, "opened 3");
         check(r.s().score > 3000, "score > 3000: " + r.s().score);
         eq(6, r.count(OutputCmd.Type.STEP_MOVE), "stepper out and back per safe");
@@ -382,22 +452,18 @@ public final class CoreTest {
         eq(null, r.s().hintText, "hint hidden after 3s");
     }
 
-    static void stethoscope() {
+    /** 청진기는 12/09에 없앰: 금고 화면의 UP은 아무것도 안 하고, 진동 프로필도 그대로. */
+    static void noStethoscope() {
         Rig r = new Rig();
-        r.startGame(Types.Difficulty.HARD);   // P4: 연속 진동 없음 (예전 EXTREME)
+        r.startGame(Types.Difficulty.HARD);   // P4: 연속 진동 없음
         r.dialTo(r.code(0, 0));
-        int levelsBefore = r.count(OutputCmd.Type.VIB_LEVEL);
-        eq(0, levelsBefore, "P4 has no continuous vibration");
-        r.press(BTN_UP);
-        check(r.s().stethoActive, "stetho active");
-        eq(GameConfig.STETHO_COUNT - 1, r.s().stethoLeft, "stetho count");
-        check(r.count(OutputCmd.Type.VIB_LEVEL) > 0, "easier profile P2 vibrates at hit");
         r.sent.clear();
+        r.press(BTN_UP);
+        eq(0, r.sent.size(), "UP does nothing in the safe: " + r.sent);
         r.dialTo(r.code(0, 0) + 1);
         r.dialTo(r.code(0, 0));
-        check(r.sound(Types.Sound.CLICK), "click at the right number");
-        r.ticks(GameConfig.STETHO_DURATION_MS + 100);
-        check(!r.s().stethoActive, "stetho expired");
+        eq(0, r.count(OutputCmd.Type.VIB_LEVEL), "still no continuous vibration (no easier profile)");
+        check(!r.sound(Types.Sound.CLICK), "no tumbler click");
     }
 
     static void longPressPause() {
