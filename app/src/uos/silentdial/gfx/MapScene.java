@@ -111,6 +111,7 @@ final class MapScene {
 
     void draw(Painter p, RenderSnapshot s, long now, float dt) {
         track(s, now);
+        prefetchNear(p, s);
         float k = 1 - (float) Math.exp(-dt * 6);
         red += ((s.escape ? 1f : 0f) - red) * k;
         if (s.phase == Phase.RESULT && s.outcome == Types.Outcome.CLEAR && p.has("ui_letter_bg")) {
@@ -125,6 +126,21 @@ final class MapScene {
             case RADIO: drawRadio(p, s, now); break;
             default: drawRoom(p, s, now, dt); break;
         }
+    }
+
+    private String prefetched;
+
+    /**
+     * 가까운 물건(조사 아이콘이 뜬 것)의 확대 그림을 미리 불러오기 시작한다. 배경 스레드가 디코드하므로
+     * 물건에 다가가는 동안 올라가 있고, 처음 조사할 때 렌더 스레드가 0.3~0.6초 멈추지 않는다.
+     */
+    private void prefetchNear(Painter p, RenderSnapshot s) {
+        String id = s.iconObj;
+        if (id == null || id.equals(prefetched) || s.iconKind == null) return;
+        prefetched = id;
+        if (s.iconKind.equals("inspect")) { p.prefetch("obj_" + id); p.prefetch("obj_" + id + "_dust"); }
+        else if (s.iconKind.equals("keypad")) p.prefetch("bg_keypad");
+        else if (s.iconKind.equals("safe") && !"safe_main".equals(id)) { p.prefetch("safe_small_bg"); p.prefetch("safe_small_open"); }   // 메인 금고는 3D (시작할 때 올림)
     }
 
     /** 화면(mode·phase)이 바뀐 때를 잰다. 맵 장면이 아닌 프레임(금고 화면)에서도 drawOver가 부른다. */
