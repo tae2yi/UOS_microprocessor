@@ -15,7 +15,7 @@ public final class Ranking {
         public final int safesOpened;   // 0..3
         public final int clearSec;      // 미클리어 0xFFFF
         public final int maxSuspicion;  // 0..100
-        public final int flags;         // bit0 힌트, bit1 청진기, bit2 2인, bit3~4 난이도, bit5 맵, bit6 탈출
+        public final int flags;         // bit0 힌트, bit1 (예전 청진기, 늘 0), bit2 2인, bit3~4 난이도, bit5 맵, bit6 탈출
         public final int score;         // 0..65535
 
         public Entry(String initials, int safesOpened, int clearSec, int maxSuspicion, int flags, int score) {

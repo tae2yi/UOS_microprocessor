@@ -12,7 +12,6 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 
-import uos.silentdial.core.IntroScript;
 import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Difficulty;
@@ -56,6 +55,7 @@ final class Overlay {
         condSemi = font(am, "BarlowCondensed-SemiBold", Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         mono = font(am, "IBMPlexMono-Medium", Typeface.MONOSPACE);
         Fonts.condSemi = condSemi; Fonts.condMed = condMed; Fonts.mono = mono; Fonts.serif = serif;
+        EndingFx.letterFont = serifIt;   // 엔딩의 편지 글씨 (글씨 판은 EndingFx가 따로 그림)
         stroke.setStyle(Paint.Style.STROKE);
     }
 
@@ -70,17 +70,8 @@ final class Overlay {
 
     /** 랭킹 flags bit3~4 → 이름. 3은 예전 EXTREME 기록 (12/06에 HARD로 합침). */
     private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "HARD" };
-    private static final String[] LEVEL_TITLE = { "Easy", "Normal", "Hard" };
-    private static final String[] LETTER = {
-            "My dear,",
-            "",
-            "If you are reading this, you opened it",
-            "with your fingertips, the way I taught you.",
-            "",
-            "Keep the ledger closed and keep it safe.",
-            "Every lock in it was built to protect",
-            "someone who trusted me.",
-    };
+    /** 난이도 이름을 제목 꼴로 (EASY → Easy). 난이도 화면의 줄은 Difficulty.values() 순서 그대로. */
+    private static String levelTitle(Difficulty d) { String n = d.name(); return n.charAt(0) + n.substring(1).toLowerCase(java.util.Locale.US); }
     /** 방법 화면: {제목, 줄...} 묶음. */
     private static final String[][] HOW_MAP = {
             { "MOVE", "Arrows walk. CENTER near something: look or open." },
@@ -93,7 +84,7 @@ final class Overlay {
     private static final String[][] HOW_SAFE = {
             { "THE DIAL", "Turn the dial. The vibration changes near the code.", "Press CENTER when you think it is right." },
             { "THE GUARD", "Turning fast makes noise. The guard comes sooner.", "All LEDs lit = he is watching:", "cover the light sensor and stop the dial." },
-            { "TOOLS", "Breathe on the safe to see the tens digit.", "UP: stethoscope. LEFT: undo the last number." },
+            { "TOOLS", "Breathe on the safe to see the tens digit.", "LEFT undoes the last number." },
     };
 
     /** 다시 그렸으면 true. now는 렌더 쪽 시계, st는 화면 전환 시각. */
@@ -117,7 +108,7 @@ final class Overlay {
             hiY += (hiTarget - hiY) * 0.35f;
             if (Math.abs(hiTarget - hiY) < 0.6f) hiY = hiTarget; else moving = true;
         } else hiPhase = null;
-        if (s.phase == Phase.INTRO) moving |= stage.shotMs(now) < typeEndMs(s) + 120;
+        if (s.phase == Phase.INTRO || s.phase == Phase.ENDING) moving |= stage.shotMs(now) < typeEndMs(s) + 120;
         if (s.phase == Phase.READY) moving = true;
         if (s.phase == Phase.RESULT) moving |= stage.phaseMs(now) < 1500;
         String t = (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE) && s.mode == Mode.MAP ? s.toast : null;
@@ -132,18 +123,27 @@ final class Overlay {
         k(s.phase); k(s.menuIndex); k(s.presentation); k(s.kernelButtons); k(s.map); k(Float.floatToIntBits(hiY));
         switch (s.phase) {
             case INTRO: k(s.introShot); break;
+            case ENDING: k(s.endShot); k(s.outcome); k(s.endLeadMs > 0); break;
             case PLAYING:
             case ESCAPE:
-                k(s.mode); k(s.hintText); k(s.stethoActive); k(s.stethoLeft); k(s.lockIndex);
+                k(s.mode); k(s.hintText); k(s.lockIndex);
                 k(s.tutorial); k(s.tutStep);
                 if (s.map) {
-                    k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.stethoOwned);
+                    k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.toolsOwned);
                     k(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0);
                     k(s.keypadEntered == null ? -1 : s.keypadEntered.length);
                     k(s.escape ? (s.escapeLeftMs + 999) / 1000 : -1);
+                    if (s.mainSafe) {   // 메인 금고 4단계: 단계·철사·드릴 상태가 바뀔 때만 (게이지는 Safe3DHud가 사각형으로)
+                        k(s.safeStage); k(s.wireIndex); k(s.relockOpen); k(s.safeStage == uos.silentdial.core.Types.SafeStage.PICK && Safe3DHud.pickPrompt(s)); k(s.wireCount); k(s.drillOn ? s.drillBand : 9); k(s.drillLocked); k(s.glassBreaks); k(s.brushCount > 0);
+                        k(s.safeStage == uos.silentdial.core.Types.SafeStage.BLOW ? (s.breathWaitMs + 999) / 1000 : 0);
+                        k(s.mode == Mode.OPENING ? openBeat(s) : -1);
+                    }
                 }
                 break;
-            case RESULT: k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size()); k(s.hintsUsed); break;
+            case RESULT:
+                k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size());
+                k(s.hintsUsed); k(s.hintsTotal); k(s.difficulty); k(s.demo);
+                break;
             case RANKING: k(s.ranking.size()); break;
             default: break;
         }
@@ -156,19 +156,24 @@ final class Overlay {
     private void k(String v) { k(v == null ? 7 : v.hashCode()); }
     private void k(Enum<?> v) { k(v == null ? -1 : v.ordinal()); }
 
+    /** 데모 플레이 중: 아래 버튼 안내 줄을 그리지 않는다 (조작은 DEMO 안내 상자 글에 있음, 12/09). */
+    private boolean noFooter;
+
     private void draw(RenderSnapshot s) {
+        noFooter = s.demo && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE);
         switch (s.phase) {
             case BOOT:
             case TITLE: drawTitle(s); break;
             case HOW_TO: drawHowTo(s); break;
-            case RANKING: header("Top Five", "RECORDS", 250); drawRanking(s, 420); footer(1200, "center", "BACK"); break;
+            case RANKING: header("Top Five", "RECORDS", 250); drawRanking(s, 420, -1); footer(1200, "center", "BACK"); break;
             case DIFFICULTY: drawDifficulty(s); break;
-            case INTRO: drawIntro(s); break;
+            case INTRO:
+            case ENDING: drawCutscene(s); break;
             case READY: drawReady(s); break;
             case PLAYING:
             case ESCAPE:
                 if (s.map) drawMap(s); else drawPlaying(s);
-                if (s.tutorial != null) drawTutorial(s);
+                if (s.tutorial != null && uos.silentdial.core.GameConfig.DEMO_GUIDE_BOX) drawTutorial(s);
                 break;
             case PAUSED: drawPaused(); break;
             case RESULT: drawResult(s); break;
@@ -227,7 +232,7 @@ final class Overlay {
         for (int i = 0; i < ds.length; i++) {
             float y = difficultyY(i);
             boolean sel = i == s.menuIndex;
-            float w = text(LEVEL_TITLE[i], 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
+            float w = text(levelTitle(ds[i]), 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
             if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 30, y - 18, 7, BRASS); diamond(400 + w / 2 + 30, y - 18, 7, BRASS); }
             String[] lines = difficultyLines(ds[i], s.map);
             text(lines[0].toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
@@ -251,14 +256,20 @@ final class Overlay {
         footer(1200, "center", "BACK");
     }
 
-    private void drawRanking(RenderSnapshot s, float top) {
+    /** 랭킹 줄들 (첫 줄 밑선 top, 줄 간격 76). mark = 방금 올린 기록의 줄 (결과 화면에서 금색으로 강조), 없으면 -1. */
+    private void drawRanking(RenderSnapshot s, float top, int mark) {
         if (s.ranking == null || s.ranking.isEmpty()) { text("No records yet.", 400, top + 30, serifIt, 36, DIM, Paint.Align.CENTER, 0, false); return; }
         for (int i = 0; i < s.ranking.size(); i++) {
             Ranking.Entry e = s.ranking.get(i);
             float y = top + i * 76;
             String lv = LEVEL_NAME[(e.flags >> 3) & 3] + ((e.flags & (1 << 5)) != 0 ? "" : " · SAFES");
+            if (i == mark) {
+                fill.setShader(new LinearGradient(120, 0, 680, 0, new int[] { 0x00d4a85a, 0x38d4a85a, 0x00d4a85a }, null, Shader.TileMode.CLAMP));
+                c.drawRect(120, y - 46, 680, y + 22, fill);
+                fill.setShader(null);
+            }
             text(String.valueOf(i + 1), 150, y, serif, 46, BRASS, Paint.Align.CENTER, 0, true);
-            text(e.initials, 200, y, mono, 38, INK, Paint.Align.LEFT, 6, false);
+            text(e.initials, 200, y, mono, 38, i == mark ? BRASS : INK, Paint.Align.LEFT, 6, false);
             text(String.valueOf(e.score), 520, y, mono, 38, INK, Paint.Align.RIGHT, 0, false);
             text(lv, 545, y - 2, cond, 22, DIM, Paint.Align.LEFT, 3, false);
             fill.setColor(0x22eae4d6);
@@ -272,40 +283,55 @@ final class Overlay {
 
     private static final float TYPE_CPS = 38, TYPE_DELAY = 450;
 
+    /** 지금 컷신 장면에서 글자 층이 움직이는 일(라벨 나타나기, 자막 타이핑)이 끝나는 때 (장면 시작 기준 ms). */
     private long typeEndMs(RenderSnapshot s) {
-        IntroScript.Shot[] shots = IntroScript.of(s.map);
-        if (s.introShot < 0 || s.introShot >= shots.length) return 0;
+        Stage.Cut[] cuts = Stage.cutsOf(s);
+        if (cuts == null) return 0;
+        Stage.Cut sh = cuts[Stage.cutIndex(s)];
         int n = 0;
-        for (String l : shots[s.introShot].lines) n += l.length();
-        return (long) (TYPE_DELAY + n * 1000 / TYPE_CPS);
+        if (sh.video) for (String l : sh.lines) n += l.length();
+        return Math.max(sh.label != null ? 650 : 0, (long) (TYPE_DELAY + n * 1000 / TYPE_CPS));
     }
 
-    private void drawIntro(RenderSnapshot s) {
-        IntroScript.Shot[] shots = IntroScript.of(s.map);
-        if (s.introShot < 0 || s.introShot >= shots.length) return;
-        IntroScript.Shot sh = shots[s.introShot];
-        boolean last = s.introShot == shots.length - 1;
+    /**
+     * 컷신(인트로·엔딩)의 글: 장면 라벨, 자막 타이핑, 아래 띠의 버튼 안내. 장면은 Stage.Cut (그림을 그리는 Stage와 같은 표).
+     * 엔딩의 편지 컷은 본문을 EndingFx가 편지지 위에 쓰므로 (타이핑하는 동안 글자 층을 다시 올리지 않으려고) 여기서는 라벨만 그린다.
+     */
+    private void drawCutscene(RenderSnapshot s) {
+        if (s.phase == Phase.ENDING && s.endLeadMs > 0) return;   // 리드인: 출구 장면이 검게 닫히는 중 (자막은 첫 장면부터)
+        Stage.Cut[] cuts = Stage.cutsOf(s);
+        if (cuts == null) return;
+        int idx = Stage.cutIndex(s);
+        Stage.Cut sh = cuts[idx];
+        boolean last = idx == cuts.length - 1;
         long ms = stage.shotMs(now);
         float y = 1280 - Stage.BAR_PX - 120;
+        float ly = sh.video ? y - 58 : y + 52;   // 자막이 없는 편지 컷은 라벨을 아래쪽 그늘에
         if (sh.label != null && ms > 250) {   // 장면 라벨: 자막보다 먼저 살짝 나타남
             int a = (int) Math.min(255, (ms - 250) * 255 / 400);
-            text(sh.label, 400, y - 58, condSemi, 22, (a << 24) | (BRASS & 0xffffff), Paint.Align.CENTER, 8, true);
+            text(sh.label, 400, ly, condSemi, 22, (a << 24) | (BRASS & 0xffffff), Paint.Align.CENTER, 8, true);
             fill.setColor(((a * 0x90 / 255) << 24) | (BRASS & 0xffffff));
-            c.drawRect(360, y - 44, 440, y - 43, fill);
+            c.drawRect(360, ly + 14, 440, ly + 15, fill);
         }
-        int shown = (int) Math.max(0, (ms - TYPE_DELAY) * TYPE_CPS / 1000);
-        for (String l : sh.lines) {
-            String part = l.substring(0, Math.min(l.length(), Math.max(0, shown)));
-            shown -= l.length();
-            if (!part.isEmpty()) {
-                tp.setTypeface(serifMed); tp.setTextSize(40);
-                float x0 = 400 - tp.measureText(l) / 2;   // 다 쓴 줄 기준으로 가운데 → 타이핑 중에 흔들리지 않음
-                text(part, x0, y, serifMed, 40, INK, Paint.Align.LEFT, 0, true);
+        if (sh.video) {
+            int shown = (int) Math.max(0, (ms - TYPE_DELAY) * TYPE_CPS / 1000);
+            for (String l : sh.lines) {
+                String part = l.substring(0, Math.min(l.length(), Math.max(0, shown)));
+                shown -= l.length();
+                if (!part.isEmpty()) {
+                    tp.setTypeface(serifMed); tp.setTextSize(40);
+                    float x0 = 400 - tp.measureText(l) / 2;   // 다 쓴 줄 기준으로 가운데 → 타이핑 중에 흔들리지 않음
+                    text(part, x0, y, serifMed, 40, INK, Paint.Align.LEFT, 0, true);
+                }
+                y += 52;
             }
-            y += 52;
         }
-        if (last) footer(1280 - Stage.BAR_PX / 2f + 9, "center", "BEGIN");
-        else footer(1280 - Stage.BAR_PX / 2f + 9, "center", "NEXT", "down", "SKIP STORY");
+        float fy = 1280 - Stage.BAR_PX / 2f + 9;
+        if (s.phase == Phase.ENDING) {   // 가운데 = 다음 장면 (마지막이면 결과 화면), 아래 = 결과 화면으로 건너뛰기
+            if (last) footer(fy, "center", "CONTINUE");
+            else footer(fy, "center", "NEXT", "down", "SKIP");
+        } else if (last) footer(fy, "center", "BEGIN");
+        else footer(fy, "center", "NEXT", "down", "SKIP STORY");
     }
 
     private void drawReady(RenderSnapshot s) {
@@ -358,7 +384,6 @@ final class Overlay {
             c.drawOval(new RectF(230, 296, 570, 424), fill);
             text(s.hintText, 400, 384, serif, 62, 0xff1d2024, Paint.Align.CENTER, 1, false);
         }
-        if (s.stethoActive) text("STETHOSCOPE", 400, 190, condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
         pauseMark(s);
     }
 
@@ -389,13 +414,20 @@ final class Overlay {
             case SAFE: {
                 if (!s.presentation) text(s.lockIndex == 2 ? "MAIN SAFE" : "SMALL SAFE", 400, 56, condSemi, 24, 0xccb9c0c8, Paint.Align.CENTER, 8, true);
                 float y = s.presentation ? 1150 : 1240;
-                if (s.stethoOwned) footer(y, "down", "STEP AWAY", "up", "STETHOSCOPE ×" + s.stethoLeft);
-                else footer(y, "down", "STEP AWAY");
-                if (s.stethoActive) text("STETHOSCOPE", 400, 190, condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
+                if (s.mainSafe && s.safeStage != null && s.safeStage != uos.silentdial.core.Types.SafeStage.DIAL) { drawMainSafe(s, y); break; }
+                if (s.mainSafe) stageStrip(s);
+                footer(y, "down", "STEP AWAY");
                 break;
             }
             case OPENING:
-                text(s.lockIndex == 0 ? "A stethoscope inside" : s.lockIndex == 1 ? "The door unlocks" : "The Ledger",
+                if (s.mainSafe) {   // 메인 금고의 긴 열림 연출: 장부가 보일 때 제목, 경보가 울리면 붉은 글
+                    int beat = openBeat(s);
+                    if ((beat & 3) == 1) text("The Ledger", 400, 250, serif, 60, INK, Paint.Align.CENTER, 1, true);
+                    else if ((beat & 3) == 2) text("ALARM", 400, 250, condSemi, 44, RED, Paint.Align.CENTER, 18, true);
+                    if ((beat & 4) != 0 && (beat & 3) != 2) footer(s.presentation ? 1150 : 1240, "center", "SKIP");
+                    break;
+                }
+                text(s.lockIndex == 0 ? "A tool roll inside" : s.lockIndex == 1 ? "The door unlocks" : "The Ledger",
                         400, 250, serif, 60, INK, Paint.Align.CENTER, 1, true);
                 break;
             default:
@@ -422,6 +454,73 @@ final class Overlay {
             text(toast, 400, y, condMed, 30, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 1, false);
         }
         pauseMark(s);
+    }
+
+    // ---- 메인 금고 4단계 (docs/upgrade.md): 단계 이름과 조작 안내. 매 프레임 바뀌는 게이지는 Safe3DHud가 같은 자리에 사각형으로 ----
+
+    private static final String[] STAGE_NAME = { "DRILL", "BLOW", "PICK", "DIAL" };
+
+    /** 메인 금고 열림의 박자: 아래 2비트 = 0 빗장·휠·문, 1 장부, 2 경보. bit2 = 건너뛸 수 있음 (1.5초 뒤). */
+    private static int openBeat(RenderSnapshot s) {
+        int b = s.openingMs >= uos.silentdial.core.GameConfig.MAIN_OPEN_ALARM_MS ? 2 : s.openingMs >= uos.silentdial.core.GameConfig.MAIN_OPEN_LEDGER_MS ? 1 : 0;
+        return b | (s.openingMs >= 1500 ? 4 : 0);
+    }
+
+    /** 위쪽 가운데: 네 단계 가운데 지금 단계. */
+    private void stageStrip(RenderSnapshot s) {
+        float y = (s.presentation ? 150 : 0) + 162;
+        int cur = s.safeStage.ordinal();
+        for (int i = 0; i < STAGE_NAME.length; i++) {
+            float x = 400 + (i - 1.5f) * 112;
+            text(STAGE_NAME[i], x, y, condSemi, 20, i == cur ? BRASS : i < cur ? 0xaad4a85a : 0xaa9a968e, Paint.Align.CENTER, 5, true);
+            if (i > 0) diamond(x - 56, y - 7, 3, i <= cur ? 0x99d4a85a : 0x558e8a82);
+        }
+    }
+
+    /** DRILL · BLOW · PICK 단계의 글 (DIAL은 기존 금고 화면 그대로). footY = 아래 버튼 안내 줄. */
+    private void drawMainSafe(RenderSnapshot s, float footY) {
+        stageStrip(s);
+        float oy = s.presentation ? 150 : 0;
+        switch (s.safeStage) {
+            case DRILL: {
+                float gy = Safe3DHud.DEPTH_Y + oy + 15;
+                text("DEPTH", Safe3DHud.DEPTH_X - 18, gy, condSemi, 20, 0xffb7b1a5, Paint.Align.RIGHT, 4, true);
+                text("THROUGH", Safe3DHud.DEPTH_X + Safe3DHud.DEPTH_W + 18, gy, condSemi, 20, 0xffe08a70, Paint.Align.LEFT, 4, true);
+                float px = Safe3DHud.PRESS_X + Safe3DHud.PRESS_W / 2;
+                text("PRESSURE", px + 6, Safe3DHud.PRESS_Y - 20, condSemi, 20, 0xffb7b1a5, Paint.Align.CENTER, 4, true);
+                text("HEAT", Safe3DHud.HEAT_X + Safe3DHud.HEAT_W / 2, Safe3DHud.HEAT_Y - 20, condSemi, 20, 0xffb7b1a5, Paint.Align.CENTER, 4, true);
+                if (s.drillOn) {   // 지금 날이 어떤지 한 마디 (강도 구간과 같은 정보)
+                    String band = s.drillBand < 0 ? "TOO SOFT" : s.drillBand > 0 ? "TOO HARD" : "BITING";
+                    text(band, px + 6, Safe3DHud.PRESS_Y + Safe3DHud.PRESS_H + 36, condSemi, 22,
+                            s.drillBand < 0 ? 0xffb7b1a5 : s.drillBand > 0 ? RED : 0xff7fe09a, Paint.Align.CENTER, 3, true);
+                }
+                if (s.drillLocked) text("OVERHEATED · WAIT", Safe3DHud.HEAT_X + Safe3DHud.HEAT_W / 2 - 40, Safe3DHud.HEAT_Y + Safe3DHud.HEAT_H + 40,
+                        condSemi, 22, RED, Paint.Align.CENTER, 4, true);
+                if (s.glassBreaks > 0) text("GLASS BROKEN", 400, Safe3DHud.DEPTH_Y + oy + 62, condSemi, 22, RED, Paint.Align.CENTER, 8, true);
+                footer(footY, "center", s.kernelButtons ? "HOLD: DRILL" : "DRILL ON / OFF", "dial", "PRESSURE", "down", "STEP AWAY");
+                break;
+            }
+            case BLOW:
+                text(s.breathWaitMs > 0 ? "BREATH " + (s.breathWaitMs + 999) / 1000 + "s" : "BREATHE ON THE HOLE", 400, Safe3DHud.WAIT_Y - 16,
+                        condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
+                footer(footY, "left", "+", "right", "SWEEP DUST", "down", "STEP AWAY");
+                break;
+            case PICK:
+                text("WIRE " + Math.min(s.wireIndex + 1, Math.max(1, s.wireCount)) + " / " + s.wireCount, 400, Safe3DHud.DEPTH_Y + oy - 6,
+                        condSemi, 24, BRASS, Paint.Align.CENTER, 6, true);
+                // 단서 안내: 이 단계는 진동이 아니라 소리 높이·스텝모터·막대 (12/09)
+                text("HIGHER TING  ·  MORE MOTOR TURN  =  CLOSER", 400, Safe3DHud.DEPTH_Y + oy + 70, condSemi, 20, 0xffb7b1a5, Paint.Align.CENTER, 4, true);
+                float by = Safe3DHud.BAR_Y + Safe3DHud.BAR_H / 2 + 7;
+                text("CLOSENESS", Safe3DHud.BAR_X + Safe3DHud.BAR_W / 2, Safe3DHud.BAR_Y - 16, condSemi, 20, 0xffb7b1a5, Paint.Align.CENTER, 5, true);
+                if (Safe3DHud.pickPrompt(s)) text("PRESS CENTER TO PROBE", Safe3DHud.BAR_X + Safe3DHud.BAR_W / 2, by - 1, condSemi, 17, 0x99eae4d6, Paint.Align.CENTER, 4, false);
+                if (s.wireIndex < s.wireCount && !s.relockOpen)
+                    text("ANGLE", Safe3DHud.ANGLE_X - Safe3DHud.ANGLE_H * 0.62f - 22, Safe3DHud.ANGLE_Y + 9, condSemi, 26, BRASS, Paint.Align.RIGHT, 5, true);
+                text("SET", Safe3DHud.BAR_X + Safe3DHud.BAR_W * Math.max(0f, Math.min(1f, s.pickSetTurn)), Safe3DHud.BAR_Y - 16, condSemi, 18, BRASS, Paint.Align.CENTER, 4, true);
+                footer(footY, "dial", "WIRE ANGLE", "center", "PROBE", "down", "STEP AWAY");
+                break;
+            default:
+                break;
+        }
     }
 
     /**
@@ -451,7 +550,7 @@ final class Overlay {
         if (head != null) text(head.toUpperCase(), 400, 1138 + o, condSemi, 30, BRASS, Paint.Align.CENTER, 7, true);
         if (line != null && !line.isEmpty()) text(line, 400, 1190 + o, serifMed, 34, INK, Paint.Align.CENTER, 0, true);
         if (cap != null) footer(1250 + o, cap, help);
-        else text(help.toUpperCase(), 400, 1250 + o, cond, 22, DIM, Paint.Align.CENTER, 3, false);
+        else if (!noFooter) text(help.toUpperCase(), 400, 1250 + o, cond, 22, DIM, Paint.Align.CENTER, 3, false);
     }
 
     /** 버튼 드라이버 수정 전: 오른쪽 위 구석 터치로 일시정지. */
@@ -465,45 +564,77 @@ final class Overlay {
     // 결과
     // ------------------------------------------------------------------
 
+    /**
+     * 결과 화면: 머리(결과 한 줄) + 점수 판 + 랭킹 판 (새 기록이면 이니셜 입력, 아니면 순위표). 성공·잡힘·시간 초과가 같은 배치이고 색만 다르다.
+     * 편지 본문은 엔딩 컷(Phase.ENDING)으로 옮겨 갔다. 배경: 맵 버전은 Stage가 엔딩의 마지막 그림을 어둡게 깔고,
+     * 금고만 버전은 금고 장면 위에 뜨므로 여기서 어둡게 덮는다.
+     */
     private void drawResult(RenderSnapshot s) {
-        boolean letter = s.map && s.outcome == Outcome.CLEAR;
         long pm = stage.phaseMs(now);
-        if (letter) {
-            for (int i = 0; i < LETTER.length; i++) text(LETTER[i], 110, 170 + i * 46, serifIt, 36, 0xff2b2219, Paint.Align.LEFT, 0, false);
-            float y = 170 + LETTER.length * 46;
-            if (s.hintsUsed == 0) { text("And you found the way without my marks.", 110, y, serifIt, 36, 0xff2b2219, Paint.Align.LEFT, 0, false); y += 46; }
-            text("— Grandpa", 690, y + 34, serifIt, 38, 0xff2b2219, Paint.Align.RIGHT, 0, false);
-            fill.setShader(new LinearGradient(0, 620, 0, 720, 0x00101215, 0xe8101215, Shader.TileMode.CLAMP));
-            c.drawRect(0, 620, 800, 1280, fill);
-            fill.setShader(null);
-        } else {
-            c.drawColor(0xc8000000);
-        }
-        String head = s.outcome == Outcome.CLEAR ? (s.map ? "You got out with the ledger" : "You kept the ledger safe")
+        boolean clear = s.outcome == Outcome.CLEAR;
+        if (!Stage.handles(s)) c.drawColor(0xc8000000);
+        String head = clear ? (s.map ? "You got out with the ledger" : "You kept the ledger safe")
                 : s.outcome == Outcome.CAUGHT ? "Caught. The ledger is lost" : "Dawn. The wreckers are here";
-        String tag = s.outcome == Outcome.CLEAR ? "CLEAR" : s.outcome == Outcome.CAUGHT ? "CAUGHT" : "OUT OF TIME";
-        float top = letter ? 760 : 290;
-        text(tag, 400, top - 62, condSemi, 24, s.outcome == Outcome.CLEAR ? BRASS : RED, Paint.Align.CENTER, 10, true);
-        text(head, 400, top, serif, 52, INK, Paint.Align.CENTER, 0, true);
+        String tag = clear ? "CLEAR" : s.outcome == Outcome.CAUGHT ? "CAUGHT" : "OUT OF TIME";
+        text(tag, 400, 202, condSemi, 24, clear ? BRASS : RED, Paint.Align.CENTER, 10, true);
+        text(head, 400, 268, serif, 52, INK, Paint.Align.CENTER, 0, true);
+        ornament(400, 306, 160);
+
+        // 점수 판: 점수가 1.2초 동안 올라감, 아래에 난이도와 찾은 단서
+        card(90, 344, 710, 606);
         float k = Math.min(1f, pm / 1200f);
         int shownScore = Math.round(s.score * (1 - (1 - k) * (1 - k) * (1 - k)));
-        float sy = top + (letter ? 120 : 150);
-        text(String.valueOf(shownScore), 400, sy, mono, letter ? 86 : 110, INK, Paint.Align.CENTER, 2, true);
-        text("POINTS", 400, sy + 42, condSemi, 22, BRASS, Paint.Align.CENTER, 10, false);
+        text(String.valueOf(shownScore), 400, 482, mono, 110, INK, Paint.Align.CENTER, 2, true);
+        text("POINTS", 400, 524, condSemi, 22, BRASS, Paint.Align.CENTER, 10, false);
+        text(resultDetail(s), 400, 574, condSemi, 21, 0xffb7b1a5, Paint.Align.CENTER, 5, false);
+
+        // 랭킹 판. 발표 모드는 아래 터치 버튼(1170~) 위로 안내를 올린다
+        card(90, 630, 710, 1112);
+        float fy = s.presentation ? 1150 : 1200;
         if (s.rankEntry) {
-            float y = letter ? 1010 : 650;
-            text("New record. Sign your initials.", 400, y, serifIt, 36, INK, Paint.Align.CENTER, 0, true);
-            StringBuilder b = new StringBuilder(s.initials);
-            int cur = b.length();
-            b.append(s.currentLetter);
-            while (b.length() < 3) b.append('_');
-            for (int i = 0; i < 3; i++)
-                text(String.valueOf(b.charAt(i)), 320 + i * 80, y + 120, mono, 84, i == cur ? BRASS : INK, Paint.Align.CENTER, 0, true);
-            footer(letter ? 1250 : 1200, "dial", "LETTER", "center", "OK", "left", "DEL", "down", "SKIP");
+            text("NEW RECORD", 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+            text("Sign your initials.", 400, 762, serifIt, 40, INK, Paint.Align.CENTER, 0, true);
+            String done = s.initials == null ? "" : s.initials;
+            int cur = done.length();
+            for (int i = 0; i < 3; i++) {
+                float x = 300 + i * 100;
+                char ch = i < cur ? done.charAt(i) : i == cur ? s.currentLetter : 0;
+                if (ch != 0) text(String.valueOf(ch), x, 920, mono, 96, i == cur ? BRASS : INK, Paint.Align.CENTER, 0, true);
+                fill.setColor(i == cur ? BRASS : 0x66eae4d6);
+                c.drawRect(x - 34, 944, x + 34, i == cur ? 948 : 946, fill);
+            }
+            ornament(400, 1030, 120);
+            footer(fy, "dial", "LETTER", "center", "OK", "left", "DEL", "down", "SKIP");
         } else {
-            if (!letter) { ornament(400, 610, 160); drawRanking(s, 700); }
-            footer(letter ? 1250 : 1200, "center", "TITLE");
+            text("TOP FIVE", 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+            int mark = -1;   // 방금 올린 기록 (이니셜과 점수가 같은 첫 줄)
+            if (s.ranking != null && s.initials != null && s.initials.length() == 3) {
+                for (int i = 0; i < s.ranking.size() && mark < 0; i++) {
+                    Ranking.Entry e = s.ranking.get(i);
+                    if (e.score == s.score && s.initials.equals(e.initials)) mark = i;
+                }
+            }
+            drawRanking(s, 772, mark);
+            footer(fy, "center", "TITLE");
         }
+    }
+
+    /** 점수 아래 한 줄: 난이도 · 찾은 단서 (맵 버전) 또는 SAFES ONLY. */
+    private static String resultDetail(RenderSnapshot s) {
+        String lv = s.demo ? "DEMO" : s.difficulty != null ? s.difficulty.name() : "";
+        String more = !s.map ? "SAFES ONLY" : s.hintsTotal > 0 ? "CLUES " + s.hintsUsed + " / " + s.hintsTotal : "";
+        return lv.isEmpty() || more.isEmpty() ? lv + more : lv + "  ·  " + more;
+    }
+
+    private final RectF cardBox = new RectF();
+
+    /** 결과 화면의 판: 어두운 반투명 바탕 + 가는 금색 테두리. */
+    private void card(float l, float t, float r, float b) {
+        cardBox.set(l, t, r, b);
+        fill.setColor(0xb00c0d10);
+        c.drawRoundRect(cardBox, 20, 20, fill);
+        stroke.setStrokeWidth(1.5f); stroke.setColor(0x50d4a85a);
+        c.drawRoundRect(cardBox, 20, 20, stroke);
     }
 
     /** 발표 모드: 위쪽 보드 미러 띠 + 아래쪽 터치 대체 입력 (§8.4). */
@@ -611,6 +742,7 @@ final class Overlay {
 
     /** 아래 안내: (버튼, 글) 쌍을 가운데 정렬해 한 줄로. 버튼: center, up, down, left, right, updown, dial. */
     private void footer(float y, String... pairs) {
+        if (noFooter) return;
         tp.setTypeface(condMed); tp.setTextSize(24);
         float total = 0;
         for (int i = 0; i < pairs.length; i += 2) total += capW(pairs[i]) + 10 + label(pairs[i + 1]) + (i + 2 < pairs.length ? 34 : 0);

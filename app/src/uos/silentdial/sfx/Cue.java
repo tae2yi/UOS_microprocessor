@@ -18,8 +18,11 @@ public final class Cue {
             HINT = 14, DECOY = 15, ITEM = 16, LIGHT_ON = 17, LIGHT_OFF = 18, NOISE = 19, GUARD_Q = 20, GUARD_ALERT = 21,
             CAUGHT = 22, CLEAR = 23, TIMEOUT = 24, ALARM_START = 25, UI_MOVE = 26, UI_OK = 27, UI_BACK = 28,
             RADIO_BEEP = 29, RADIO_LOCK = 30, HEARTBEAT = 31, READY = 32,
-            VO_Q = 33, VO_LOST = 34, VO_ALERT = 35, VO_RADIO = 36;
-    public static final int COUNT = 37;
+            VO_Q = 33, VO_LOST = 34, VO_ALERT = 35, VO_RADIO = 36,
+            // 메인 금고 4단계 · 열림 연출 · 엔딩 (docs/upgrade.md §6)
+            DRILL_START = 37, DRILL_STOP = 38, DRILL_THROUGH = 39, GLASS_BREAK = 40, BRUSH = 41, PICK_TING = 42, PICK_SET = 43,
+            RELOCK_OPEN = 44, BOLT = 45, WHEEL = 46, DOOR_HEAVY = 47, LEDGER = 48, LETTER = 49;
+    public static final int COUNT = 50;
 
     public static final String[] NAME = new String[COUNT];
     public static final int[] BUS = new int[COUNT];
@@ -75,21 +78,36 @@ public final class Cue {
         def(VO_LOST, "vo_guard_lost", BUS_VOICE, 8, 0.90f, false);
         def(VO_ALERT, "vo_guard_alert", BUS_VOICE, 8, 1.00f, false);
         def(VO_RADIO, "vo_guard_radio", BUS_VOICE, 8, 0.80f, false);
+        def(DRILL_START, "sfx_drill_start", BUS_SFX, 6, 0.70f, false);
+        def(DRILL_STOP, "sfx_drill_stop", BUS_SFX, 6, 0.60f, false);
+        def(DRILL_THROUGH, "sfx_drill_through", BUS_SFX, 9, 1.00f, false);
+        def(GLASS_BREAK, "sfx_glass_break", BUS_SFX, 10, 1.00f, false);
+        def(BRUSH, "sfx_brush", BUS_SFX, 5, 0.50f, true);
+        def(PICK_TING, "sfx_pick_ting", BUS_SFX, 6, 0.60f, false);   // 속도(높이)로 가까운 정도를 알리므로 흔들지 않음
+        def(PICK_SET, "sfx_pick_set", BUS_SFX, 8, 0.85f, false);
+        def(RELOCK_OPEN, "sfx_relock_open", BUS_SFX, 8, 0.90f, false);
+        def(BOLT, "sfx_bolt", BUS_SFX, 9, 1.00f, false);
+        def(WHEEL, "sfx_wheel", BUS_SFX, 8, 0.80f, false);
+        def(DOOR_HEAVY, "sfx_door_heavy", BUS_SFX, 8, 0.80f, false);
+        def(LEDGER, "sfx_ledger", BUS_SFX, 8, 0.60f, false);
+        def(LETTER, "sfx_letter", BUS_SFX, 8, 0.70f, false);
     }
 
     // ---- 반복 소리 (MediaPlayer) ----
-    public static final int L_AMB = 0, L_TITLE = 1, L_STEALTH = 2, L_TENSE = 3, L_ESCAPE = 4, L_ALARM = 5, L_RADIO = 6;
-    public static final int LOOP_COUNT = 7;
+    public static final int L_AMB = 0, L_TITLE = 1, L_STEALTH = 2, L_TENSE = 3, L_ESCAPE = 4, L_ALARM = 5, L_RADIO = 6,
+            L_DRILL = 7;
+    public static final int LOOP_COUNT = 8;
 
     public static final String[] LOOP_NAME = {
-            "loop_amb_night", "loop_music_title", "loop_music_stealth", "loop_music_tense", "loop_music_escape", "loop_alarm", "loop_radio_static" };
+            "loop_amb_night", "loop_music_title", "loop_music_stealth", "loop_music_tense", "loop_music_escape", "loop_alarm", "loop_radio_static",
+            "loop_drill" };
     /**
      * 박자가 같은 음악 (D단조 · 100 BPM · 48초 · 첫 박에서 시작): 같이 시작해 같이 돌리고 크기만 겹쳐 바꾼다.
      * 안 들리는 동안에도 디코더가 돌므로, 보드가 버거우면 L_ESCAPE를 빼도 된다 (탈출 음악은 그때 처음부터 틀어짐).
      */
     public static final int[] SYNC_LOOPS = { L_STEALTH, L_TENSE, L_ESCAPE };
-    public static final int[] LOOP_BUS ={ BUS_AMB, BUS_MUSIC, BUS_MUSIC, BUS_MUSIC, BUS_MUSIC, BUS_AMB, BUS_AMB };
-    public static final float[] LOOP_GAIN = { 0.60f, 0.60f, 0.45f, 0.50f, 0.60f, 0.50f, 0.50f };
+    public static final int[] LOOP_BUS ={ BUS_AMB, BUS_MUSIC, BUS_MUSIC, BUS_MUSIC, BUS_MUSIC, BUS_AMB, BUS_AMB, BUS_SFX };
+    public static final float[] LOOP_GAIN = { 0.60f, 0.60f, 0.45f, 0.50f, 0.60f, 0.50f, 0.50f, 0.70f };
 
     /** 묶음 크기 × MASTER. */
     public static float bus(int bus) {

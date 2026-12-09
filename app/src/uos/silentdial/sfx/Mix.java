@@ -49,6 +49,17 @@ public final class Mix {
     public static final int RESULT_MUSIC_AFTER_MS = 5000;
     /** 인트로 영상이 없을 때(Canvas 렌더러) 인트로 동안 타이틀 음악. 영상이 있으면 영상 소리만 난다. */
     public static final float INTRO_MUSIC_NO_VIDEO = 0.6f;
+    /** 엔딩 컷 동안 타이틀 음악 (결과음이 끝난 뒤). 영상 컷이 제 소리를 내면 그 아래에 깔린다. */
+    public static final float ENDING_MUSIC = 0.4f;
+    /** 드릴 반복 소리 크기: 강도가 약함 / 적정 / 과함 / 관통해 헛돎. 바뀔 때 DRILL_FADE_MS, 멈출 때 DRILL_STOP_FADE_MS에 걸쳐. */
+    public static final float DRILL_UNDER = 0.4f, DRILL_IN = 0.75f, DRILL_OVER = 1.0f, DRILL_FREE = 0.9f;
+    public static final int DRILL_FADE_MS = 90, DRILL_STOP_FADE_MS = 140;
+    /** 드릴 과열 잠금의 '치익' (sfx_blow를 빌려 씀): 크기·속도. */
+    /** 성공 엔딩의 OUT 장면 동안 경보 반복 소리 (탈출 때 크기의 이 비율, DAWN에서 꺼짐). */
+    public static final float ENDING_OUT_ALARM = 0.5f;
+    public static final float OVERHEAT_HISS_GAIN = 0.55f, OVERHEAT_HISS_RATE = 1.6f;
+    /** 철사 '팅': 실린더가 조금 돌았을 때(멀다) → 거의 다 돌았을 때(가깝다)의 크기·속도. */
+    public static final float PICK_TING_GAIN_MIN = 0.6f, PICK_TING_RATE_MIN = 0.75f, PICK_TING_RATE_MAX = 1.5f;
     /** 무전 잡음: 신호가 약할 때 1, 맞췄을 때 이 값. */
     public static final float RADIO_STATIC_LOCKED = 0.25f;
 
@@ -96,6 +107,10 @@ public final class Mix {
     public static final int VOICE_AFTER_STING_MS = 220;
     /** 금고 빗장 소리 뒤 문 열리는 소리까지. */
     public static final int SAFE_OPEN_AFTER_MS = 650;
+    /** 마지막 철사 '찰칵' 뒤 보조 걸쇠가 풀리는 소리까지. */
+    public static final int RELOCK_AFTER_SET_MS = 260;
+    /** 경보 시작음이 이 안에 이미 났으면 (메인 금고 열림 연출의 끝) 탈출 시작에서 다시 안 냄. */
+    public static final int ALARM_START_GAP_MS = 3000;
     /** 입김 소리 뒤 힌트 소리까지. */
     public static final int HINT_AFTER_BLOW_MS = 450;
     /** 다이얼 틱 사이 최소 간격 (빨리 돌려도 스트림이 넘치지 않게). */

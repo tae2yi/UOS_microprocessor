@@ -126,3 +126,5 @@ MPFB2는 도구로만 쓰고 저장소에 넣지 않습니다. 받기: `py tools
 
 외부 모델·텍스처를 쓰지 않았습니다. 모델과 재질은 모두 `art/blender/scripts/build_safe.py` 가 코드로 만듭니다 (절차적 재질).
 다이얼 눈금 숫자만 Windows 에 들어 있는 글꼴 Bahnschrift 로 렌더했습니다 (글꼴 파일은 저장소에 넣지 않음. 없으면 블렌더 기본 글꼴).
+
+메인 금고 1인칭 3D 장면(`art/model/safe_main.sds`, `safe_main.png`, `safe_main_m.png`, 12/08) 역시 외부 모델·텍스처 없이 `art/blender/scripts/build_safe3d.py` 가 코드로 생성·굽기합니다 (`build_safe.py` 의 절차적 재질과 Bahnschrift 눈금 글꼴 재사용).

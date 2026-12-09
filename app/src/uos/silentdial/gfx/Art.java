@@ -36,7 +36,7 @@ final class Art {
                 o.inSampleSize = sample;
                 if (small && (name.startsWith("bg_") || name.startsWith("safe_") && !name.contains("knob")
                         || name.startsWith("obj_") && !name.endsWith("_dust") || name.startsWith("ui_letter")
-                        || name.startsWith("ui_intro") || name.equals("ui_title_bg")))
+                        || name.startsWith("ui_intro") || name.startsWith("ui_end") || name.equals("ui_title_bg")))
                     o.inPreferredConfig = Bitmap.Config.RGB_565;
                 return BitmapFactory.decodeStream(in, null, o);
             } finally { in.close(); }

@@ -4,13 +4,24 @@ package uos.silentdial.core;
 public final class Types {
     private Types() {}
 
-    public enum Phase { BOOT, TITLE, DIFFICULTY, HOW_TO, RANKING, INTRO, READY, PLAYING, PAUSED, ESCAPE, RESULT, ERROR }
+    /** ENDING = 판이 끝난 뒤 결과 화면 앞의 엔딩 컷 (맵 버전, core/EndingScript). */
+    public enum Phase { BOOT, TITLE, DIFFICULTY, HOW_TO, RANKING, INTRO, READY, PLAYING, PAUSED, ESCAPE, ENDING, RESULT, ERROR }
 
     public enum Mode { MAP, INSPECT, SAFE, KEYPAD, RADIO, OPENING }
 
+    /**
+     * 메인 금고(맵 버전 safe_main)의 공략 단계 (docs/upgrade.md §3). Mode는 SAFE 그대로이고 그 안의 단계다.
+     * 작은 금고와 금고만 버전은 늘 DIAL. 단계 진행은 금고 화면을 나갔다 와도 남는다.
+     */
+    public enum SafeStage { DRILL, BLOW, PICK, DIAL }
+
     public enum Outcome { NONE, CLEAR, CAUGHT, TIMEOUT }
 
-    public enum Sound { TICK, CLICK, OK, WARN, STEP, SIREN, OPEN, CLEAR, FAIL, KEY, RADIO }
+    /**
+     * 피에조 소리. 뒤의 여섯은 메인 금고 4단계 (docs/upgrade.md §4.1): GRIND 드릴 과열 마찰, GLASS 보호 유리 파손,
+     * SWEEP 쇳가루가 날림, PING 철사가 걸려 튕김, SET 철사 고정, RELOCK 보조 걸쇠 풀림. 음표는 hw/Hub.Sounds.
+     */
+    public enum Sound { TICK, CLICK, OK, WARN, STEP, SIREN, OPEN, CLEAR, FAIL, KEY, RADIO, GRIND, GLASS, SWEEP, PING, SET, RELOCK }
 
     /** 맵 버전 힌트 종류 (§5.9). */
     public enum HintKind { RANGE, DIGIT, RELATION, EXCLUDE, SMUDGE, ORDER, PATROL, DECOY, TENS }
@@ -28,17 +39,18 @@ public final class Types {
     public static final int BTN_CENTER = 1, BTN_UP = 2, BTN_RIGHT = 3, BTN_DOWN = 4, BTN_LEFT = 5;
 
     /**
-     * 난이도 (12/06 사용자 결정: EASY / NORMAL / HARD 셋. 예전 EXTREME이 HARD가 되고, 맵 버전 HARD는 경비원이 2명).
+     * 난이도 (12/08 사용자 결정: EASY / HARD 둘. 12/06의 NORMAL은 없앰. 맵 버전 HARD는 경비원이 2명).
      * 금고만 버전 (§5.6)과 맵 버전 (§5.10, 작은 금고 / 메인 금고) 배분을 함께 둔다.
+     * 메인 금고가 4단계로 길어져서 맵 제한 시간을 늘렸다 (잠정). 단계별 수치는 GameConfig의 { EASY, HARD } 배열 (ordinal 순서).
+     * code = EEPROM 랭킹 flags의 난이도 비트 값 (bit3~4). 예전 기록(EASY 0 / NORMAL 1 / HARD 2)과 맞게 ordinal 대신 이 값을 쓴다.
      */
     public enum Difficulty {
-        EASY(new int[] { 1, 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P1, VibProfile.P2 }, 300,
-                new int[] { 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300, 1),
-        NORMAL(new int[] { 1, 2, 2 }, new VibProfile[] { VibProfile.P1, VibProfile.P2, VibProfile.P3 }, 300,
-                new int[] { 1, 2 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 300, 1),
-        HARD(new int[] { 2, 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4, VibProfile.P4 }, 420,
-                new int[] { 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4 }, 420, 2);
+        EASY(0, new int[] { 1, 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P1, VibProfile.P2 }, 300,
+                new int[] { 1, 1 }, new VibProfile[] { VibProfile.P1, VibProfile.P2 }, 420, 1),
+        HARD(2, new int[] { 2, 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4, VibProfile.P4 }, 420,
+                new int[] { 2, 2 }, new VibProfile[] { VibProfile.P4, VibProfile.P4 }, 540, 2);
 
+        public final int code;
         public final int[] digits;
         public final VibProfile[] profiles;
         public final int timeLimitSec;
@@ -47,8 +59,9 @@ public final class Types {
         public final int mapTimeSec;
         public final int mapGuards;              // 맵 버전 경비원 수 (1~2)
 
-        Difficulty(int[] digits, VibProfile[] profiles, int timeLimitSec, int[] mapDigits, VibProfile[] mapProfiles, int mapTimeSec,
+        Difficulty(int code, int[] digits, VibProfile[] profiles, int timeLimitSec, int[] mapDigits, VibProfile[] mapProfiles, int mapTimeSec,
                    int mapGuards) {
+            this.code = code;
             this.digits = digits; this.profiles = profiles; this.timeLimitSec = timeLimitSec;
             this.mapDigits = mapDigits; this.mapProfiles = mapProfiles; this.mapTimeSec = mapTimeSec;
             this.mapGuards = mapGuards;

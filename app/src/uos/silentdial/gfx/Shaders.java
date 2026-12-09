@@ -38,6 +38,43 @@ final class Shaders {
             "precision mediump float; varying vec2 vUV; varying vec4 vCol; uniform sampler2D uTex;\n" +
             "void main(){ vec4 c=texture2D(uTex,vUV); gl_FragColor=vec4(c.rgb*vCol.rgb,c.a*vCol.a); }\n";
 
+    /**
+     * 3D 금고 장면 정점 (Safe3D): 부품 행렬 uM으로 월드에 놓고 uVP로 화면에. 빛·눈까지의 벡터는 여기서 구해 넘긴다
+     * (화소 셰이더가 mediump로 돌 수 있게: 월드 좌표 그대로가 아니라 차이 벡터만 보간).
+     */
+    static final String VS_S3 =
+            "uniform mat4 uVP, uM; uniform vec3 uEye, uLPos, uL2Pos;\n" +
+            "attribute vec3 aPos, aNrm; attribute vec2 aUV;\n" +
+            "varying vec2 vUV; varying vec3 vN, vL, vV, vL2;\n" +
+            "void main(){ vec4 w=uM*vec4(aPos,1.0); vN=(uM*vec4(aNrm,0.0)).xyz; vUV=aUV;\n" +
+            " vL=uLPos-w.xyz; vV=uEye-w.xyz; vL2=uL2Pos-w.xyz; gl_Position=uVP*w; }\n";
+
+    /**
+     * 3D 금고 장면 화소 (한 패스, mediump):
+     * <pre>
+     * 색 = 구운 색 × (주변광 + 손전등 스폿 × 람베르트 + 금고 안 따뜻한 빛) + 스페큘러 × 손전등 + 달아오른 빛
+     *      → 밝은 쪽 눌러 담기(1 − e^(−1.4c): 흰 금속이 하얗게 날아가지 않게) → 흑백(uPost.x) → 밝기(uPost.y)
+     * </pre>
+     * 손전등: 위치 uLPos(정점에서), 방향 uSpot, uLK = (원뿔 바깥 cos, 안쪽 cos, 세기, 거리 감쇠). 가운데가 더 밝다.
+     * uMat = (스페큘러 세기, 달아오름 0..1, 알파, 주변광 배율), uEmit = 달아오른 색. metal이면 광택 그림(R)을 스페큘러에 곱한다.
+     * 분기 없음, 텍스처 1~2번.
+     */
+    static String safe3d(boolean metal) {
+        return "precision mediump float;\n" +
+            "uniform sampler2D uTex;" + (metal ? " uniform sampler2D uTexM;" : "") + "\n" +
+            "uniform vec3 uSpot, uAmb, uL2Col, uEmit, uPost; uniform vec4 uLK, uMat;\n" +
+            "varying vec2 vUV; varying vec3 vN, vL, vV, vL2;\n" +
+            "void main(){ vec3 base=texture2D(uTex,vUV).rgb; vec3 N=normalize(vN);\n" +
+            " float dl=dot(vL,vL); vec3 L=vL*inversesqrt(max(dl,0.0001)); float ca=dot(-L,uSpot);\n" +
+            " float li=uLK.z*(smoothstep(uLK.x,uLK.y,ca)+0.55*smoothstep(uLK.y,1.0,ca))/(1.0+uLK.w*dl);\n" +
+            " float nl=max(dot(N,L),0.0);\n" +
+            " vec3 H=normalize(L+normalize(vV)); float sp=pow(max(dot(N,H),0.0),40.0)*uMat.x" + (metal ? "*texture2D(uTexM,vUV).r" : "") + ";\n" +
+            " float d2=dot(vL2,vL2); float l2=max(dot(N,vL2)*inversesqrt(max(d2,0.0001)),0.0)/(1.0+2.5*d2);\n" +
+            " vec3 col=base*(uAmb*uMat.w+vec3(1.0,0.90,0.74)*(li*nl)+uL2Col*l2)+vec3(1.0,0.94,0.82)*(sp*li)+uEmit*uMat.y; col=1.0-exp(-1.4*col);\n" +
+            " float g=dot(col,vec3(0.299,0.587,0.114));\n" +
+            " gl_FragColor=vec4(mix(col,vec3(g),uPost.x)*uPost.y,uMat.z); }\n";
+    }
+
     /** 스프라이트 사람 (모델이 없을 때): 화면 위치를 같이 넘겨 방 깊이 그림과 견준다. */
     static final String VS_P =
             "uniform vec2 uScreen;\n" +

@@ -58,7 +58,9 @@ fi
 if ls fonts/*.ttf >/dev/null 2>&1; then mkdir -p build/apk/assets/font && cp fonts/*.ttf build/apk/assets/font/; fi
 # 소리 (art/audio/*.ogg → assets/audio, art/audio/README.md)와 3D 캐릭터 (art/model/* → assets/model, contract §3.9)
 if ls $ART/audio/*.ogg >/dev/null 2>&1; then mkdir -p build/apk/assets/audio && cp $ART/audio/*.ogg build/apk/assets/audio/; fi
-if ls $ART/model/*.sdm >/dev/null 2>&1; then mkdir -p build/apk/assets/model && cp $ART/model/*.sdm $ART/model/*.png build/apk/assets/model/; fi
+if ls $ART/model/*.sdm >/dev/null 2>&1; then mkdir -p build/apk/assets/model && cp $ART/model/*.sdm $ART/model/[!_]*.png build/apk/assets/model/; fi
+# 메인 금고 3D 장면 (art/model/safe_main.sds + .png, upgrade.md). 없으면 앱이 코드로 만든 대체 메시를 씀
+if ls $ART/model/*.sds >/dev/null 2>&1; then mkdir -p build/apk/assets/model && cp $ART/model/*.sds build/apk/assets/model/; fi
 # 인트로 영상 (media/CREDITS.md). MediaPlayer가 assets에서 바로 열도록 압축하지 않음 (aapt -0 mp4)
 if ls media/*.mp4 >/dev/null 2>&1; then mkdir -p build/apk/assets/video && cp media/*.mp4 build/apk/assets/video/; fi
 

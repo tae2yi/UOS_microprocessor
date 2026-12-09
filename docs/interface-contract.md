@@ -58,7 +58,7 @@ tools/
 | `safe_small_bg.png` | **1200×1920** (12/06, 화면 × 1.5) | 없음 | 작은 금고 정면. **다이얼 손잡이는 빼고** 다이얼 자리(바깥 링과 위쪽 고정 눈금 표시)만. 화면보다 크게 그려 앱이 확대해서 봄. 시안: [ref_07](reference/ref_07_safe_screen_idle.jpg) |
 | `safe_main_bg.png` | **1200×1920** | 없음 | 메인 금고 정면. 같은 구도, 더 크고 무거운 느낌 (볼트 박은 문틀, 리벳, 바퀴 손잡이) |
 | `safe_dial_knob.png` | **640×640** (12/06) | 있음 | 회전하는 다이얼 손잡이(0~99 눈금 포함). **회전 중심 = 그림 중심, 0이 12시 방향**. 손잡이 원은 지름 630px (가장자리 5px 여유) |
-| `safe_small_open.png` | 800×1280 | 없음 | 작은 금고가 열린 모습, 안에 청진기 (우선순위 1) |
+| `safe_small_open.png` | 800×1280 | 없음 | 작은 금고가 열린 모습, 안에 청진기 (우선순위 1. 12/09부터 게임 보상은 연장 주머니라 그림과 다름, 다시 그릴 때 드릴·철사 주머니로) |
 | `safe_main_open.png` | 800×1280 | 없음 | 메인 금고가 열린 모습, 노트와 편지 봉투 (우선순위 1) |
 
 - **닫힌 금고 그림의 자리 (12/06):** 그림은 "배치 좌표" 800×1280 을 1.5배로 그린 것입니다. 그림 픽셀로 다이얼 중심은 **(600, 930)**, 손잡이 자리는 **지름 600px**, 다이얼 링 안쪽 반지름은 310.5px (배치 좌표로는 예전과 같은 (400, 620), 지름 400px, 207px). 두 금고가 같습니다.
@@ -195,13 +195,22 @@ tools/
 | 파일 | 크기 | 투명 | 내용 |
 |---|---|---|---|
 | `ui_title_bg.png` | **1080×1728** (12/05 #62, 예전 800×1280도 됨) | 없음 | 타이틀 키아트. 로고·글자는 넣지 않음. 위 22%는 로고, 아래 78%~는 메뉴 자리라 어둡고 비게. 앱이 화면에 꽉 차게 잘라 천천히 줌 |
-| `ui_intro_<1~7>.png` | 1080×1728 (12/05 #62, 12/06 7장) | 없음 | 인트로 장면의 정지 그림 (story.md §3.3, 차례와 자막은 앱 `IntroScript`). 12/06부터 인트로는 맥이 넣는 영상(`app/media/intro.mp4`)이 주이고, 이 그림은 영상을 못 틀 때 대신 쓰는 것. 지금 그림은 맥이 Dreamina로 만들어 넣음 (블렌더 초안 #63 대신). 글자 없음, 아래 25%는 자막 자리 |
+| `ui_intro_<1~8>.png` | 1080×1728 (12/05 #62, 12/06 7장, 12/09 8번 = 수집가 컷 추가) | 없음 | 인트로 장면의 정지 그림 (story.md §3.3, 차례와 자막은 앱 `IntroScript`). 12/06부터 인트로는 맥이 넣는 영상(`app/media/intro.mp4`)이 주이고, 이 그림은 영상을 못 틀 때 대신 쓰는 것. 지금 그림은 맥이 Dreamina로 만들어 넣음 (블렌더 초안 #63 대신). 글자 없음, 아래 25%는 자막 자리 |
 | `ui_logo.png` | 가로 640 이하 | 있음 | "SILENT DIAL" 로고 |
 | `ui_letter_bg.png` | 800×1280 | 없음 | 편지지. 편지 글은 앱이 그림 |
-| `ui_icon_<name>.png` | 64×64 | 있음 | 흰색 선 아이콘: `inspect`(돋보기), `safe`, `keypad`, `stetho`, `alert`(!), `question`(?), `exit`(화살표) |
+| `ui_icon_<name>.png` | 64×64 | 있음 | 흰색 선 아이콘: `inspect`(돋보기), `safe`, `keypad`, `stetho`(12/09부터 안 씀), `alert`(!), `question`(?), `exit`(화살표) |
 
 - 화면 글자는 **영어**입니다 (12/05 변경). 글꼴은 맥이 `app/fonts/`에 넣었습니다 (12/05, OFL): 제목·자막·편지 Cormorant Garamond, 메뉴·안내 Barlow Condensed, 숫자 IBM Plex Mono. 데스크탑은 글꼴을 준비하지 않습니다. 힌트 손글씨 느낌(§4.3 `style`)은 지금처럼 앱이 기울임·색으로 냅니다.
 - 패널·테두리·게이지·화면 전환·먼지·비네트는 앱이 그립니다 (어두운 그늘, 강조색 황동 `#D4A85A` 1가지).
+
+### 3.12 메인 금고 3D 모델·엔딩 그림·새 소리 (12/08 추가, upgrade.md)
+
+| 파일 | 규격 | 쓰임 |
+|---|---|---|
+| `art/model/safe_main.sds` | SDS1: 머리 16바이트(`"SDS1"`), 부품 64바이트(이름 24자, firstIndex, indexCount, pivot, axis), 꼭짓점 20바이트, u16 인덱스. 읽는 쪽 `app/.../gfx/Sds.java`, 확인 `tools/sds_info.py` | 메인 금고 1인칭 3D 장면. 부품 16개: `body, interior, door, dial, handle, cap, hole, plug, chips, drill, bit, wrench, wire, ledger, envelope, glass`. 없으면 앱이 코드로 만든 대체 메시를 씀 |
+| `art/model/safe_main.png` | 1024² 이하, 2의 거듭제곱 | 위 모델의 텍스처 한 장 |
+| `art/render/ui_end_<1~5>.png` | 1080×1728, 투명 없음 | 엔딩 컷 정지 그림 (탈출, 새벽, 떠나는 뒷모습, 붙잡힘, 시간 초과). 엔딩 영상(`app/media/ending.mp4`)을 못 틀 때 대신 씀. 25장에 세지 않음 |
+| `art/audio/loop_drill.ogg`, `sfx_drill_start/stop/through`, `sfx_glass_break`, `sfx_brush`, `sfx_pick_ting_1~3`, `sfx_pick_set`, `sfx_relock_open`, `sfx_bolt`, `sfx_wheel`, `sfx_door_heavy`, `sfx_ledger`, `sfx_letter` | §3.11과 같음 | 메인 금고 4단계·개방·편지 소리. 음량은 `cues.json`의 `post.vol` |
 
 ## 4. 좌표표
 

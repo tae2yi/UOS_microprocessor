@@ -87,7 +87,8 @@ IMAGE_RULES = [
     (r"obj_(?P<obj>[a-z0-9_]+)", FULL, None, False),
     (r"fx_smudge", (128, 128), None, True),
     (r"fx_[a-z0-9_]+", None, (MAX_TEX, MAX_TEX), True),
-    (r"ui_intro_[1-7]", INTRO, None, False),
+    (r"ui_intro_[1-8]", INTRO, None, False),
+    (r"ui_end_[1-5]", INTRO, None, False),                  # 엔딩 컷 (12/08): 엔딩 영상을 못 틀 때 대신 쓰는 정지 그림
     (r"ui_title_bg", INTRO, None, False),
     (r"ui_letter_bg", FULL, None, False),
     (r"ui_logo", None, (640, MAX_TEX), True),
@@ -325,8 +326,8 @@ def check_render(art, rep, camera=None):
             continue
         images[name] = (w, h, color)
         mem += w * h * 4
-        if name.startswith("ui_intro_"):
-            intro_count += 1                     # §5 인트로 샷은 25장에 안 셈 (인트로가 끝나면 앱이 내림)
+        if name.startswith("ui_intro_") or name.startswith("ui_end_"):
+            intro_count += 1                     # §5 인트로·엔딩 샷은 25장에 안 셈 (게임 중에는 메모리에 없음)
         elif ((w, h) in (FULL, INTRO) and not NORMAL_RE.match(name) and not DEPTH_RE.match(name)
               and not AMBIENT_RE.match(name)):                                 # 노멀·깊이·밤 분위기 층도 안 셈
             full_count += 1
