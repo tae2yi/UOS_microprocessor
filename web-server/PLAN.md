@@ -110,32 +110,34 @@
 ```
 web-server/
   PLAN.md                 이 문서
-  README.md               (P6) 운영 방법: 배포, 업데이트, 백업·복원, 관리 명령
+  README.md               (P6) 운영 방법: 배포, 업데이트, 백업·복원, 키 받기
   api/
-    server.py             라우팅, 요청 크기 제한, JSON 응답
-    store.py              SQLite 열기, 스키마 이전(PRAGMA user_version), 질의
-    rules.py              점수식과 규칙 상수 (rules 버전별). GameEngine.score()와 같아야 함
+    server.py             라우팅, 서명 확인, 요청 크기 제한, JSON 응답 (로컬에서는 SD_SITE로 페이지도 줌)
+    store.py              SQLite 열기, 스키마 이전(PRAGMA user_version), 티켓, 질의
+    rules.py              점수식과 검사 (rules 버전별). GameEngine.score()와 같아야 함
     names.py              닉네임 정규화·검사, 금칙어
-    sign.py               HMAC 검증·응답 서명
+    sign.py               HMAC 서명 (요청·응답)
     ratelimit.py          메모리 토큰 버킷
-    admin.py              서버에서 쓰는 명령 (목록, CSV, 백업). 숨김·삭제 없음
+    admin.py              서버에서 쓰는 명령 (목록, CSV, 백업, 배포 확인 smoke). 숨김·삭제 없음
     blocklist.txt         금칙어 (보드 앱도 빌드 때 같은 파일을 복사해 씀)
-    tickets.py            판 시작 티켓 발급·확인 (§4.6)
   site/
-    index.html  app.js  style.css      기록판 페이지 (라이브러리·CDN 없음)
-    (font/, icon.svg는 배포 때 app/fonts, app/web에서 복사. 저장소에 두 번 넣지 않음)
+    index.html  app.js  style.css  icon.svg     기록판 페이지 (라이브러리·CDN 없음)
+    (font/는 배포 때 app/fonts에서 복사. 저장소에 두 번 넣지 않음)
   deploy/
-    Caddyfile
+    Caddyfile             __CLOUDFLARE_RANGES__ 자리를 deploy.sh가 채움
+    cloudflare-ips.txt    Cloudflare IPv4 대역 (Caddy trusted_proxies, iptables)
     silent-dial-api.service
     silent-dial-backup.service  silent-dial-backup.timer
     env.example           비밀 값 이름만 (실제 값은 서버 /etc/silent-dial/env)
   scripts/
-    bootstrap.sh          서버 첫 설치 (한 번, 승인 뒤)
-    deploy.sh             Mac → 서버 배포 + 확인
+    bootstrap.sh          서버 첫 설치 (한 번, 승인 뒤): Caddy, 사용자·폴더, 비밀 값, 방화벽, 선택 항목
+    firewall.sh           80/443을 Cloudflare 대역에서만 (전용 체인 SD-WEB)
+    install.sh            서버 쪽 바꿔 넣기·되돌리기 (deploy.sh가 부름)
+    deploy.sh             Mac → 서버 배포 + 바깥에서 확인
     backup-pull.sh        서버 백업을 Mac으로
   tests/
-    test_api.py           python3 -m unittest (표준 라이브러리, 임시 DB)
-    vectors.json          HMAC·점수 시험 벡터. Java 테스트(app/test.sh)도 같은 파일을 읽음
+    test_api.py           python3 -m unittest discover -s web-server/tests (표준 라이브러리, 임시 DB)
+    vectors.json          HMAC·점수·닉네임 시험 벡터. Java 테스트(app/test.sh)도 같은 파일을 읽음
 ```
 
 ### 2.3 서버 위의 배치

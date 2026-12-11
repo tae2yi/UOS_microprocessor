@@ -1,0 +1,171 @@
+{
+ "_doc": "HMAC·점수 시험 벡터. Python(tests/test_api.py)과 Java(app 테스트)가 같이 읽음. PLAN.md §4.2, §4.3",
+ "score": [
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 211,
+    "escapeLeft": 17,
+    "escaped": true,
+    "maxSuspicion": 38,
+    "wrong": 1,
+    "keypadWrong": 0,
+    "hints": 2
+   },
+   "score": 5181
+  },
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 0,
+    "escapeLeft": 0,
+    "escaped": true,
+    "maxSuspicion": 100,
+    "wrong": 0,
+    "keypadWrong": 0,
+    "hints": 0
+   },
+   "score": 4000
+  },
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 420,
+    "escapeLeft": 40,
+    "escaped": true,
+    "maxSuspicion": 0,
+    "wrong": 0,
+    "keypadWrong": 0,
+    "hints": 0
+   },
+   "score": 6800
+  },
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 300,
+    "escapeLeft": 25,
+    "escaped": true,
+    "maxSuspicion": 55,
+    "wrong": 3,
+    "keypadWrong": 2,
+    "hints": 1
+   },
+   "score": 5635
+  },
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 10,
+    "escapeLeft": 3,
+    "escaped": true,
+    "maxSuspicion": 99,
+    "wrong": 40,
+    "keypadWrong": 30,
+    "hints": 10
+   },
+   "score": 983
+  },
+  {
+   "in": {
+    "opened": 2,
+    "clear": false,
+    "timeLeft": 100,
+    "escapeLeft": 0,
+    "escaped": false,
+    "maxSuspicion": 50,
+    "wrong": 0,
+    "keypadWrong": 0,
+    "hints": 0
+   },
+   "score": 2150
+  },
+  {
+   "in": {
+    "opened": 0,
+    "clear": false,
+    "timeLeft": 0,
+    "escapeLeft": 0,
+    "escaped": false,
+    "maxSuspicion": 100,
+    "wrong": 200,
+    "keypadWrong": 200,
+    "hints": 200
+   },
+   "score": 0
+  },
+  {
+   "in": {
+    "opened": 3,
+    "clear": true,
+    "timeLeft": 600,
+    "escapeLeft": 90,
+    "escaped": true,
+    "maxSuspicion": 0,
+    "wrong": 0,
+    "keypadWrong": 0,
+    "hints": 0
+   },
+   "score": 8200
+  }
+ ],
+ "hmac": {
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "request": [
+   {
+    "method": "POST",
+    "pathQuery": "/api/v1/board/records",
+    "body": "{\"v\":1,\"rid\":\"9f1c2e7a5b3d4c60a1e2f3b4c5d6e7f8\",\"nickname\":\"VIZ\"}",
+    "sig": "8c5d429c1ca5f8022af515db792299705b88a33ce3725a1a471fd3e4be57157b"
+   },
+   {
+    "method": "POST",
+    "pathQuery": "/api/v1/board/ticket",
+    "body": "{\"v\":1,\"board\":\"b6a03c1d9e8f7a6b5c4d3e2f1a0b9c8d\",\"cat\":\"EASY\",\"nonce\":\"n1\"}",
+    "sig": "6c9e3a5be1f632a610cf5f3234304e9841e16074c110f038ffe7ca0265c2941b"
+   },
+   {
+    "method": "GET",
+    "pathQuery": "/api/v1/board/top?cat=HARD&n=10&nonce=abc",
+    "body": "",
+    "sig": "f403e5be49edf009ba8977870eeecaf773225cc80da36c9784fed8e3d89ce4bc"
+   }
+  ],
+  "response": [
+   {
+    "pathQuery": "/api/v1/board/top?cat=HARD&n=10&nonce=abc",
+    "body": "{\"ok\":true,\"rows\":[]}",
+    "sig": "4d68629fb45e0732256c368f55afcbf7c87dc6fc6fbbb1278980c798ca525f7f"
+   }
+  ]
+ },
+ "names": {
+  "ok": [
+   "VIZ",
+   "AB",
+   "PLAYER1",
+   "A1B2C3D4E5",
+   "CLASS",
+   "GRAPE",
+   "SUSSEX"
+  ],
+  "bad": [
+   "A",
+   "ABCDEFGHIJK",
+   "VI Z",
+   "VIZ!",
+   "ADMIN",
+   "FUCKER",
+   "5IBAL",
+   "SHIT1",
+   "ASS",
+   "18",
+   "GAESAEKKI"
+  ]
+ }
+}

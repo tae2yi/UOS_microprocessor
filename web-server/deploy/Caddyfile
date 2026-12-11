@@ -1,0 +1,62 @@
+# 사일런트 다이얼 기록판 (PLAN.md §2.4, §7). deploy.sh가 __CLOUDFLARE_RANGES__를 cloudflare-ips.txt로 채워
+# /etc/caddy/Caddyfile에 넣습니다.
+#
+# 방문자 → Cloudflare(프록시) → 이 서버. SSL 모드 Full (strict)이면 Cloudflare는 방문자가 쓴 방식 그대로 붙습니다:
+#   https:// → :443 (아래 첫 블록), 보드의 평문 http:// → :80 (둘째 블록, 보드 경로만).
+
+{
+	servers {
+		protocols h1 h2
+		trusted_proxies static __CLOUDFLARE_RANGES__
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+(api) {
+	request_body {
+		max_size 4KB
+	}
+	reverse_proxy 127.0.0.1:8700 {
+		header_up X-Real-IP {client_ip}
+	}
+}
+
+leaderboard.example.com {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		-Server
+	}
+	handle /api/* {
+		import api
+	}
+	handle {
+		root * /opt/silent-dial/site
+		@fonts path /font/*
+		header @fonts Cache-Control "public, max-age=2592000, immutable"
+		@pages path / /index.html /app.js /style.css
+		header @pages Cache-Control "no-cache"
+		file_server
+	}
+	log {
+		output file /var/log/caddy/silent-dial.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
+
+# 보드 전용 평문 경로. http:// 블록을 따로 두면 Caddy는 이 이름의 자동 리다이렉트를 하지 않고,
+# 인증서 발급용 /.well-known/acme-challenge/ 는 그대로 처리합니다.
+http://leaderboard.example.com {
+	handle /api/v1/board/* {
+		import api
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
