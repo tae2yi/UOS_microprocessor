@@ -9,7 +9,7 @@ STAGE="$(cd "$(dirname "$0")/.." && pwd)"
 
 health() {
     for _ in $(seq 1 20); do
-        if curl -fsS --max-time 2 http://127.0.0.1:8700/api/v1/health; then echo; return 0; fi
+        if curl -fs --max-time 2 http://127.0.0.1:8700/api/v1/health; then echo; return 0; fi
         sleep 0.5
     done
     echo "API가 답하지 않음" >&2
@@ -33,7 +33,10 @@ if [ -f /var/lib/silent-dial/leaderboard.db ] && [ -f /opt/silent-dial/api/admin
 fi
 
 # 2. Caddy 설정 확인 (넣기 전에)
-caddy validate --config "$STAGE/deploy/Caddyfile.rendered" --adapter caddyfile >/dev/null
+caddy validate --config "$STAGE/deploy/Caddyfile.rendered" --adapter caddyfile >/dev/null 2>&1 \
+    || caddy validate --config "$STAGE/deploy/Caddyfile.rendered" --adapter caddyfile
+# validate를 root로 돌리면 로그 파일이 root 것으로 생겨 caddy가 못 엶 → 돌려줌
+chown -R caddy:caddy /var/log/caddy
 
 # 3. 새 묶음을 옆에 만들고 바꿔 끼움
 echo "== 묶음 바꿔 넣기"

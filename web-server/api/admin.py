@@ -69,8 +69,13 @@ def cmd_backup(dest_dir=None):
     print(final)
 
 
+# 보드의 HttpURLConnection과 같은 User-Agent (Cloudflare가 파이썬 기본 UA는 1010으로 막음)
+BOARD_UA = "Dalvik/1.6.0 (Linux; U; Android 4.4.2; SM9S5422 Build/KOT49H)"
+
+
 def _call(base, method, path, body=b"", kid=None, key=None, sig=True):
     req = urllib.request.Request(base + path, data=body if method == "POST" else None, method=method)
+    req.add_header("User-Agent", BOARD_UA)
     if method == "POST":
         req.add_header("Content-Type", "application/json")
     if sig and key is not None:
