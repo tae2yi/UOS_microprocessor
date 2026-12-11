@@ -61,16 +61,118 @@ body {
   background:
     radial-gradient(1200px 620px at 50% -180px, rgba(212, 168, 90, 0.13), rgba(212, 168, 90, 0) 70%),
     radial-gradient(900px 900px at 50% 120%, rgba(224, 83, 60, 0.05), rgba(224, 83, 60, 0) 60%),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 1px, transparent 1px 4px),
     var(--bg);
+  overflow-x: hidden;
   padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
 }
-/* faint paper grain, all CSS */
-.grain {
-  position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.5;
-  background-image:
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 4px);
+/* ------------------------------------------------------------------ background scene (decorative)
+   Rule for speed: nothing here is repainted after the first frame. Blur is baked into the SVGs (painted once);
+   everything that moves changes only transform or opacity, which the GPU composites from cached layers.
+   No CSS filter, mask, blend mode or backdrop-filter on anything that moves. */
+.scene { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; }
+.scene > * { position: absolute; }
+
+/* the workshop plan: fixed 1600 x 1067 px (viewBox 1200 x 800 at 4/3), tilted inside the SVG (painted once).
+   The layer itself only slides, axis-aligned, which is the cheapest thing a compositor can draw. */
+.plan {
+  left: 50%; top: 50%; width: 1600px; height: 1067px; margin: -533px 0 0 -800px;
+  /* no opacity here: group opacity over moving children forces an offscreen redraw of the whole plan every frame.
+     Each child carries its own opacity instead (the art's is painted once). */
+  animation: plan-drift 80s steps(160) infinite alternate;   /* half a pixel every half second: almost no redraws */
+  will-change: transform;
 }
+@keyframes plan-drift {
+  from { transform: translate(-40px, 30px); }
+  to { transform: translate(40px, -30px); }
+}
+.plan-art { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.16; }
+
+.noise {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+  border: 2px solid rgba(224, 83, 60, 0.16); opacity: 0; transform: scale(0.4);
+  animation: noise 9s ease-out infinite; will-change: transform, opacity;
+}
+.noise.n1 { left: 497px; top: 476px; }
+.noise.n2 { left: 846px; top: 689px; animation-delay: 3s; }
+.noise.n3 { left: 1181px; top: 352px; animation-delay: 6.2s; }
+@keyframes noise {
+  0% { opacity: 0; transform: scale(0.4); }
+  6% { opacity: 0.8; }
+  40% { opacity: 0; transform: scale(8); }
+  100% { opacity: 0; transform: scale(8); }
+}
+
+/* the guard: a zero-size anchor at the lamp; translate() walks the patrol loop in plan pixels and rotate() turns
+   around the lamp. Pure transform keyframes (46 s); the layer is only the cone, about 300 x 220 px. */
+.guard {
+  position: absolute; left: 0; top: 0; width: 0; height: 0;
+  transform-origin: 0 0; animation: patrol 46s linear infinite; will-change: transform;
+}
+.guard i { position: absolute; display: block; }
+.guard .cone {
+  left: 0; top: -110px; width: 300px; height: 220px;
+  background: radial-gradient(ellipse 100% 70% at 0 50%, rgba(243, 215, 154, 0.09), rgba(243, 215, 154, 0.02) 55%, rgba(243, 215, 154, 0) 80%);
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+.guard .lamp {
+  left: -20px; top: -20px; width: 40px; height: 40px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(248, 230, 189, 0.2) 0 22%, rgba(243, 215, 154, 0.08) 32%, rgba(243, 215, 154, 0) 70%);
+}
+@keyframes patrol {
+  0% { transform: translate(385px, 437px) rotate(-187deg); }
+  0.6% { transform: translate(385px, 437px) rotate(-7deg); }
+  11.94% { transform: translate(809px, 385px) rotate(-7deg); }
+  12.54% { transform: translate(809px, 385px) rotate(83deg); }
+  23.51% { transform: translate(859px, 795px) rotate(83deg); }
+  24.11% { transform: translate(859px, 795px) rotate(-97deg); }
+  32.46% { transform: translate(820px, 477px) rotate(-97deg); }
+  33.06% { transform: translate(820px, 477px) rotate(-7deg); }
+  44.03% { transform: translate(1230px, 427px) rotate(-7deg); }
+  44.63% { transform: translate(1230px, 427px) rotate(-97deg); }
+  47.39% { transform: translate(1216px, 308px) rotate(-97deg); }
+  47.99% { transform: translate(1216px, 308px) rotate(-7deg); }
+  51.49% { transform: translate(1361px, 290px) rotate(-7deg); }
+  52.09% { transform: translate(1361px, 290px) rotate(83deg); }
+  54.85% { transform: translate(1376px, 409px) rotate(83deg); }
+  55.45% { transform: translate(1376px, 409px) rotate(173deg); }
+  58.96% { transform: translate(1230px, 427px) rotate(173deg); }
+  59.56% { transform: translate(1230px, 427px) rotate(83deg); }
+  66.42% { transform: translate(1263px, 691px) rotate(83deg); }
+  67.02% { transform: translate(1263px, 691px) rotate(173deg); }
+  69.03% { transform: translate(1170px, 703px) rotate(173deg); }
+  69.63% { transform: translate(1170px, 703px) rotate(263deg); }
+  76.49% { transform: translate(1138px, 438px) rotate(263deg); }
+  77.09% { transform: translate(1138px, 438px) rotate(173deg); }
+  85.45% { transform: translate(820px, 477px) rotate(173deg); }
+  86.05% { transform: translate(820px, 477px) rotate(263deg); }
+  88.06% { transform: translate(809px, 385px) rotate(263deg); }
+  88.66% { transform: translate(809px, 385px) rotate(173deg); }
+  100% { transform: translate(385px, 437px) rotate(173deg); }
+}
+
+/* a huge vault dial turning very slowly behind everything (blur baked into the SVG) */
+.bg-dial {
+  width: 72vmax; height: 72vmax; right: -34vmax; top: 22vh;
+  opacity: 0.08;
+  animation: dial-spin 120s steps(100) infinite;   /* clicks one notch at a time, like a real dial */
+  will-change: transform;
+}
+@keyframes dial-spin { to { transform: rotate(360deg); } }
+
+/* drifting brass dust (app.js, about 24 fps, few motes) */
+#dust { left: 0; top: 0; width: 100%; height: 100%; }   /* drawn at half resolution, scaled up (soft anyway) */
+
+/* desktop: the visitor's own torch, a fixed-size light moved by transform (app.js) */
+.torch {
+  left: 0; top: 0; width: 560px; height: 560px; margin: -280px 0 0 -280px; opacity: 0;
+  background: radial-gradient(closest-side, rgba(243, 215, 154, 0.07), rgba(243, 215, 154, 0));
+  transition: opacity 0.6s; will-change: transform;
+}
+body.has-torch .torch { opacity: 1; }
+
+/* the page's own background carries the faint paper grain (no extra full-screen layer) */
+
 a { color: inherit; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hidden { display: none !important; }
@@ -105,9 +207,24 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .kicker.small { font-size: 11px; justify-content: flex-start; padding-left: 0; }
 h1 {
   margin: 12px 0 6px; font: 600 clamp(46px, 11vw, 76px)/0.95 var(--serif); letter-spacing: 0.005em;
-  background: linear-gradient(180deg, #f4efe4 30%, #cfc5b0 100%);
+  background: linear-gradient(100deg, #cfc5b0 0%, #f4efe4 30%, #fff3d2 44%, #f0cf8e 50%, #fff3d2 56%, #f4efe4 70%, #cfc5b0 100%);
+  background-size: 260% 100%; background-position: 100% 0;
   -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: sheen 10s ease-in-out 1.2s infinite;
 }
+@keyframes sheen { 0%, 55% { background-position: 100% 0; } 85%, 100% { background-position: 0% 0; } }
+.hero > * { animation: rise 0.9s cubic-bezier(.2, .8, .2, 1) both; }
+.hero > :nth-child(2) { animation-delay: 0.08s; }
+.hero > :nth-child(3) { animation-delay: 0.16s; }
+.hero > :nth-child(4) { animation-delay: 0.24s; }
+.hero > :nth-child(5) { animation-delay: 0.34s; }
+.hero > h1 { animation: rise 0.9s cubic-bezier(.2, .8, .2, 1) 0.16s both, sheen 10s ease-in-out 1.2s infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.kicker .dia { animation: twinkle 3.2s ease-in-out infinite; }
+.kicker .dia + .dia, .kicker .dia:last-child { animation-delay: 1.6s; }
+@keyframes twinkle { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.dial { filter: drop-shadow(0 0 14px rgba(212, 168, 90, 0.25)); }
+
 .lede { margin: 0 auto; max-width: 30em; font: italic 500 clamp(18px, 4.4vw, 22px)/1.3 var(--serif); color: var(--soft); }
 
 .stats {
@@ -126,8 +243,10 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
 .tabs {
   position: sticky; top: 0; z-index: 5; display: flex; justify-content: center;
   margin: 0 -16px; padding: 0 8px;
-  background: linear-gradient(180deg, rgba(11, 10, 9, 0.96) 70%, rgba(11, 10, 9, 0.85));
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.tabs::before {                     /* soft-edged backdrop; plain gradient (no backdrop-filter over the moving scene) */
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(11, 10, 9, 0), rgba(11, 10, 9, 0.93) 12%, rgba(11, 10, 9, 0.93) 88%, rgba(11, 10, 9, 0));
 }
 .tabs::after {
   content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1px;
@@ -163,6 +282,22 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
   align-items: center; padding: 16px 16px 14px; border: 1px solid var(--hair); border-radius: 3px;
   background: linear-gradient(160deg, rgba(212, 168, 90, 0.07), rgba(212, 168, 90, 0) 55%), var(--plate);
 }
+.podium li { overflow: hidden; isolation: isolate; }
+.podium li::after {                 /* a slow sheen crossing each card */
+  content: ""; position: absolute; top: -50%; bottom: -50%; left: -40%; width: 30%; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(240, 207, 142, 0), rgba(240, 207, 142, 0.09), rgba(240, 207, 142, 0));
+  transform: rotate(18deg) translateX(0); animation: card-sheen 7s ease-in-out infinite; will-change: transform;
+}
+.podium li.p2::after { animation-delay: 1.2s; }
+.podium li.p3::after { animation-delay: 2.4s; }
+@keyframes card-sheen { 0%, 60% { transform: rotate(18deg) translateX(0); } 100% { transform: rotate(18deg) translateX(620%); } }
+.podium li.p1::before {             /* first place: a brass rim light that breathes (opacity only) */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  border: 1px solid rgba(240, 207, 142, 0.9);
+  box-shadow: inset 0 0 18px rgba(240, 207, 142, 0.18), 0 0 0 1px rgba(240, 207, 142, 0.1);
+  animation: rim 4s ease-in-out infinite; will-change: opacity;
+}
+@keyframes rim { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 .podium li.p1 {
   grid-column: 1 / -1; padding: 22px 20px 20px; border-color: var(--brass-h);
   background:
@@ -225,9 +360,20 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
 }
 .fresh, .podium li.fresh { animation: bloom 2.6s ease-out 1; }
 
+/* first paint of a board: cards and rows rise in one after another (app.js sets --i) */
+.reveal { animation: rise 0.6s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.ledger tbody tr.reveal { animation-name: row-in; }
+@keyframes row-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.ledger tbody tr { position: relative; }
+.ledger tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--brass); }
+.ledger tbody tr:hover td.c-score { color: var(--brass-hi); }
+.recent li.reveal { animation-name: row-in; }
+
 /* ------------------------------------------------------------------ empty */
 .empty { text-align: center; padding: 38px 10px 30px; border: 1px dashed var(--hair); border-radius: 3px; }
 .empty-title { margin: 0; font: italic 500 24px/1.2 var(--serif); color: var(--soft); }
+.empty.error { border-color: rgba(224, 83, 60, 0.35); }
+.empty.error .empty-title { color: var(--red); }
 .empty-sub { margin: 10px 0 0; font: 500 14px/1.4 var(--cond); letter-spacing: 0.08em; color: var(--dim); }
 
 /* ------------------------------------------------------------------ recent */
@@ -285,6 +431,13 @@ h2, h3.rule { font-weight: 600; }
   .recent .when { grid-column: 2 / -1; text-align: left; margin-top: -2px; }
 }
 
+@media (max-width: 560px) {
+  .plan-art { opacity: 0.14; }
+  .bg-dial { width: 110vmax; height: 110vmax; right: -66vmax; }
+  .torch { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .guard, .noise, #dust, .torch { display: none; }
 }

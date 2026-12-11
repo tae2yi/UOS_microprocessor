@@ -6,9 +6,9 @@
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0a09">
 <title>Silent Dial — The Ledger</title>
-<meta name="description" content="Every thief who cracked the vault and got out. Online records for Silent Dial.">
+<meta name="description" content="Felt the dial, took back the ledger, got out before dawn. Online records for Silent Dial.">
 <meta property="og:title" content="Silent Dial — The Ledger">
-<meta property="og:description" content="Every thief who cracked the vault and got out.">
+<meta property="og:description" content="Felt the dial. Took the ledger. Out before dawn.">
 <meta property="og:type" content="website">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/font/CormorantGaramond-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
@@ -17,7 +17,74 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<div class="grain" aria-hidden="true"></div>
+<!-- Background scene, all decorative and blurred on purpose: grandfather's workshop plan with a patrolling guard,
+     noise rings, a huge dial clicking round, drifting brass dust and (desktop) the visitor's own torch (canvas, app.js).
+     Built to paint once: blur lives inside the SVGs (rasterised once), and everything that moves moves only by
+     transform/opacity, so the GPU just composites cached layers. -->
+<div class="scene" aria-hidden="true">
+  <div class="plan">
+    <svg class="plan-art" viewBox="0 0 1200 800" overflow="visible">
+      <defs>
+        <filter id="soft" x="-2%" y="-2%" width="104%" height="104%"><feGaussianBlur stdDeviation="1.6"/></filter>
+        <radialGradient id="fadeg" cx="0.5" cy="0.5" r="0.5"><stop offset="0.55" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
+        <mask id="fade" maskUnits="userSpaceOnUse" x="-200" y="-200" width="1600" height="1200"><rect x="-200" y="-200" width="1600" height="1200" fill="url(#fadeg)"/></mask>
+        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M40 0H0V40" fill="none" stroke="#d4a85a" stroke-width="0.6" opacity="0.35"/>
+        </pattern>
+      </defs>
+      <g mask="url(#fade)"><g filter="url(#soft)" transform="rotate(-7 600 400)">
+        <rect x="-100" y="-100" width="1400" height="1000" fill="url(#grid)"/>
+        <g fill="none" stroke="#d4a85a" stroke-width="5" stroke-linecap="square" opacity="0.85">
+          <path d="M90 120H760M820 120H1110V700H880M820 700H620M560 700H90V120"/>
+          <path d="M470 120V250M470 310V560M470 620V700"/>
+          <path d="M770 120V230M770 290V700"/>
+          <path d="M770 430H880M940 430H1110"/>
+          <path d="M90 430H220M280 430H470"/>
+        </g>
+        <g fill="none" stroke="#d4a85a" stroke-width="1.6" opacity="0.45">
+          <rect x="130" y="160" width="120" height="60"/>
+          <rect x="310" y="160" width="120" height="40"/>
+          <rect x="820" y="160" width="70" height="70"/>
+          <rect x="910" y="160" width="70" height="70"/>
+          <rect x="1000" y="160" width="70" height="70"/>
+          <rect x="820" y="330" width="150" height="50"/>
+          <rect x="140" y="500" width="90" height="140"/>
+          <path d="M880 430H940" stroke-dasharray="6 6"/>
+          <path d="M560 700h60" stroke-dasharray="4 5"/>
+        </g>
+        <g fill="none" stroke="#f0cf8e" opacity="0.9">
+          <circle cx="380" cy="330" r="26" stroke-width="2.5"/>
+          <circle cx="380" cy="330" r="9" stroke-width="1.5"/>
+          <circle cx="990" cy="580" r="54" stroke-width="3"/>
+          <circle cx="990" cy="580" r="44" stroke-width="7" stroke-dasharray="1.5 6.4"/>
+          <circle cx="990" cy="580" r="18" stroke-width="2"/>
+        </g>
+        <g fill="#d4a85a" opacity="0.7" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-size="15" letter-spacing="5">
+          <text x="110" y="148">WORKROOM</text>
+          <text x="490" y="148">CORRIDOR</text>
+          <text x="790" y="148">STORAGE</text>
+          <text x="790" y="458">INNER ROOM</text>
+          <text x="566" y="730">EXIT</text>
+        </g>
+      </g></g>
+    </svg>
+    <i class="noise n1"></i><i class="noise n2"></i><i class="noise n3"></i>
+    <div class="guard"><i class="cone"></i><i class="lamp"></i></div>
+  </div>
+  <svg class="bg-dial" viewBox="0 0 200 200">
+    <defs><filter id="soft2"><feGaussianBlur stdDeviation="0.6"/></filter></defs>
+    <g filter="url(#soft2)" fill="none" stroke="#d4a85a">
+      <circle cx="100" cy="100" r="96" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="88" stroke-width="8" stroke-dasharray="0.8 4.73"/>
+      <circle cx="100" cy="100" r="88" stroke-width="13" stroke-dasharray="1.2 54.1"/>
+      <circle cx="100" cy="100" r="62" stroke-width="1"/>
+      <circle cx="100" cy="100" r="24" stroke-width="2"/>
+      <path d="M100 100V44" stroke="#eae4d6" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </svg>
+  <canvas id="dust"></canvas>
+  <div class="torch"></div>
+</div>
 
 <header class="hero">
   <svg class="dial" viewBox="0 0 200 200" aria-hidden="true">
@@ -31,10 +98,10 @@
   </svg>
   <p class="kicker"><i class="dia"></i>Silent Dial<i class="dia"></i></p>
   <h1>The Ledger</h1>
-  <p class="lede">Every thief who cracked the vault — and got out.</p>
+  <p class="lede">Felt the dial. Took the ledger. Out before dawn.</p>
   <dl class="stats" id="stats">
     <div><dt>Escapes</dt><dd id="st-runs">—</dd></div>
-    <div><dt>Thieves</dt><dd id="st-players">—</dd></div>
+    <div><dt>Names</dt><dd id="st-players">—</dd></div>
     <div><dt>Today</dt><dd id="st-today">—</dd></div>
   </dl>
 </header>
@@ -49,7 +116,7 @@
     </nav>
     <p class="catnote" id="catnote"></p>
     <div class="views" role="group" aria-label="View">
-      <button data-view="best" id="view-best">Best per thief</button>
+      <button data-view="best" id="view-best">Best per name</button>
       <button data-view="all" id="view-all">All runs</button>
       <button data-view="today" id="view-today">Today</button>
     </div>
@@ -60,7 +127,7 @@
         <thead>
           <tr>
             <th scope="col" class="c-rank">#</th>
-            <th scope="col" class="c-name">Thief</th>
+            <th scope="col" class="c-name">Name</th>
             <th scope="col" class="c-score">Score</th>
             <th scope="col" class="c-time">Time</th>
             <th scope="col" class="c-left">Left</th>
@@ -71,8 +138,8 @@
         <tbody id="rows"></tbody>
       </table>
       <div class="empty hidden" id="empty">
-        <p class="empty-title">No one has signed the ledger yet.</p>
-        <p class="empty-sub" id="empty-sub">Crack the vault, slip past the guard, and your name goes here.</p>
+        <p class="empty-title" id="empty-title">No one has signed the ledger yet.</p>
+        <p class="empty-sub" id="empty-sub">Feel the dial, take the ledger, get out before dawn — and your name goes here.</p>
       </div>
     </div>
 
@@ -84,7 +151,7 @@
 
   <section id="player-view" class="hidden" aria-live="polite">
     <a class="back" href="#/">‹ Back to the ledger</a>
-    <p class="kicker small"><i class="dia"></i>Thief<i class="dia"></i></p>
+    <p class="kicker small"><i class="dia"></i>Signed in the ledger<i class="dia"></i></p>
     <h2 class="pname" id="p-name"></h2>
     <p class="psub" id="p-sub"></p>
     <ul class="pbest" id="p-best"></ul>

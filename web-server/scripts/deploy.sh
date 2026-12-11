@@ -27,6 +27,10 @@ trap 'rm -rf "$B"' EXIT
 mkdir -p "$B/site/font" "$B/deploy"
 cp -R "$WS/api" "$WS/scripts" "$B/"
 cp -R "$WS/site/." "$B/site/"
+# Cloudflare가 css·js에 브라우저 캐시 4시간을 붙이므로, 내용이 바뀌면 주소도 바뀌게 (?v=내용 해시)
+V=$(cat "$WS/site/style.css" "$WS/site/app.js" | shasum | cut -c1-10)
+sed -i '' -e "s|href=\"/style.css\"|href=\"/style.css?v=$V\"|" -e "s|src=\"/app.js\"|src=\"/app.js?v=$V\"|" "$B/site/index.html"
+grep -q "style.css?v=$V" "$B/site/index.html" || { echo "캐시 버전 넣기 실패" >&2; exit 1; }
 cp "$REPO"/app/fonts/*.ttf "$REPO"/app/fonts/OFL-*.txt "$B/site/font/"
 cp "$WS"/deploy/*.service "$WS"/deploy/*.timer "$WS"/deploy/cloudflare-ips.txt "$B/deploy/"
 RANGES=$(grep -E '^[0-9]' "$WS/deploy/cloudflare-ips.txt" | tr '\n' ' ')
