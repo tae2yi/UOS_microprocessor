@@ -19,6 +19,8 @@
   var seen = null;          // run ids already shown, to mark new arrivals
   var timer = null;
   var lastOk = 0;
+  var boardLoaded = false;   // this tab/view has been painted from the server at least once
+  var retryTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -68,10 +70,18 @@
     return a;
   }
 
-  function api(path) {
+  // A deploy restarts the API for about a second (Caddy answers 502 meanwhile), so network errors and 5xx are
+  // tried again twice, 1.5 s apart, before the page gives up on this round.
+  function api(path, tries) {
+    tries = tries == null ? 2 : tries;
     return fetch(path, { headers: { Accept: "application/json" }, cache: "no-cache" }).then(function (r) {
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return r.json();
+    }).catch(function (e) {
+      if (tries > 0 && !(e.status >= 400 && e.status < 500)) {
+        return new Promise(function (res) { setTimeout(res, 1500); }).then(function () { return api(path, tries - 1); });
+      }
+      throw e;
     });
   }
 
@@ -88,7 +98,7 @@
     var changed = r.nick !== state.nick || r.cat !== state.cat || r.view !== state.view;
     state.nick = r.nick || null;
     if (!r.nick) { state.cat = r.cat; state.view = r.view; }
-    if (changed) seen = null;
+    if (changed) { seen = null; boardLoaded = false; }
     $("board-view").classList.toggle("hidden", !!state.nick);
     $("player-view").classList.toggle("hidden", !state.nick);
     paintControls();
@@ -171,8 +181,11 @@
       if (first) reveal(tr, Math.min(i, 20));
       rows.appendChild(tr);
     });
+    boardLoaded = true;
     var empty = list.length === 0;
     $("empty").classList.toggle("hidden", !empty);
+    $("empty").classList.remove("error");
+    $("empty-title").textContent = "No one has signed the ledger yet.";
     $("empty-sub").textContent = d.view === "today"
       ? "No escapes yet today. The vault is waiting."
       : "Feel the dial, take the ledger, get out before dawn — and your name goes here.";
@@ -246,7 +259,7 @@
       n.textContent = "live every 30 s";
       n.classList.remove("off");
     } else {
-      n.textContent = lastOk ? "offline — showing the last copy" : "can't reach the ledger";
+      n.textContent = (state.nick || boardLoaded) && lastOk ? "offline — showing the last copy" : "can't reach the ledger";
       n.classList.add("off");
       if (!lastOk) $("updated").textContent = "Not loaded";
     }
@@ -266,7 +279,22 @@
       jobs.push(api("/api/v1/leaderboard?cat=" + c + "&view=" + state.view + "&limit=50").then(paintBoard));
       jobs.push(api("/api/v1/recent?limit=10").then(paintRecent));
     }
-    return Promise.all(jobs).then(function () { setNet(true); }, function () { setNet(false); });
+    return Promise.all(jobs).then(function () { setNet(true); }, function () {
+      setNet(false);
+      if (!state.nick && !boardLoaded) boardError();
+      // try again soon instead of waiting for the 30 s round
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(function () { if (!document.hidden) refresh(); }, 5000);
+    });
+  }
+
+  // Never show "no one has signed" when the truth is "couldn't ask": say so, keep trying.
+  function boardError() {
+    clear($("podium")); clear($("rows"));
+    $("empty").classList.remove("hidden");
+    $("empty").classList.add("error");
+    $("empty-title").textContent = "The ledger can't be reached right now.";
+    $("empty-sub").textContent = "Trying again in a moment…";
   }
 
   function schedule() {

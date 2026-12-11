@@ -372,6 +372,8 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
 /* ------------------------------------------------------------------ empty */
 .empty { text-align: center; padding: 38px 10px 30px; border: 1px dashed var(--hair); border-radius: 3px; }
 .empty-title { margin: 0; font: italic 500 24px/1.2 var(--serif); color: var(--soft); }
+.empty.error { border-color: rgba(224, 83, 60, 0.35); }
+.empty.error .empty-title { color: var(--red); }
 .empty-sub { margin: 10px 0 0; font: 500 14px/1.4 var(--cond); letter-spacing: 0.08em; color: var(--dim); }
 
 /* ------------------------------------------------------------------ recent */
