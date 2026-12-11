@@ -166,6 +166,15 @@ public final class GameConfig {
     public static final String DEMO_POST_ROOM = "workroom", DEMO_PASS_ROOM = "corridor";
     public static final int DEMO_POST_X = 640, DEMO_POST_Y = 680;
     public static final int[][] DEMO_PASS = { { 400, 700 }, { 400, 860 } };
+    /**
+     * 데모 경비원의 금고 방 방문 (12/11 사용자 결정): 메인 금고 드릴이 관통하면 자리에서 출발해 안쪽 방에 들어와
+     * (DEMO_VISIT_X, DEMO_VISIT_Y)에서 금고 쪽(위, 270°)을 보며 DEMO_VISIT_LOOK_MS 둘러본 뒤 자리로 돌아간다.
+     * 발표자는 LED·화면 붉은 테두리가 가까워지는 걸 보여 주고, 금고에서 물러나(아래) 손전등을 끄고(빛 센서 가림) 기둥 뒤에 숨는다.
+     * 방문 동안의 걸음은 DEMO_VISIT_SPEED (기다림이 길지 않게, 보통 GUARD_SPEED).
+     */
+    public static final String DEMO_VISIT_ROOM = "vault", DEMO_VISIT_HIDE_OBJ = "v_pillar";
+    public static final int DEMO_VISIT_X = 400, DEMO_VISIT_Y = 640, DEMO_VISIT_DEG = 270, DEMO_VISIT_LOOK_MS = 4000;
+    public static final float DEMO_VISIT_SPEED = 170f;
 
     // 관제실 대전 (타이틀 VERSUS, docs/multiplayer.md §4.1). 보드 = 도둑, 폰 = 관제사. 모두 (잠정)
     public static final int VS_PORT = 8080;               // 웹서버 포트 (쓰는 중이면 8081..8089, net이 고름)

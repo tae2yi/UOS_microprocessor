@@ -53,7 +53,7 @@ public final class GameEngine {
     /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
     public static final int MAX_GUARDS = 2;
     /** 데모 안내 단계 수 (RenderSnapshot.tutSteps). */
-    public static final int DEMO_STEPS = 30;
+    public static final int DEMO_STEPS = 34;   // 12/11: 금고 방 방문(23~26)을 넣어 30 → 34
 
     public static final class Lock {
         public final String name, objId;   // S1 / K / M (금고만 버전은 1..3)
@@ -130,6 +130,9 @@ public final class GameEngine {
     private boolean demo;
     private Difficulty difficultyBeforeDemo;
     private boolean demoPassStarted, demoPassDone, demoChase;
+    /** 데모 금고 방 방문 (GameConfig.DEMO_VISIT_*): 0 아직, 1 들어오는 중, 2 둘러봄, 3 돌아가는 중, 4 끝. demoVisitOver = 안내가 금고로 돌아옴. */
+    private int demoVisit;
+    private boolean demoVisitOver;
     private int tutStep;
     private String tutText, tutObjId;
     private final Map<String, NavGrid> grids = new HashMap<String, NavGrid>();
@@ -1404,6 +1407,7 @@ public final class GameEngine {
         mapLevel = 0; seen = false; lightNoticed = false;
         buildPatrolSegs();
         demoPassStarted = demoPassDone = demoChase = false;
+        demoVisit = 0; demoVisitOver = false;
         tutText = null; tutObjId = null; tutStep = 0;
         newMainStages(r);
         if (demo) setUpDemo();
@@ -1485,6 +1489,7 @@ public final class GameEngine {
         } else if (demoPassStarted && !demoPassDone && g.scriptDone()) {
             demoPassDone = true;
         }
+        demoVisitStep(g);
         if (phase == Phase.ESCAPE && !demoChase && DEMO_PASS_ROOM.equals(room)) {
             demoChase = true;
             fillView();
@@ -1506,18 +1511,25 @@ public final class GameEngine {
         boolean corridor = DEMO_PASS_ROOM.equals(room), storage = "storage".equals(room);
         String back = storage ? "s_to_corr" : "vault".equals(room) ? "v_keypad" : "w_to_corr";   // 복도 쪽으로 나가는 문
         if (phase == Phase.ESCAPE) {
-            if ("vault".equals(room)) tut(28, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
-            else if (storage) tut(29, "Keep running: LEFT door\nto the corridor", "s_to_corr");
-            else if (corridor) tut(30, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
-            else tut(30, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
+            if ("vault".equals(room)) tut(32, "ALARM! Run back out\nthrough the door at the bottom", "v_keypad");
+            else if (storage) tut(33, "Keep running: LEFT door\nto the corridor", "s_to_corr");
+            else if (corridor) tut(34, "The guard is coming!\nRun DOWN to the EXIT", "c_exit");
+            else tut(34, "Wrong room: back to the corridor,\nthen DOWN to the EXIT", "w_to_corr");
         } else if (mode == Mode.OPENING) {
-            if (lockIndex == 2) tut(27, "The safe is open:\nGrandfather's ledger!", null);
+            if (lockIndex == 2) tut(31, "The safe is open:\nGrandfather's ledger!", null);
             else if (lockIndex == 1) tut(18, "Code accepted:\nthe inner door unlocks", null);
             else tut(goal, "The small safe is open", null);
         } else if (!demoPassStarted) {
             tut(1, "A guard patrols these halls.\nCOVER the light sensor: flashlight OFF", null);
         } else if (!demoPassDone) {
             tut(2, lightCovered ? "Stay dark and still\nuntil the guard walks away" : "He sees your light!\nCOVER the sensor again", null);
+        } else if (demoVisit > 0 && !demoVisitOver && phase == Phase.PLAYING) {
+            // 금고 방 방문 (23~26): 물러나기 → 손전등 끄기 → 기둥 뒤에 숨기 → 나가면 다시 금고로
+            boolean gone = demoVisit >= 3 && !DEMO_VISIT_ROOM.equals(g.room);
+            if (gone) tut(26, lightCovered ? "He is gone. UNCOVER the sensor\nand go back to the safe" : "All clear.\nBack to the main safe", "safe_main");
+            else if (mode == Mode.SAFE) tut(23, "Footsteps! Watch the LEDs.\nPress DOWN to step away from the safe", null);
+            else if (!lightCovered) tut(24, "The guard is coming!\nCOVER the sensor: flashlight OFF", null);
+            else tut(25, "Hide behind the pillar\nand keep still until he leaves", DEMO_VISIT_HIDE_OBJ);
         } else if (mode == Mode.MAP && lightCovered) {
             tut(3, "All clear.\nUNCOVER the sensor: flashlight ON", null);
         } else if (mode == Mode.RADIO) {
@@ -1567,7 +1579,53 @@ public final class GameEngine {
         }
     }
 
-    /** 메인 금고 4단계의 안내 (21~26). 정답·각도·구간 자리는 말하지 않는다. */
+    /**
+     * 데모의 금고 방 방문 (GameConfig.DEMO_VISIT_*, 12/11). 드릴이 관통하면 경비원이 자리에서 안쪽 방으로 와서 금고 쪽을 둘러보고
+     * 돌아간다. 보기·빛 알아채기·소음은 평소 AI 그대로라 손전등을 켜 두거나 가까이 있으면 들킨다.
+     */
+    private void demoVisitStep(MapGuard g) {
+        if (phase != Phase.PLAYING && demoVisit > 0 && demoVisit < 4) {
+            // 방문이 끝나기 전에 탈출이 시작됨 (보통 대본에서는 없음): 경비원은 자리(작업실)로. 보이지 않는 방에 있으면 바로 옮김 —
+            // 탈출 길(창고·복도)을 걸어오다 막히지 않고, 복도에 나오면 작업실에서 뛰어나오는 대본 그대로 되게
+            if (!g.room.equals(room)) g.placeAt(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y, 0);
+            List<MapData.Obj> post = new ArrayList<MapData.Obj>();
+            post.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
+            g.script(post, 0);
+            g.setWalkSpeed(GUARD_SPEED);
+            demoVisit = 4;
+            return;
+        }
+        if (phase != Phase.PLAYING) return;
+        switch (demoVisit) {
+            case 0:
+                if (mainStage == SafeStage.DRILL) return;
+                List<MapData.Obj> in = new ArrayList<MapData.Obj>();
+                in.add(MapData.Obj.point(DEMO_VISIT_ROOM, DEMO_VISIT_X, DEMO_VISIT_Y));
+                g.setWalkSpeed(DEMO_VISIT_SPEED);
+                g.script(in, DEMO_VISIT_DEG);
+                demoVisit = 1;
+                break;
+            case 1:
+                if (g.scriptDone() && DEMO_VISIT_ROOM.equals(g.room)) { g.look(now, DEMO_VISIT_LOOK_MS); demoVisit = 2; }
+                break;
+            case 2:
+                if (g.scriptDone()) {
+                    List<MapData.Obj> back = new ArrayList<MapData.Obj>();
+                    back.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
+                    g.script(back, 0);
+                    demoVisit = 3;
+                }
+                break;
+            case 3:
+                if (g.scriptDone()) { g.setWalkSpeed(GUARD_SPEED); demoVisit = 4; }
+                break;
+            default: break;
+        }
+        // 안내가 금고로 돌아오는 때: 경비원이 방을 나간 뒤 금고 화면에 다시 들어감 (물러나지 않고 버텼다면 나가자마자)
+        if (!demoVisitOver && demoVisit >= 3 && !DEMO_VISIT_ROOM.equals(g.room) && mode == Mode.SAFE) demoVisitOver = true;
+    }
+
+    /** 메인 금고 4단계의 안내 (21~22, 27~30). 정답·각도·구간 자리는 말하지 않는다. 23~26은 경비원 방문 (demoStep). */
     private void demoSafeStep() {
         switch (mainStage) {
             case DRILL:
@@ -1577,15 +1635,15 @@ public final class GameEngine {
                 else tut(21, "Hold CENTER to drill. Keep turning\nthe dial to follow the moving green", null);
                 break;
             case BLOW:
-                tut(23, "Metal dust covers the hole.\nBREATHE on it, or tap LEFT / RIGHT", null);
+                tut(27, "Metal dust covers the hole.\nBREATHE on it, or tap LEFT / RIGHT", null);
                 break;
             case PICK:
-                if (relockOpen) tut(25, "Click! The relocker lets go.\nNow the main dial will turn", null);
-                else if (pickAttempts == 0) tut(24, "Turn the dial to aim the wire,\nCENTER to test it", null);
-                else tut(24, "Higher ting, longer bar, more MOTOR\nturn = closer. Reach SET to lock it", null);
+                if (relockOpen) tut(29, "Click! The relocker lets go.\nNow the main dial will turn", null);
+                else if (pickAttempts == 0) tut(28, "Turn the dial to aim the wire,\nCENTER to test it", null);
+                else tut(28, "Higher ting, longer bar, more MOTOR\nturn = closer. Reach SET to lock it", null);
                 break;
             default:
-                tut(26, "Turn the dial slowly: the ticks get\nlonger near the number. Then CENTER", null);
+                tut(30, "Turn the dial slowly: the ticks get\nlonger near the number. Then CENTER", null);
                 break;
         }
     }

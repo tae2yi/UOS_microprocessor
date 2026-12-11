@@ -26,6 +26,7 @@ public final class MapGuard {
     private boolean scriptDone;
     private float postDeg;                // 대본 마지막 점에서 보는 방향
     private float chaseSpeed = GUARD_CHASE_SPEED;
+    private float walkSpeed = GUARD_SPEED;   // 순찰·대본·돌아가기 걸음 (데모의 금고 방 방문만 바꿈)
     private final Map<String, NavGrid> grids = new HashMap<String, NavGrid>();
     private boolean gridsKeypadOpen;
 
@@ -72,7 +73,7 @@ public final class MapGuard {
     }
 
     private void resetTo(MapData.Obj s, int firstWaypoint) {
-        patrol = basePatrol; loop = true; scriptDone = false; chaseSpeed = GUARD_CHASE_SPEED;
+        patrol = basePatrol; loop = true; scriptDone = false; chaseSpeed = GUARD_CHASE_SPEED; walkSpeed = GUARD_SPEED;
         room = s.room; x = s.x; y = s.y; dirDeg = 90;
         state = State.PATROL; waypoint = firstWaypoint; moving = false;
         path = null; seeing = heard = watching = violated = lightSeen = ordered = byNoise = false; watchStartMs = -1; lightSinceMs = -1;
@@ -96,6 +97,16 @@ public final class MapGuard {
 
     public boolean scriptDone() { return scriptDone && state == State.PATROL; }
     public void setChaseSpeed(float pxPerSec) { chaseSpeed = pxPerSec; }
+    public void setWalkSpeed(float pxPerSec) { walkSpeed = pxPerSec; }
+
+    /**
+     * 그 자리에서 ms 동안 둘러봄 (데모 대본: 금고 방에 들어와 살핌). 지금 보는 방향 ±60°.
+     * 끝나면 대본의 지금 점으로 돌아가 서므로 (backToPatrol) 대본이 끝난 채면 scriptDone()이 다시 true.
+     */
+    public void look(long now, int ms) {
+        state = State.LOOK; moving = false;
+        lookStartMs = now; lookUntilMs = now + ms; lookBaseDeg = dirDeg;
+    }
 
     /** 도착한 뒤 다음 점으로. 대본이면 마지막 점에서 멈춘다. */
     private void nextWaypoint() {
@@ -149,7 +160,7 @@ public final class MapGuard {
             case INVESTIGATE:
             case CHASE: {
                 if (state == State.PATROL && scriptDone) { moving = false; dirDeg = postDeg; break; }   // 대본 끝: 서 있음
-                float speed = state == State.CHASE ? chaseSpeed : GUARD_SPEED;
+                float speed = state == State.CHASE ? chaseSpeed : walkSpeed;
                 boolean arrived = walk(now, speed * dt, p.keypadOpen);
                 if (arrived) {
                     if (state == State.PATROL) {
