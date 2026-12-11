@@ -17,82 +17,74 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<!-- Background scene, all decorative: the workshop plan with a patrolling guard, a huge slow dial,
-     a sweeping flashlight, drifting brass dust (canvas, app.js) and film grain. Blurred and dim on purpose. -->
+<!-- Background scene, all decorative and blurred on purpose: grandfather's workshop plan with a patrolling guard,
+     noise rings, a huge dial clicking round, drifting brass dust and (desktop) the visitor's own torch (canvas, app.js).
+     Built to paint once: blur lives inside the SVGs (rasterised once), and everything that moves moves only by
+     transform/opacity, so the GPU just composites cached layers. -->
 <div class="scene" aria-hidden="true">
-  <svg class="bg-plan" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
-    <defs>
-      <radialGradient id="cone" cx="0" cy="0.5" r="1">
-        <stop offset="0" stop-color="#f3d79a" stop-opacity="0.55"/>
-        <stop offset="1" stop-color="#f3d79a" stop-opacity="0"/>
-      </radialGradient>
-      <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-        <path d="M40 0H0V40" fill="none" stroke="#d4a85a" stroke-width="0.6" opacity="0.35"/>
-      </pattern>
-    </defs>
-    <rect width="1200" height="800" fill="url(#grid)"/>
-    <!-- walls: workroom | corridor (exit at the bottom) | storage, keypad door, inner room with the main safe -->
-    <g class="walls" fill="none" stroke="#d4a85a" stroke-width="5" stroke-linecap="square">
-      <path d="M90 120H760M820 120H1110V700H880M820 700H620M560 700H90V120"/>
-      <path d="M470 120V250M470 310V560M470 620V700"/>
-      <path d="M770 120V230M770 290V700"/>
-      <path d="M770 430H880M940 430H1110"/>
-      <path d="M90 430H220M280 430H470"/>
-    </g>
-    <g class="walls thin" fill="none" stroke="#d4a85a" stroke-width="1.6">
-      <rect x="130" y="160" width="120" height="60"/>
-      <rect x="310" y="160" width="120" height="40"/>
-      <rect x="820" y="160" width="70" height="70"/>
-      <rect x="910" y="160" width="70" height="70"/>
-      <rect x="1000" y="160" width="70" height="70"/>
-      <rect x="820" y="330" width="150" height="50"/>
-      <rect x="140" y="500" width="90" height="140"/>
-      <path d="M880 430H940" stroke-dasharray="6 6"/>
-      <path d="M560 700h60" stroke-dasharray="4 5"/>
-    </g>
-    <g class="safes" fill="none" stroke="#f0cf8e">
-      <circle cx="380" cy="330" r="26" stroke-width="2.5"/>
-      <circle cx="380" cy="330" r="9" stroke-width="1.5"/>
-      <circle cx="990" cy="580" r="54" stroke-width="3"/>
-      <circle cx="990" cy="580" r="44" stroke-width="7" stroke-dasharray="1.5 6.4"/>
-      <circle cx="990" cy="580" r="18" stroke-width="2"/>
-    </g>
-    <g class="labels" fill="#d4a85a" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-size="15" letter-spacing="5">
-      <text x="110" y="148">WORKROOM</text>
-      <text x="490" y="148">CORRIDOR</text>
-      <text x="790" y="148">STORAGE</text>
-      <text x="790" y="458">INNER ROOM</text>
-      <text x="566" y="730">EXIT</text>
-    </g>
-    <!-- noise rings, like the game's -->
-    <g class="noise" fill="none" stroke="#e0533c" stroke-width="2">
-      <circle class="n1" cx="380" cy="330" r="10"/>
-      <circle class="n2" cx="620" cy="520" r="10"/>
-      <circle class="n3" cx="900" cy="300" r="10"/>
-    </g>
-    <!-- the guard: lamp and vision cone along a patrol loop (SMIL, no script) -->
-    <g class="guard">
-      <path d="M0 0L230 -95A250 250 0 0 1 230 95Z" fill="url(#cone)"/>
-      <circle r="9" fill="#f3d79a"/>
-      <circle r="18" fill="none" stroke="#f3d79a" stroke-width="1.5" opacity="0.6"/>
-      <animateMotion dur="46s" repeatCount="indefinite" rotate="auto"
-        path="M300 290H620V600H620V360H930V270H1040V360H930V560H860V360H620V290Z"/>
-    </g>
-  </svg>
+  <div class="plan">
+    <svg class="plan-art" viewBox="0 0 1200 800" overflow="visible">
+      <defs>
+        <filter id="soft" x="-2%" y="-2%" width="104%" height="104%"><feGaussianBlur stdDeviation="1.6"/></filter>
+        <radialGradient id="fadeg" cx="0.5" cy="0.5" r="0.5"><stop offset="0.55" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient>
+        <mask id="fade" maskUnits="userSpaceOnUse" x="-200" y="-200" width="1600" height="1200"><rect x="-200" y="-200" width="1600" height="1200" fill="url(#fadeg)"/></mask>
+        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M40 0H0V40" fill="none" stroke="#d4a85a" stroke-width="0.6" opacity="0.35"/>
+        </pattern>
+      </defs>
+      <g mask="url(#fade)"><g filter="url(#soft)" transform="rotate(-7 600 400)">
+        <rect x="-100" y="-100" width="1400" height="1000" fill="url(#grid)"/>
+        <g fill="none" stroke="#d4a85a" stroke-width="5" stroke-linecap="square" opacity="0.85">
+          <path d="M90 120H760M820 120H1110V700H880M820 700H620M560 700H90V120"/>
+          <path d="M470 120V250M470 310V560M470 620V700"/>
+          <path d="M770 120V230M770 290V700"/>
+          <path d="M770 430H880M940 430H1110"/>
+          <path d="M90 430H220M280 430H470"/>
+        </g>
+        <g fill="none" stroke="#d4a85a" stroke-width="1.6" opacity="0.45">
+          <rect x="130" y="160" width="120" height="60"/>
+          <rect x="310" y="160" width="120" height="40"/>
+          <rect x="820" y="160" width="70" height="70"/>
+          <rect x="910" y="160" width="70" height="70"/>
+          <rect x="1000" y="160" width="70" height="70"/>
+          <rect x="820" y="330" width="150" height="50"/>
+          <rect x="140" y="500" width="90" height="140"/>
+          <path d="M880 430H940" stroke-dasharray="6 6"/>
+          <path d="M560 700h60" stroke-dasharray="4 5"/>
+        </g>
+        <g fill="none" stroke="#f0cf8e" opacity="0.9">
+          <circle cx="380" cy="330" r="26" stroke-width="2.5"/>
+          <circle cx="380" cy="330" r="9" stroke-width="1.5"/>
+          <circle cx="990" cy="580" r="54" stroke-width="3"/>
+          <circle cx="990" cy="580" r="44" stroke-width="7" stroke-dasharray="1.5 6.4"/>
+          <circle cx="990" cy="580" r="18" stroke-width="2"/>
+        </g>
+        <g fill="#d4a85a" opacity="0.7" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-size="15" letter-spacing="5">
+          <text x="110" y="148">WORKROOM</text>
+          <text x="490" y="148">CORRIDOR</text>
+          <text x="790" y="148">STORAGE</text>
+          <text x="790" y="458">INNER ROOM</text>
+          <text x="566" y="730">EXIT</text>
+        </g>
+      </g></g>
+    </svg>
+    <i class="noise n1"></i><i class="noise n2"></i><i class="noise n3"></i>
+    <div class="guard"><i class="cone"></i><i class="lamp"></i></div>
+  </div>
   <svg class="bg-dial" viewBox="0 0 200 200">
-    <circle cx="100" cy="100" r="96" fill="none" stroke="#d4a85a" stroke-width="1.5"/>
-    <circle cx="100" cy="100" r="88" fill="none" stroke="#d4a85a" stroke-width="8" stroke-dasharray="0.8 4.73"/>
-    <circle cx="100" cy="100" r="88" fill="none" stroke="#d4a85a" stroke-width="13" stroke-dasharray="1.2 54.1"/>
-    <circle cx="100" cy="100" r="62" fill="none" stroke="#d4a85a" stroke-width="1"/>
-    <circle cx="100" cy="100" r="24" fill="none" stroke="#d4a85a" stroke-width="2"/>
-    <path d="M100 100V44" stroke="#eae4d6" stroke-width="3" stroke-linecap="round"/>
+    <defs><filter id="soft2"><feGaussianBlur stdDeviation="0.6"/></filter></defs>
+    <g filter="url(#soft2)" fill="none" stroke="#d4a85a">
+      <circle cx="100" cy="100" r="96" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="88" stroke-width="8" stroke-dasharray="0.8 4.73"/>
+      <circle cx="100" cy="100" r="88" stroke-width="13" stroke-dasharray="1.2 54.1"/>
+      <circle cx="100" cy="100" r="62" stroke-width="1"/>
+      <circle cx="100" cy="100" r="24" stroke-width="2"/>
+      <path d="M100 100V44" stroke="#eae4d6" stroke-width="3" stroke-linecap="round"/>
+    </g>
   </svg>
-  <div class="beam"></div>
   <canvas id="dust"></canvas>
   <div class="torch"></div>
-  <div class="vignette"></div>
 </div>
-<div class="grain" aria-hidden="true"></div>
 
 <header class="hero">
   <svg class="dial" viewBox="0 0 200 200" aria-hidden="true">

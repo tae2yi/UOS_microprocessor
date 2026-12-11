@@ -278,13 +278,22 @@
   function dust() {
     var c = $("dust");
     if (!c || CALM || !c.getContext) return;
-    var g = c.getContext("2d"), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    var g = c.getContext("2d"), dpr = 0.5;   // soft specks: half resolution, CSS scales it up (4x fewer pixels)
     var W = 0, H = 0, motes = [], last = 0;
+    // one pre-drawn soft speck, stamped with drawImage (much cheaper than arc+fill per mote)
+    var sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 32;
+    var sg = sprite.getContext("2d"), grad = sg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, "rgba(248, 230, 189, 1)");
+    grad.addColorStop(0.35, "rgba(240, 207, 142, 0.55)");
+    grad.addColorStop(1, "rgba(240, 207, 142, 0)");
+    sg.fillStyle = grad;
+    sg.fillRect(0, 0, 32, 32);
     function size() {
       W = window.innerWidth; H = window.innerHeight;
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var n = Math.min(70, Math.round(W * H / 24000));
+      var n = Math.min(34, Math.round(W * H / 38000));
       while (motes.length < n) motes.push(mote(true));
       motes.length = n;
     }
@@ -300,7 +309,7 @@
     }
     function frame(t) {
       requestAnimationFrame(frame);
-      if (document.hidden || t - last < 33) return;   // about 30 fps
+      if (document.hidden || t - last < 41) return;   // about 24 fps is plenty for slow dust
       var dt = Math.min(0.1, (t - last) / 1000);
       last = t;
       g.clearRect(0, 0, W, H);
@@ -310,12 +319,11 @@
         m.y += m.vy * dt;
         if (m.y < -12 || m.x < -12 || m.x > W + 12) { motes[i] = mote(false); continue; }
         var tw = 0.55 + 0.45 * Math.sin(t / 1000 * m.sp + m.ph);
+        var d = m.r * 4;
         g.globalAlpha = m.a * tw;
-        g.fillStyle = m.r > 2 ? "#f0cf8e" : "#f6e2b4";
-        g.beginPath();
-        g.arc(m.x, m.y, m.r, 0, 6.283);
-        g.fill();
+        g.drawImage(sprite, m.x - d / 2, m.y - d / 2, d, d);
       }
+      g.globalAlpha = 1;
     }
     size();
     window.addEventListener("resize", size);
@@ -334,8 +342,7 @@
       queued = true;
       requestAnimationFrame(function () {
         queued = false;
-        t.style.setProperty("--mx", x + "px");
-        t.style.setProperty("--my", y + "px");
+        t.style.transform = "translate3d(" + x + "px," + y + "px,0)";   // transform only: no repaint
       });
     }, { passive: true });
     document.addEventListener("mouseleave", function () { document.body.classList.remove("has-torch"); });
