@@ -19,6 +19,8 @@
   var seen = null;          // run ids already shown, to mark new arrivals
   var timer = null;
   var lastOk = 0;
+  var boardLoaded = false;   // this tab/view has been painted from the server at least once
+  var retryTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -68,10 +70,18 @@
     return a;
   }
 
-  function api(path) {
+  // A deploy restarts the API for about a second (Caddy answers 502 meanwhile), so network errors and 5xx are
+  // tried again twice, 1.5 s apart, before the page gives up on this round.
+  function api(path, tries) {
+    tries = tries == null ? 2 : tries;
     return fetch(path, { headers: { Accept: "application/json" }, cache: "no-cache" }).then(function (r) {
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return r.json();
+    }).catch(function (e) {
+      if (tries > 0 && !(e.status >= 400 && e.status < 500)) {
+        return new Promise(function (res) { setTimeout(res, 1500); }).then(function () { return api(path, tries - 1); });
+      }
+      throw e;
     });
   }
 
@@ -88,7 +98,7 @@
     var changed = r.nick !== state.nick || r.cat !== state.cat || r.view !== state.view;
     state.nick = r.nick || null;
     if (!r.nick) { state.cat = r.cat; state.view = r.view; }
-    if (changed) seen = null;
+    if (changed) { seen = null; boardLoaded = false; }
     $("board-view").classList.toggle("hidden", !!state.nick);
     $("player-view").classList.toggle("hidden", !state.nick);
     paintControls();
@@ -171,8 +181,11 @@
       if (first) reveal(tr, Math.min(i, 20));
       rows.appendChild(tr);
     });
+    boardLoaded = true;
     var empty = list.length === 0;
     $("empty").classList.toggle("hidden", !empty);
+    $("empty").classList.remove("error");
+    $("empty-title").textContent = "No one has signed the ledger yet.";
     $("empty-sub").textContent = d.view === "today"
       ? "No escapes yet today. The vault is waiting."
       : "Feel the dial, take the ledger, get out before dawn — and your name goes here.";
@@ -246,7 +259,7 @@
       n.textContent = "live every 30 s";
       n.classList.remove("off");
     } else {
-      n.textContent = lastOk ? "offline — showing the last copy" : "can't reach the ledger";
+      n.textContent = (state.nick || boardLoaded) && lastOk ? "offline — showing the last copy" : "can't reach the ledger";
       n.classList.add("off");
       if (!lastOk) $("updated").textContent = "Not loaded";
     }
@@ -266,7 +279,22 @@
       jobs.push(api("/api/v1/leaderboard?cat=" + c + "&view=" + state.view + "&limit=50").then(paintBoard));
       jobs.push(api("/api/v1/recent?limit=10").then(paintRecent));
     }
-    return Promise.all(jobs).then(function () { setNet(true); }, function () { setNet(false); });
+    return Promise.all(jobs).then(function () { setNet(true); }, function () {
+      setNet(false);
+      if (!state.nick && !boardLoaded) boardError();
+      // try again soon instead of waiting for the 30 s round
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(function () { if (!document.hidden) refresh(); }, 5000);
+    });
+  }
+
+  // Never show "no one has signed" when the truth is "couldn't ask": say so, keep trying.
+  function boardError() {
+    clear($("podium")); clear($("rows"));
+    $("empty").classList.remove("hidden");
+    $("empty").classList.add("error");
+    $("empty-title").textContent = "The ledger can't be reached right now.";
+    $("empty-sub").textContent = "Trying again in a moment…";
   }
 
   function schedule() {
@@ -278,13 +306,22 @@
   function dust() {
     var c = $("dust");
     if (!c || CALM || !c.getContext) return;
-    var g = c.getContext("2d"), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    var g = c.getContext("2d"), dpr = 0.5;   // soft specks: half resolution, CSS scales it up (4x fewer pixels)
     var W = 0, H = 0, motes = [], last = 0;
+    // one pre-drawn soft speck, stamped with drawImage (much cheaper than arc+fill per mote)
+    var sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 32;
+    var sg = sprite.getContext("2d"), grad = sg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, "rgba(248, 230, 189, 1)");
+    grad.addColorStop(0.35, "rgba(240, 207, 142, 0.55)");
+    grad.addColorStop(1, "rgba(240, 207, 142, 0)");
+    sg.fillStyle = grad;
+    sg.fillRect(0, 0, 32, 32);
     function size() {
       W = window.innerWidth; H = window.innerHeight;
       c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var n = Math.min(70, Math.round(W * H / 24000));
+      var n = Math.min(34, Math.round(W * H / 38000));
       while (motes.length < n) motes.push(mote(true));
       motes.length = n;
     }
@@ -300,7 +337,7 @@
     }
     function frame(t) {
       requestAnimationFrame(frame);
-      if (document.hidden || t - last < 33) return;   // about 30 fps
+      if (document.hidden || t - last < 41) return;   // about 24 fps is plenty for slow dust
       var dt = Math.min(0.1, (t - last) / 1000);
       last = t;
       g.clearRect(0, 0, W, H);
@@ -310,12 +347,11 @@
         m.y += m.vy * dt;
         if (m.y < -12 || m.x < -12 || m.x > W + 12) { motes[i] = mote(false); continue; }
         var tw = 0.55 + 0.45 * Math.sin(t / 1000 * m.sp + m.ph);
+        var d = m.r * 4;
         g.globalAlpha = m.a * tw;
-        g.fillStyle = m.r > 2 ? "#f0cf8e" : "#f6e2b4";
-        g.beginPath();
-        g.arc(m.x, m.y, m.r, 0, 6.283);
-        g.fill();
+        g.drawImage(sprite, m.x - d / 2, m.y - d / 2, d, d);
       }
+      g.globalAlpha = 1;
     }
     size();
     window.addEventListener("resize", size);
@@ -334,8 +370,7 @@
       queued = true;
       requestAnimationFrame(function () {
         queued = false;
-        t.style.setProperty("--mx", x + "px");
-        t.style.setProperty("--my", y + "px");
+        t.style.transform = "translate3d(" + x + "px," + y + "px,0)";   // transform only: no repaint
       });
     }, { passive: true });
     document.addEventListener("mouseleave", function () { document.body.classList.remove("has-torch"); });
