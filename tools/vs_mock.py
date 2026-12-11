@@ -8,6 +8,7 @@ Then open http://localhost:8080 (or one of the printed LAN addresses on a phone 
 Serves, like the board will:
   GET  /                  app/web/index.html          GET /<file>  app/web/ (html, js, css, png, svg, json only)
   GET  /map/objects.csv   art/map/objects.csv         GET /map/rooms.csv
+  GET  /font/<name>.ttf   app/fonts/ (the game's fonts; the board serves them from assets/font/)
   GET  /api/state?id=N    one state JSON (§5.3)
   GET  /api/stream?id=N   Server-Sent Events, "data: <state JSON>" every 200 ms
   POST /api/cmd           text/plain body {"id":N,"op":"join|order|jam|ignore|leave","room":"..."} -> 204;
@@ -46,6 +47,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(ROOT, 'app', 'web')
 MAPDIR = os.path.join(ROOT, 'art', 'map')
+FONTDIR = os.path.join(ROOT, 'app', 'fonts')
 
 MIME = {
     '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -614,6 +616,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, SIM.dev(path[6:], q).encode('utf-8'), 'text/plain; charset=utf-8', api=True)
         if path in ('/map/objects.csv', '/map/rooms.csv'):
             return self._file(os.path.join(MAPDIR, path[5:]), 'text/csv; charset=utf-8')
+        if path.startswith('/font/'):       # the game's fonts, like NetServer (assets/font/*.ttf from app/fonts)
+            name = path[6:]
+            if '/' in name or '\\' in name or name.startswith('.') or not name.endswith('.ttf'):
+                return self._send(404, b'not found\n', 'text/plain; charset=utf-8')
+            return self._file(os.path.join(FONTDIR, name), 'font/ttf')
         rel = path.lstrip('/') or 'index.html'
         full = os.path.normpath(os.path.join(WEB, rel))
         ext = os.path.splitext(full)[1].lower()
