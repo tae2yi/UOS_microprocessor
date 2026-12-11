@@ -102,6 +102,9 @@ public final class CoreTest {
         run("versusLink", VersusTest::versusLink);
         run("versusHqIntercept", VersusTest::versusHqIntercept);
         run("versusResult", VersusTest::versusResult);
+        run("versusRouteRules", VersusTest::versusRouteRules);
+        run("versusRouteGuard", VersusTest::versusRouteGuard);
+        run("versusRouteInPlay", VersusTest::versusRouteInPlay);
         run("versusJson", VersusTest::versusJson);
         run("vibTuning", CoreTest::vibTuning);
         run("vibExampleFile", CoreTest::vibExampleFile);

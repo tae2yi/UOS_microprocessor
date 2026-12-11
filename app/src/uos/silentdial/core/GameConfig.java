@@ -195,6 +195,14 @@ public final class GameConfig {
     public static final int VS_LINK_TIMEOUT_MS = 3000;    // 관제사 신호가 이만큼 없으면 LOST
     public static final int VS_ORDER_LOG = 2;             // 무전 도청으로 보드에 보이는 최근 지시 수 (폰에는 VS_ORDER_KEEP개)
     public static final int VS_ORDER_KEEP = 5;
+    // 관제사 순찰 경로 편집 (multiplayer.md §4.7). 방 순서는 VsState.ROOMS (corridor, workroom, storage, vault)
+    public static final int[] VS_ROUTE_CAP = { 2, 2, 2, 1 };   // 방마다 최대 점 수: 안쪽 방(메인 금고)은 1개, 나머지는 2개
+    public static final int VS_ROUTE_MIN = 2, VS_ROUTE_MAX = 7;   // 점 수 (최대 = 방 상한의 합 2+2+2+1)
+    // 이웃한 두 점(마지막→처음 포함)은 이만큼 떨어져야 함 (MapData.roomDistance, 문을 지나는 걸음 거리).
+    // 방은 약 800×1280, ROOM_HOP_PX = 500. 기본 순찰의 가장 짧은 구간(p5→p6 약 379)은 통과하고, 점을 한곳에 몰아 두지 못하게
+    // (방 하나의 두 점이 이웃이면 방 폭의 절반쯤은 떨어져야 함)
+    public static final int VS_ROUTE_MIN_PX = 350;
+    public static final int VS_ROUTE_COOLDOWN_MS = 10000;   // 판 중에 경로를 바꾼 뒤 다음 변경까지 (LOBBY에서는 없음, 일시정지 중 멈춤)
     /** 방 지시 지점 {x, y} (VsState.ROOMS 순서: corridor, workroom, storage, vault). 모두 NavGrid로 걸을 수 있음 (VersusTest). */
     public static final int[][] VS_ORDER_POINTS = { { 400, 740 }, { 450, 640 }, { 300, 720 }, { 400, 440 } };
     /** vault 지시인데 키패드 문이 닫혀 있으면 창고의 키패드 문 앞으로 (관제사에게 문 상태를 알려 주지 않으려고). */
