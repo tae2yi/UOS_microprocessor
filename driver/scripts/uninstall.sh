@@ -5,7 +5,7 @@
 set -eu
 ADB=${ADB:-adb}
 command -v "$ADB" >/dev/null || { echo "adb not found; set ADB to its full path" >&2; exit 1; }
-[ $# -gt 0 ] || set -- perivib interrupt segment piezo step
+[ $# -gt 0 ] || set -- perivib interrupt segment step   # piezo 제외: 원본 piezo도 rmmod 하지 않음
 
 if [ -n "${APP_PKG:-}" ]; then
     "$ADB" shell am force-stop "$APP_PKG" || true

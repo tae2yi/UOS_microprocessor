@@ -2,7 +2,9 @@
  * sm9s5422_interrupt — 버튼 5개 드라이버, silent-dial 수정판
  * 기준: docs/game-schema.md §7.2, include/silentdial_ioctl.h (struct btn_event)
  *
- * - 버튼마다 양쪽 엣지 IRQ (눌림 = 핀 low, 기존 드라이버의 FALLING 과 같은 쪽).
+ * - 버튼마다 양쪽 엣지 IRQ. 눌림 = 핀 high (2026-12-09 보드 실측: 아무것도 안 누르면
+ *   /sys/kernel/debug/gpio 에서 다섯 핀 모두 lo). 기존 드라이버의 FALLING 은 뗄 때였다.
+ *   다른 보드에서 반대면 insmod ... active_low=1.
  * - 이벤트 = struct btn_event { id, pressed, t_sec, t_usec }. 시각은 ktime_get()
  *   (CLOCK_MONOTONIC, Android System.nanoTime()/clock_gettime(CLOCK_MONOTONIC)와 같은 시계).
  * - 커널 링버퍼 16개. 가득 차면 가장 오래된 이벤트를 버린다 (최근 상태를 남기기 위해).
@@ -69,9 +71,13 @@ static struct btn_event queue[QUEUE_LEN];
 static unsigned int q_head, q_tail;	/* head - tail = 개수 */
 static unsigned long q_dropped;
 
+static bool active_low;
+module_param(active_low, bool, 0444);
+MODULE_PARM_DESC(active_low, "buttons read low when pressed (default: high when pressed, as measured on the HBE-SM9 board)");
+
 static bool button_pressed(const struct button *b)
 {
-	return gpio_get_value(b->gpio) == 0;
+	return (gpio_get_value(b->gpio) != 0) != active_low;
 }
 
 /* q_lock 보유 */
