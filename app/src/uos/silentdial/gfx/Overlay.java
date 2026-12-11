@@ -32,7 +32,12 @@ final class Overlay {
     static final int INK = 0xffeae4d6, DIM = 0xff8e8a82, FAINT = 0x66eae4d6, BRASS = 0xffd4a85a, RED = 0xffe0533c;
 
     final Bitmap bitmap = Bitmap.createBitmap(800, 1280, Bitmap.Config.ARGB_8888);
-    private final Canvas c = new Canvas(bitmap);
+    private final BandCanvas c = new BandCanvas(bitmap);
+    /** 지난 update에서 바뀐 줄 [dirtyTop, dirtyBottom): 렌더 스레드는 이 띠만 텍스처에 올린다 (보드에서 4MB 전체는 약 8ms). */
+    int dirtyTop, dirtyBottom = 1280;
+    private int bandTop, bandBottom = 1280;   // 지금 글자 층에 그려진 줄 범위 (다음 update에서 이만큼만 지움)
+    /** 글자 층 아래에 GL이 깔 검은 덮개 알파 0..1 (READY·일시정지·결과): 비트맵에 화면 전체를 칠하면 매번 4MB를 다시 올려야 해서. */
+    float screenDim;
     private final Typeface serif, serifMed, serifIt, cond, condMed, condSemi, mono;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -95,8 +100,22 @@ final class Overlay {
         long k = key(s) * 1000003L + (moving ? now / 33 + 1 : 0);
         if (k == key) return false;
         key = k;
-        c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+        int pt = bandTop, pb = bandBottom;
+        if (pb > pt) {   // 지난번에 그린 줄만 지움 (나머지는 이미 비어 있음)
+            c.save();
+            c.clipRect(0, pt, 800, pb);
+            c.untracked = true;
+            c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+            c.untracked = false;
+            c.restore();
+        }
+        c.resetBand();
+        screenDim = 0;
         draw(s);
+        bandTop = Math.max(0, (int) Math.floor(c.top)); bandBottom = Math.min(1280, (int) Math.ceil(c.bottom));
+        if (bandBottom <= bandTop) { bandTop = 0; bandBottom = 0; }
+        dirtyTop = Math.min(pt < pb ? pt : 1280, bandTop < bandBottom ? bandTop : 1280);
+        dirtyBottom = Math.max(pt < pb ? pb : 0, bandBottom);
         return true;
     }
 
@@ -458,7 +477,7 @@ final class Overlay {
     }
 
     private void drawReady(RenderSnapshot s) {
-        if (s.map) c.drawColor(0x80000000);
+        if (s.map) screenDim = 0x80 / 255f;   // 예전: c.drawColor(0x80000000) (GL이 깜)
         long left = s.readyLeftMs;
         int n = (int) Math.max(1, (left + 999) / 1000);
         float f = 1 - ((left % 1000 + 1000) % 1000) / 1000f;   // 이번 1초 안에서 0→1
@@ -475,7 +494,7 @@ final class Overlay {
     }
 
     private void drawPaused() {
-        c.drawColor(0xc0000000);
+        screenDim = 0xc0 / 255f;   // 예전: c.drawColor(0xc0000000) (GL이 깜)
         text("Paused", 400, 520, serif, 92, INK, Paint.Align.CENTER, 1, true);
         ornament(400, 562, 140);
         String[][] rows = { { "center", "RESUME" }, { "down", "RESTART" }, { "left", "TITLE" } };
@@ -696,7 +715,7 @@ final class Overlay {
     private void drawResult(RenderSnapshot s) {
         long pm = stage.phaseMs(now);
         boolean clear = s.outcome == Outcome.CLEAR;
-        if (!Stage.handles(s)) c.drawColor(0xc8000000);
+        if (!Stage.handles(s)) screenDim = 0xc8 / 255f;   // 예전: c.drawColor(0xc8000000) (GL이 깜)
         String head = clear ? (s.map ? "You got out with the ledger" : "You kept the ledger safe")
                 : s.outcome == Outcome.CAUGHT ? "Caught. The ledger is lost" : "Dawn. The wreckers are here";
         String tag = clear ? "CLEAR" : s.outcome == Outcome.CAUGHT ? "CAUGHT" : "OUT OF TIME";
@@ -920,5 +939,54 @@ final class Overlay {
         c.save(); c.translate(cx, cy); c.rotate(deg);
         c.drawPath(path, fill);
         c.restore();
+    }
+
+    /**
+     * 그린 것의 세로 범위를 모으는 Canvas (글자 층이 바뀐 줄만 올리려고). Overlay가 쓰는 그리기만 받아 지금 행렬로 옮긴 사각형을 합친다.
+     * 그림자·안티에일리어싱이 번지는 만큼 넉넉히 (글자는 크기의 1/4 + 8px). 새 그리기를 쓰게 되면 여기에도 넣을 것 (안 넣으면 그 줄이 안 올라감).
+     */
+    static final class BandCanvas extends Canvas {
+        float top, bottom;
+        boolean untracked;
+        private final android.graphics.Matrix m = new android.graphics.Matrix();
+        private final RectF r = new RectF();
+        private final Paint.FontMetrics fm = new Paint.FontMetrics();
+
+        BandCanvas(Bitmap b) { super(b); }
+
+        void resetBand() { top = Float.MAX_VALUE; bottom = -Float.MAX_VALUE; }
+
+        private void add(float l, float t, float rr, float b, float pad) {
+            if (untracked) return;
+            r.set(l - pad, t - pad, rr + pad, b + pad);
+            getMatrix(m);
+            m.mapRect(r);
+            if (r.top < top) top = r.top;
+            if (r.bottom > bottom) bottom = r.bottom;
+        }
+
+        private float pad(Paint p) { return p == null ? 2 : p.getStrokeWidth() + 4; }
+
+        private void text(float x, float y, Paint p) {
+            p.getFontMetrics(fm);
+            float ts = p.getTextSize();
+            add(x, y + fm.top, x, y + fm.bottom, ts * 0.25f + 8);
+        }
+
+        @Override public void drawColor(int color) { add(-1e5f, -1e5f, 1e5f, 1e5f, 0); super.drawColor(color); }
+        @Override public void drawColor(int color, PorterDuff.Mode mode) { add(-1e5f, -1e5f, 1e5f, 1e5f, 0); super.drawColor(color, mode); }
+        @Override public void drawBitmap(Bitmap b, float left, float t, Paint p) { add(left, t, left + b.getWidth(), t + b.getHeight(), 2); super.drawBitmap(b, left, t, p); }
+        @Override public void drawRect(float l, float t, float rr, float b, Paint p) { add(l, t, rr, b, pad(p)); super.drawRect(l, t, rr, b, p); }
+        @Override public void drawRect(RectF rect, Paint p) { add(rect.left, rect.top, rect.right, rect.bottom, pad(p)); super.drawRect(rect, p); }
+        @Override public void drawRect(android.graphics.Rect rect, Paint p) { add(rect.left, rect.top, rect.right, rect.bottom, pad(p)); super.drawRect(rect, p); }
+        @Override public void drawRoundRect(RectF rect, float rx, float ry, Paint p) { add(rect.left, rect.top, rect.right, rect.bottom, pad(p)); super.drawRoundRect(rect, rx, ry, p); }
+        @Override public void drawOval(RectF oval, Paint p) { add(oval.left, oval.top, oval.right, oval.bottom, pad(p)); super.drawOval(oval, p); }
+        @Override public void drawCircle(float cx, float cy, float rad, Paint p) { add(cx - rad, cy - rad, cx + rad, cy + rad, pad(p)); super.drawCircle(cx, cy, rad, p); }
+        @Override public void drawLine(float x0, float y0, float x1, float y1, Paint p) { add(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1), pad(p)); super.drawLine(x0, y0, x1, y1, p); }
+        @Override public void drawPath(Path path, Paint p) { path.computeBounds(r, true); add(r.left, r.top, r.right, r.bottom, pad(p)); super.drawPath(path, p); }
+        @Override public void drawText(String t, float x, float y, Paint p) { text(x, y, p); super.drawText(t, x, y, p); }
+        @Override public void drawText(String t, int start, int end, float x, float y, Paint p) { text(x, y, p); super.drawText(t, start, end, x, y, p); }
+        @Override public void drawText(CharSequence t, int start, int end, float x, float y, Paint p) { text(x, y, p); super.drawText(t, start, end, x, y, p); }
+        @Override public void drawText(char[] t, int index, int count, float x, float y, Paint p) { text(x, y, p); super.drawText(t, index, count, x, y, p); }
     }
 }
