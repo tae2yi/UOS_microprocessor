@@ -136,7 +136,8 @@ final class Stage {
         held = null; played = false; resVideo = false; resFrom = null; endLoaded = 0; tailHeld = false; leadPending = false;
     }
 
-    private boolean demoHover;   // 타이틀에서 DEMO를 가리키는 중 (DEMO는 난이도 화면 없이 인트로로 가므로 여기서 미리 준비)
+    private boolean demoHover;   // 타이틀에서 SINGLE PLAY를 가리키는 중 (인트로 영상을 여기서 미리 준비)
+    private boolean howLoaded;   // HOW TO PLAY 그림을 올려 둠 (화면을 나가면 내림)
     static final int SHOT_FADE_MS = 700, UI_IN_MS = 380, BAR_PX = 72;
     /** 엔딩: 편지 컷을 드나들 때 검정으로 잠겼다(OUT) 밝아지는(IN) 시간. */
     static final int DIP_OUT_MS = 300, DIP_IN_MS = 600;
@@ -204,9 +205,9 @@ final class Stage {
                 if (movie != null) startEndingMovie(s, now);
             }
         }
-        // DEMO: 난이도 화면이 없으니 타이틀에서 DEMO를 가리키면 영상을 미리 준비하고, 다른 항목으로 옮기면 내려놓는다
+        // 타이틀에서 SINGLE PLAY를 가리키면 인트로 영상을 미리 준비하고 (그 안의 DEMO·NORMAL·HIGH 모두 인트로로 감), 다른 항목으로 옮기면 내려놓는다
         boolean hover = s.phase == Phase.TITLE && s.titleMenu != null && s.menuIndex >= 0 && s.menuIndex < s.titleMenu.length
-                && "DEMO".equals(s.titleMenu[s.menuIndex]);
+                && "SINGLE PLAY".equals(s.titleMenu[s.menuIndex]);
         if (hover != demoHover) {
             demoHover = hover;
             if (movie != null && !movie.failed(IntroScript.VIDEO)) {
@@ -373,6 +374,40 @@ final class Stage {
         dust(p, now, s.phase == Phase.TITLE || s.phase == Phase.BOOT ? 1f : 0.5f);
         if (s.phase != Phase.TITLE && s.phase != Phase.BOOT) p.rect(0, 0, 800, 1280, 0xcc050608);   // 하위 메뉴: 글자가 잘 읽히게
         p.bitmap("vignette", 1, vignette, 400, 640, 800, 1280, 0, 1f);
+        boolean howHover = s.phase == Phase.TITLE && s.titleMenu != null && s.menuIndex >= 0 && s.menuIndex < s.titleMenu.length
+                && "HOW TO PLAY".equals(s.titleMenu[s.menuIndex]);
+        if (s.phase == Phase.HOW_TO) drawHowTo(p, s);
+        else if (howHover) prefetchHowTo(p, HowTo.pages(s), 0);   // 들어가기 전에 첫 쪽을 미리
+        else if (howLoaded) forgetHowTo(p);                         // 판 중에는 그림을 내려 둠
+    }
+
+    /** HOW TO PLAY 그림 칸 (HowTo): 한 장, 또는 전·후 두 장을 반씩. 앞뒤 쪽을 미리 불러 넘길 때 멈칫하지 않게. */
+    private void drawHowTo(Painter p, RenderSnapshot s) {
+        HowTo.Page[] pages = HowTo.pages(s);
+        int i = HowTo.index(s, pages);
+        prefetchHowTo(p, pages, i);
+        HowTo.Page pg = pages[i];
+        p.rect(HowTo.X - 10, HowTo.Y - 10, HowTo.W + 20, HowTo.H + 20, 0x99000000);
+        if (pg.after == null) p.image(pg.image, HowTo.X, HowTo.Y, HowTo.W, HowTo.H, 0xffffffff);
+        else {
+            int half = HowTo.IMG_W / 2;
+            p.imageSrc(pg.image, 0, 0, half, HowTo.IMG_H, HowTo.X, HowTo.Y, HowTo.W / 2, HowTo.H, 0xffffffff);
+            p.imageSrc(pg.after, half, 0, half, HowTo.IMG_H, HowTo.X + HowTo.W / 2, HowTo.Y, HowTo.W / 2, HowTo.H, 0xffffffff);
+        }
+    }
+
+    private void prefetchHowTo(Painter p, HowTo.Page[] pages, int i) {
+        howLoaded = true;
+        for (int k = Math.max(0, i - 1); k <= Math.min(pages.length - 1, i + 1); k++) {
+            p.prefetch(pages[k].image);
+            if (pages[k].after != null) p.prefetch(pages[k].after);
+        }
+    }
+
+    private void forgetHowTo(Painter p) {
+        howLoaded = false;
+        for (HowTo.Page[] set : new HowTo.Page[][] { HowTo.MAP, HowTo.SAFE })
+            for (HowTo.Page pg : set) { p.forget(pg.image); if (pg.after != null) p.forget(pg.after); }
     }
 
     /**

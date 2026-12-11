@@ -7,7 +7,7 @@
 #       sh build.sh emu      → 장치 라이브러리(armeabi-v7a)를 뺀 silentdial_emu.apk 를 만들어 에뮬레이터(x86_64 등)에 설치·실행
 #                              (보드가 아니라서 화면·소리만 돈다. 여러 대면 ANDROID_SERIAL 로 고름)
 # 환경 변수: SD_ART = art 폴더 (기본 ../art. 다른 작업 폴더의 그림·소리·모델로 빌드할 때)
-# 그림: $ART/render/*.png 를 assets/art/ 로, 글꼴 fonts/*.ttf 를 assets/font/ 로, 좌표표 $ART/map/*.csv, $ART/inspect/inspect.csv 를 assets/map/ 으로
+# 그림: $ART/render/*.png 와 howto/*.png 를 assets/art/ 로, 글꼴 fonts/*.ttf 를 assets/font/ 로, 좌표표 $ART/map/*.csv, $ART/inspect/inspect.csv 를 assets/map/ 으로
 set -e
 cd "$(dirname "$0")"
 SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
@@ -47,6 +47,8 @@ if ls $ART/render/*.png >/dev/null 2>&1; then
     if [ -f ../tools/check_assets.py ]; then "$PY" ../tools/check_assets.py || { echo "check_assets 실패" >&2; exit 1; }; fi
     cp $ART/render/*.png build/apk/assets/art/
 fi
+# HOW TO PLAY 그림 (앱이 찍은 게임 화면, art/render가 아님: gfx/HowTo)
+if ls howto/*.png >/dev/null 2>&1; then cp howto/*.png build/apk/assets/art/; fi
 echo "    $(ls build/apk/assets/art | wc -l | tr -d ' ')장"
 # 맵 좌표표 (없으면 앱은 금고만 버전)
 if [ -f $ART/map/objects.csv ]; then

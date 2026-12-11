@@ -45,6 +45,8 @@ public final class CoreTest {
         run("lightNoticeSuspicion", MapTest::lightNoticeSuspicion);
         run("guardHears", MapTest::guardHears);
         run("walkAndCollide", MapTest::walkAndCollide);
+        run("holdToWalk", MapTest::holdToWalk);
+        run("longCenterGoesBack", MapTest::longCenterGoesBack);
         run("doors", MapTest::doors);
         run("inspectDust", MapTest::inspectDust);
         run("inspectClean", MapTest::inspectClean);
@@ -57,6 +59,7 @@ public final class CoreTest {
         run("escapeCaught", MapTest::escapeCaught);
         run("hintsByDifficulty", MapTest::hintsByDifficulty);
         run("titleMenuHasDemo", MapTest::titleMenuHasDemo);
+        run("howToPages", MapTest::howToPages);
         run("difficultyTable", MapTest::difficultyTable);
         run("twoGuardsOnHard", MapTest::twoGuardsOnHard);
         run("demoScenario", MapTest::demoScenario);
