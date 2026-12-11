@@ -13,7 +13,7 @@
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand"><span>SILENT DIAL</span><b>Security HQ</b></div>
+    <div class="brand"><span>SILENT DIAL</span><b id="brandTitle">Security HQ</b></div>
     <div class="status">
       <span id="role" class="hidden"></span>
       <span id="link" class="off"><i></i><span id="linkTxt">OFFLINE</span></span>
@@ -46,6 +46,16 @@
           <ol id="log"><li class="none">No orders yet.</li></ol>
         </div>
       </div>
+      <!-- the patrol planner's own title block (docs/multiplayer.md §6): takes the corner while the planner is open -->
+      <div id="planPanel" class="hidden">
+        <div id="planState">BEFORE THE ROUND</div>
+        <ul class="howto">
+          <li><b>DRAG</b> a stop to move it</li>
+          <li><b>TAP</b> a stop, then <b>REMOVE</b></li>
+          <li><b>ADD</b> puts one after the selected stop</li>
+          <li class="rules" id="planRules">2 A ROOM &middot; 1 IN THE VAULT &middot; RED = TOO CLOSE</li>
+        </ul>
+      </div>
       <!-- room buttons are added by app.js -->
       <div id="banner" class="hidden">SIGNAL LOST <i></i> RECONNECTING</div>
     </div>
@@ -56,13 +66,19 @@
     <div class="box hqbox">
       <button id="jam" class="ctl" type="button"><span class="t">JAM</span><span class="s" id="jamSub">35 PWR</span><span class="fill" id="jamFill"></span></button>
       <button id="ign" class="ctl" type="button"><span class="t">IGNORE</span><span class="s" id="ignSub">10 PWR</span></button>
-      <button id="rte" class="ctl" type="button"><span class="t">ROUTE</span><span class="s" id="rteSub">EDIT PATROL</span><span class="fill" id="rteFill"></span></button>
+      <button id="rte" class="ctl" type="button"><span class="t">ROUTE</span><span class="s" id="rteSub">PLAN PATROL</span><span class="fill" id="rteFill"></span></button>
     </div>
-    <!-- patrol route editor (docs/multiplayer.md §4.7): the map taps add / remove points meanwhile -->
+    <!-- patrol planner (docs/multiplayer.md §4.7, §6): its own screen, so a tap on the plan is never an order -->
     <div class="box routebox">
-      <button id="rSend" class="ctl send" type="button"><span class="t">SEND</span><span class="s" id="rSendSub">0 POINTS</span></button>
-      <button id="rDef" class="ctl" type="button"><span class="t">DEFAULT</span><span class="s" id="rDefSub">START OVER</span></button>
-      <button id="rBack" class="ctl" type="button"><span class="t">CANCEL</span><span class="s">KEEP ROUTE</span></button>
+      <div class="rrow tools">
+        <button id="rAdd" class="ctl mini" type="button"><span class="t">+ ADD STOP</span><span class="s" id="rAddSub">AT THE END</span></button>
+        <button id="rDel" class="ctl mini" type="button"><span class="t">&minus; REMOVE</span><span class="s" id="rDelSub">TAP A STOP</span></button>
+      </div>
+      <div class="rrow">
+        <button id="rSend" class="ctl send" type="button"><span class="t">SEND</span><span class="s" id="rSendSub">0 STOPS</span></button>
+        <button id="rDef" class="ctl" type="button"><span class="t">DEFAULT</span><span class="s" id="rDefSub">START OVER</span></button>
+        <button id="rBack" class="ctl" type="button"><span class="t">CANCEL</span><span class="s">KEEP ROUTE</span></button>
+      </div>
     </div>
     <div class="box joinbox">
       <button id="join2" class="bigbtn" type="button" data-act="join">JOIN AS HQ</button>
