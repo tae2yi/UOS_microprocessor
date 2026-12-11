@@ -17,7 +17,7 @@ ADB=${ADB:-adb}
 remote=/data/local/tmp/silentdial
 command -v "$ADB" >/dev/null || { echo "adb not found; set ADB to its full path" >&2; exit 1; }
 
-[ $# -gt 0 ] || set -- perivib interrupt segment piezo step
+[ $# -gt 0 ] || set -- perivib interrupt segment step   # piezo 제외 (12/11 보드가 꺼짐)
 modules="$*"
 
 mkdir -p "$driver_dir/notes"

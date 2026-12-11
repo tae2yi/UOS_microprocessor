@@ -24,6 +24,7 @@ import uos.silentdial.gfx.CanvasView;
 import uos.silentdial.gfx.SceneRenderer;
 import uos.silentdial.hw.Hub;
 import uos.silentdial.hw.Native;
+import uos.silentdial.net.NetServer;
 import uos.silentdial.sfx.GameAudio;
 
 /**
@@ -38,6 +39,8 @@ import uos.silentdial.sfx.GameAudio;
 public class MainActivity extends Activity implements SceneRenderer.Source, GameAudio.Source {
     private Hub hub;
     private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조와 따로)
+    private MapData mapData;           // 화면 캡처 방송(capture)이 방 이름을 찾을 때
+    private NetServer net;             // 관제실 대전 웹서버 (맵 데이터가 있을 때만, docs/multiplayer.md §5)
     private GLSurfaceView view;        // OpenGL ES 2.0 (보드 Mali-T628)
     private SceneRenderer renderer;
     private CanvasView canvas;         // GLES 2.0이 없을 때 (Android-x86 VM 등)
@@ -55,12 +58,14 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         MapData map = loadMap();
+        mapData = map;
         hub = new Hub(map);
         if (es2Available()) {
             renderer = new SceneRenderer(getAssets(), this, map);
             view = new GLSurfaceView(this);
             view.setEGLContextClientVersion(2);
             view.setRenderer(renderer);
+            view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);   // 그릴 때를 vsync에 맞춰 직접 정함 (vsyncTick)
             setContentView(view);
         } else {
             canvas = new CanvasView(this, this, map);
@@ -72,6 +77,11 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         hub.setOutputTap(audio);
         hub.start();
         audio.start();
+        // 관제실 대전: 폰 브라우저가 붙을 웹서버 (타이틀 VERSUS는 맵 버전만). 실패해도 게임은 그대로 (LOBBY에 NO NETWORK)
+        if (map != null) {
+            try { net = new NetServer(hub, getAssets()); net.start(); }
+            catch (Throwable t) { android.util.Log.w("SilentDial", "versus server not started: " + t); net = null; }
+        }
 
         String msg = (!Native.LOADED ? "No device library: screen only (keyboard / touch)"
                 : "Board devices " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas renderer" : "");
@@ -134,19 +144,44 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         } finally { in.close(); }
     }
 
-    @Override protected void onResume() { super.onResume(); if (view != null) view.onResume(); audio.resume(); }
+    // ---- 화면 주기: 판 중에는 vsync GFX_PLAY_SWAP_INTERVAL 번에 한 장 (2 = 고른 30fps), 메뉴·연출은 매 vsync ----
+    // 12/11: eglSwapInterval(2)는 이 보드(Mali-T628, 4.4) 드라이버가 무시해서 Choreographer로 그릴 때를 고른다.
+    private boolean resumed;
+    private int vsyncCount;
+    private final android.view.Choreographer.FrameCallback vsyncTick = new android.view.Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!resumed || view == null) return;
+            uos.silentdial.core.RenderSnapshot s = hub.snapshot();
+            boolean play = s != null && (s.phase == Types.Phase.PLAYING || s.phase == Types.Phase.ESCAPE);
+            int every = play ? Math.max(1, GameConfig.GFX_PLAY_SWAP_INTERVAL) : 1;
+            if (++vsyncCount % every == 0) view.requestRender();
+            android.view.Choreographer.getInstance().postFrameCallback(this);
+        }
+    };
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (view != null) { view.onResume(); resumed = true; android.view.Choreographer.getInstance().postFrameCallback(vsyncTick); }
+        audio.resume();
+        // DUMP 권한이 있는 보낸 쪽(adb 셸)만 받음: 다른 앱이 판을 건드리지 못하게
+        registerReceiver(capture, new android.content.IntentFilter(CAPTURE_ACTION), android.Manifest.permission.DUMP, null);
+    }
 
     @Override protected void onPause() {
+        unregisterReceiver(capture);
         // 화면을 떠나면 판을 멈춘다
         Types.Phase ph = hub.snapshot().phase;
         if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
         if (renderer != null) renderer.onPause();
-        if (view != null) view.onPause();
+        if (view != null) { resumed = false; android.view.Choreographer.getInstance().removeFrameCallback(vsyncTick); view.onPause(); }
         audio.pause();   // [소리] 모두 끄고 반복 소리는 멈춰 둠
         super.onPause();
     }
 
-    @Override protected void onDestroy() { hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (net != null) net.stop();
+        hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy();
+    }
 
     // ------------------------------------------------------------------
     // 키보드 (에뮬레이터, USB 키보드)
@@ -186,6 +221,44 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
             default: return super.onKeyDown(keyCode, e);
         }
     }
+
+    /** 기기의 뒤로 가기: 한 번은 안내만, BACK_EXIT_MS 안에 한 번 더 누르면 앱을 끝낸다 (12/11, 실수로 판이 꺼지지 않게). */
+    private static final long BACK_EXIT_MS = 2000;
+    private long lastBackMs = -BACK_EXIT_MS;
+
+    @Override public void onBackPressed() {
+        long t = android.os.SystemClock.uptimeMillis();
+        if (t - lastBackMs < BACK_EXIT_MS) { super.onBackPressed(); return; }
+        lastBackMs = t;
+        Toast.makeText(this, "Press BACK again to quit", Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * 화면 캡처 도구 (adb만, HOW TO PLAY 그림 app/howto/를 찍을 때):
+     * `am broadcast -a uos.silentdial.CAPTURE --es place workroom,400,380` (플레이어), `--es guard corridor,400,620,90`
+     * (첫 경비원, 바라보는 각도), `--ez escape true` (경보·탈출 시작). 맵 판에서만 듣는다 (GameEvent.debugPlace).
+     * 인텐트(am start)는 화면이 멈췄다 다시 켜져 판이 일시정지되므로 방송으로 받는다. 화면이 켜져 있는 동안만 등록.
+     */
+    static final String CAPTURE_ACTION = "uos.silentdial.CAPTURE";
+    private final android.content.BroadcastReceiver capture = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context ctx, android.content.Intent intent) {
+            MapData m = mapData;
+            if (intent == null || m == null) return;
+            if (intent.getBooleanExtra("escape", false)) hub.post(GameEvent.debugPlace(Hub.now(), 2, 0, 0, 0, 0));
+            String[] keys = { "place", "guard" };
+            for (int who = 0; who < 2; who++) {
+                String v = intent.getStringExtra(keys[who]);
+                if (v == null) continue;
+                String[] f = v.split(",");
+                int room = f.length >= 3 ? m.rooms.indexOf(f[0].trim()) : -1;
+                if (room < 0) { android.util.Log.w("SilentDial", "capture: bad " + keys[who] + "=" + v); continue; }
+                try {
+                    hub.post(GameEvent.debugPlace(Hub.now(), who, room, Integer.parseInt(f[1].trim()), Integer.parseInt(f[2].trim()),
+                            f.length > 3 ? Float.parseFloat(f[3].trim()) : 90f));
+                } catch (NumberFormatException ex) { android.util.Log.w("SilentDial", "capture: bad number in " + v); }
+            }
+        }
+    };
 
     @Override public boolean onKeyUp(int keyCode, KeyEvent e) {
         int id = buttonFor(keyCode);

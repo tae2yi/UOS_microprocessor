@@ -91,7 +91,7 @@ final class AudioTest {
             eq(Phase.TITLE, s().phase, "title");
             for (int i = 0; i < item; i++) press(BTN_DOWN);
             press(BTN_CENTER);
-            while (Difficulty.values()[s().menuIndex] != d) press(BTN_DOWN);
+            while (!GameEngine.levelName(d).equals(GameEngine.singleMenu(s().map)[s().menuIndex])) press(BTN_DOWN);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
             press(BTN_DOWN);
@@ -111,8 +111,8 @@ final class AudioTest {
         /** 타이틀 → DEMO (난이도 없이 인트로, 건너뜀) → PLAYING. */
         void startDemo() {
             run(100);
-            press(BTN_DOWN);
-            eq("DEMO", s().titleMenu[s().menuIndex], "DEMO item");
+            press(BTN_CENTER);   // SINGLE PLAY
+            while (!"DEMO".equals(GameEngine.singleMenu(true)[s().menuIndex])) press(BTN_UP);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
             press(BTN_DOWN);
@@ -476,7 +476,7 @@ final class AudioTest {
     static void audioDemo() throws Exception {
         Bench b = new Bench(3, true, true);
         b.run(100);
-        b.press(BTN_DOWN);
+        b.press(BTN_CENTER); b.press(BTN_UP);   // SINGLE PLAY → DEMO
         b.press(BTN_CENTER);
         eq(Phase.INTRO, b.s().phase, "demo plays the intro first");
         b.press(BTN_DOWN);
@@ -844,6 +844,57 @@ final class AudioTest {
         d.press(BTN_DOWN);
         eq(Phase.RESULT, d.s().phase, "skipped");
         eq(1, d.rec.count("sfx_caught"), "one stinger");
+    }
+
+    /** 대전 LOBBY: 들어가면 확인음, 타이틀 음악은 이어짐, 관제사 폰이 붙으면 확인음·떨어지면(LOST, LEAVE) 뒤로음. */
+    static void audioLobby() throws Exception {
+        Bench b = new Bench(1, true, true);
+        b.run(200);
+        eq(Phase.TITLE, b.s().phase, "title");
+        b.handle(GameEvent.netLink(b.t, VersusTest.IP, 8080));   // 서버 열림
+        while (!"MULTI PLAY".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
+        b.rec.clear();
+        b.press(BTN_CENTER);
+        eq(Phase.LOBBY, b.s().phase, "lobby");
+        eq(1, b.rec.count("sfx_ui_ok"), "entering the lobby: " + b.rec.cues);
+        eq(1f, b.rec.loop[Cue.L_TITLE], "title music keeps playing in the lobby");
+        b.run(1000);
+        eq(1, b.rec.count("sfx_ui_ok"), "waiting is silent: " + b.rec.cues);
+        eq(0, b.rec.count("sfx_ui_back"), "waiting is silent");
+
+        b.handle(GameEvent.netCmd(b.t, GameEvent.NET_JOIN, 0, VersusTest.HQ));
+        b.run(200);
+        eq(VsState.LINK_CONNECTED, b.s().vs.link, "HQ connected");
+        eq(2, b.rec.count("sfx_ui_ok"), "HQ joins");
+        b.run(GameConfig.VS_LINK_TIMEOUT_MS + 300);   // 신호 없음 → LOST
+        eq(VsState.LINK_LOST, b.s().vs.link, "HQ lost");
+        eq(1, b.rec.count("sfx_ui_back"), "HQ drop");
+        b.handle(GameEvent.netCmd(b.t, GameEvent.NET_ALIVE, 0, VersusTest.HQ));   // 같은 폰의 신호가 다시 옴
+        b.run(200);
+        eq(3, b.rec.count("sfx_ui_ok"), "HQ back");
+        b.handle(GameEvent.netCmd(b.t, GameEvent.NET_LEAVE, 0, VersusTest.HQ));
+        b.run(200);
+        eq(VsState.LINK_WAITING, b.s().vs.link, "HQ left");
+        eq(2, b.rec.count("sfx_ui_back"), "HQ leaves");
+        eq(1f, b.rec.loop[Cue.L_TITLE], "still title music");
+
+        b.press(BTN_LEFT);
+        eq(Phase.TITLE, b.s().phase, "back to title");
+        eq(3, b.rec.count("sfx_ui_back"), "lobby → title");
+
+        // 이미 붙어 있는 관제사와 LOBBY에 들어감: 들어가는 확인음 하나만 (첫 스냅샷의 연결은 소리 없음)
+        b.handle(GameEvent.netCmd(b.t, GameEvent.NET_JOIN, 0, VersusTest.HQ));
+        b.run(200);
+        while (!"MULTI PLAY".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
+        b.rec.clear();
+        b.press(BTN_CENTER);
+        eq(Phase.LOBBY, b.s().phase, "lobby again");
+        eq(VsState.LINK_CONNECTED, b.s().vs.link, "HQ already connected");
+        b.run(200);
+        eq(1, b.rec.count("sfx_ui_ok"), "only the enter sound: " + b.rec.cues);
+        b.press(BTN_CENTER);
+        eq(Phase.READY, b.s().phase, "start");
+        eq(1, b.rec.count("sfx_ready"), "ready sound from the lobby");
     }
 
     static void audioHelpers() {

@@ -1,6 +1,6 @@
 #!/bin/sh
 # 맥에서 실행: 수정 드라이버를 보드에 설치한다.
-# 사용: sh install.sh [perivib interrupt segment piezo step]   (인자 없으면 .ko 가 있는 모듈 전부)
+# 사용: sh install.sh [perivib interrupt segment piezo step]   (인자 없으면 .ko 가 있는 모듈 전부, piezo 제외: 12/11 보드가 꺼짐. 꼭 필요하면 piezo를 직접 적음)
 # 환경변수: ADB (adb 경로), APP_PKG (설치 전에 force-stop 할 앱 패키지, 선택)
 # 순서: SHA256SUMS 확인 → adb root → push → 보드에서 기존 모듈 rmmod → insmod → 노드 chmod 666
 set -eu
@@ -10,7 +10,7 @@ remote=/data/local/tmp/silentdial
 command -v "$ADB" >/dev/null || { echo "adb not found; set ADB to its full path" >&2; exit 1; }
 
 if [ $# -eq 0 ]; then
-    for m in perivib interrupt segment piezo step; do
+    for m in perivib interrupt segment step; do
         [ -f "$driver_dir/$m/sm9s5422_$m.ko" ] && set -- "$@" "$m"
     done
 fi

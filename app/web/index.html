@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0a09">
+<meta name="format-detection" content="telephone=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Silent Dial - Security HQ</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand"><span>SILENT DIAL</span><b>Security HQ</b></div>
+    <div class="status">
+      <span id="role" class="hidden"></span>
+      <span id="link" class="off"><i></i><span id="linkTxt">OFFLINE</span></span>
+    </div>
+  </header>
+
+  <main id="stage">
+    <div id="mapBox">
+      <canvas id="map"></canvas>
+      <!-- the plan's title block, in the empty corner left of the vault -->
+      <div id="panel">
+        <div class="row">
+          <div class="blk time">
+            <div class="lbl" id="timeLbl">TIME LEFT</div>
+            <div class="big" id="timeVal">--:--</div>
+          </div>
+          <div class="gauges">
+            <div class="blk sus">
+              <div class="lbl">SUSPICION <b id="susVal">0</b></div>
+              <div class="bar"><i id="susBar"></i></div>
+            </div>
+            <div class="blk pow">
+              <div class="lbl">POWER <b id="powVal">-</b></div>
+              <div class="bar" id="powBarBox"><i id="powBar"></i></div>
+            </div>
+          </div>
+        </div>
+        <div class="blk log">
+          <div class="lbl">RADIO LOG</div>
+          <ol id="log"><li class="none">No orders yet.</li></ol>
+        </div>
+      </div>
+      <!-- room buttons are added by app.js -->
+      <div id="banner" class="hidden">SIGNAL LOST <i></i> RECONNECTING</div>
+    </div>
+  </main>
+
+  <section id="controls" class="m-none">
+    <div id="toast"></div>
+    <div class="box hqbox">
+      <button id="jam" class="ctl" type="button"><span class="t">JAM</span><span class="s" id="jamSub">35 PWR</span><span class="fill" id="jamFill"></span></button>
+      <button id="ign" class="ctl" type="button"><span class="t">IGNORE</span><span class="s" id="ignSub">10 PWR</span></button>
+    </div>
+    <div class="box joinbox">
+      <button id="join2" class="bigbtn" type="button" data-act="join">JOIN AS HQ</button>
+      <div class="note" id="joinNote">NO HQ ON THE RADIO - THE GUARD IS ON HIS OWN</div>
+    </div>
+    <div class="box spectbox">
+      <div class="note">SPECTATING</div>
+      <div class="sub">Another phone is on the HQ radio.</div>
+    </div>
+    <div class="box nonebox">
+      <div class="sub">The security console is idle.</div>
+    </div>
+    <div id="hint">Tap a room to send the guard there.</div>
+  </section>
+
+  <!-- shown only when there is room below the controls -->
+  <section id="legend" class="hidden">
+    <h2>KEY</h2>
+    <span><i class="lg lg-guard"></i>GUARD AND HIS LIGHT</span>
+    <span><i class="lg lg-ord"></i>ON YOUR ORDER</span>
+    <span><i class="lg lg-q">?</i>HEARD A NOISE</span>
+    <span><i class="lg lg-x">!</i>SEES THE THIEF</span>
+    <span><i class="lg lg-noise"></i>NOISE (BLURRED)</span>
+    <span><i class="lg lg-thief"></i>THIEF, WHEN SEEN</span>
+    <span><i class="lg lg-pat">1</i>PATROL ROUTE</span>
+    <span><i class="lg lg-tall"></i>TALL: BLOCKS VIEW</span>
+  </section>
+
+  <div id="overlay" class="hidden"><div class="card" id="card"></div></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

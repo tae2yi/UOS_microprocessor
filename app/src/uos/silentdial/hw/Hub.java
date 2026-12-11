@@ -265,6 +265,8 @@ public final class Hub implements GameEngine.Host {
             // 수정 드라이버의 시각은 CLOCK_MONOTONIC = uptimeMillis와 같은 시계
             long t = out[4] == 1 ? out[2] * 1000L + out[3] / 1000 : now();
             post(GameEvent.button(t, out[0], out[1] == 1, out[4] == 1));
+            // 누름·뗌이 짝으로 오는지, 커널 시각부터 늦음이 얼마인지 (12/11 방향키 점검. 버튼은 드물어서 로그 부담 없음)
+            Log.d(TAG, "btn " + out[0] + (out[1] == 1 ? " down" : " up") + " +" + (now() - t) + "ms");
         }
     }
 

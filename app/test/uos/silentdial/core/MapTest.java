@@ -71,11 +71,11 @@ final class MapTest {
         void startMap(Difficulty d) {
             tick();
             eq(Phase.TITLE, s().phase, "title");
-            eq(4, s().titleMenu.length, "map title has DEMO");
-            press(BTN_CENTER);   // START = 맵 버전
-            eq(Phase.DIFFICULTY, s().phase, "difficulty");
+            eq(4, s().titleMenu.length, "map title: SINGLE PLAY, MULTI PLAY, HOW TO PLAY, RECORDS");
+            press(BTN_CENTER);   // SINGLE PLAY = 맵 버전
+            eq(Phase.DIFFICULTY, s().phase, "single play menu");
             check(s().map, "map flag");
-            while (Difficulty.values()[s().menuIndex] != d) press(BTN_DOWN);
+            while (!GameEngine.levelName(d).equals(GameEngine.singleMenu(true)[s().menuIndex])) press(BTN_DOWN);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
             press(BTN_DOWN);     // 인트로 건너뛰기
@@ -182,10 +182,10 @@ final class MapTest {
         void startDemo() {
             tick();
             eq(Phase.TITLE, s().phase, "title");
-            press(BTN_DOWN);
-            eq("DEMO", s().titleMenu[s().menuIndex], "second title item");
+            press(BTN_CENTER);   // SINGLE PLAY
+            while (!"DEMO".equals(GameEngine.singleMenu(true)[s().menuIndex])) press(BTN_UP);
             press(BTN_CENTER);
-            eq(Phase.INTRO, s().phase, "demo skips the difficulty picker and plays the intro");
+            eq(Phase.INTRO, s().phase, "demo plays the intro");
             check(s().demo && s().map, "demo flags");
             eq(Difficulty.EASY, s().difficulty, "demo is EASY");
             press(BTN_DOWN);     // 인트로 건너뛰기
@@ -432,6 +432,51 @@ final class MapTest {
         eq("corridor", r.eng.roomForTest(), "still in corridor (below the door)");
     }
 
+    /** 12/11: 방향키는 누르고 있는 동안만 걷고 (누른 순간 돌아서고 뗀 순간 멈춤), 누르기 전의 틱 시간만큼은 걷지 않는다. */
+    static void holdToWalk() throws Exception {
+        MapRig r = new MapRig(7);
+        r.startMap(Difficulty.EASY);
+        r.parkGuard();
+        float[] p0 = r.eng.playerForTest();
+        r.down(BTN_RIGHT);
+        check(r.s().moving && r.s().facing == 2, "turns and walks the moment it is pressed");
+        r.ticks(500);
+        r.up(BTN_RIGHT);
+        check(!r.s().moving, "stops the moment it is released");
+        float[] p1 = r.eng.playerForTest();
+        check(Math.abs(p1[0] - p0[0] - GameConfig.PLAYER_SPEED * 0.5f) < 15, "walked about 0.5 s: " + (p1[0] - p0[0]));
+        r.ticks(1000);
+        eq(p1[0], r.eng.playerForTest()[0], "no walking after release");
+        // 틱 사이 늦게 누름: 그 틱에서 걷는 거리는 누른 뒤의 시간만큼만
+        r.t += 20;
+        r.down(BTN_RIGHT);
+        r.tick();
+        r.up(BTN_RIGHT);
+        float d = r.eng.playerForTest()[0] - p1[0];
+        check(d > 0 && d <= GameConfig.PLAYER_SPEED * GameConfig.ENGINE_TICK_MS / 1000f + 0.5f, "no catch-up for the time before the press: " + d);
+    }
+
+    /** 12/11: 가운데 길게 = 한 화면 뒤로. 금고·무전에서는 맵으로, 맵에서는 일시정지. */
+    static void longCenterGoesBack() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startMap(Difficulty.EASY);
+        r.place("workroom", 400, 380);   // 작은 금고 앞
+        r.parkGuard();
+        r.press(BTN_CENTER);
+        eq(Mode.SAFE, r.s().mode, "safe");
+        r.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
+        eq(Mode.MAP, r.s().mode, "long CENTER in a safe = back to the map");
+        eq(Phase.PLAYING, r.s().phase, "not paused");
+        r.place("corridor", 175, 450);   // 경비원 책상 (무전)
+        r.parkGuard();
+        r.press(BTN_CENTER);
+        eq(Mode.RADIO, r.s().mode, "radio");
+        r.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
+        eq(Mode.MAP, r.s().mode, "long CENTER at the radio = back to the map");
+        r.hold(BTN_CENTER, GameConfig.LONG_PRESS_MS + 100);
+        eq(Phase.PAUSED, r.s().phase, "long CENTER on the map = pause");
+    }
+
     static void doors() throws Exception {
         MapRig r = new MapRig(7);
         r.startMap(Difficulty.EASY);
@@ -580,7 +625,7 @@ final class MapTest {
         MapRig r = new MapRig(13);
         r.startMap(Difficulty.EASY);
         r.place("corridor", 400, 900);
-        for (int i = 0; i < 20; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }
+        for (int i = 0; i < 1000 / GameConfig.ENGINE_TICK_MS; i++) { r.eng.mapGuardForTest().placeForTest("corridor", 400, 720, 90); r.tick(); }
         float s = r.eng.suspicionForTest();
         check(s > 20 && s < 30, "SEEN_GAIN ~25/s: " + s);
         check(r.s().seen && r.s().watching, "seen flags");
@@ -1002,7 +1047,7 @@ final class MapTest {
     static void stagePersistence() throws Exception {
         MapRig r = atMainSafe(5, Difficulty.HARD);
         r.aimDrill(); r.down(BTN_CENTER);
-        for (int i = 0; i < 60; i++) { r.aimDrill(); r.parkGuard(); r.tick(); }
+        for (int i = 0; i < 3000 / GameConfig.ENGINE_TICK_MS; i++) { r.aimDrill(); r.parkGuard(); r.tick(); }
         float p = r.s().drillProgress;
         check(p > 0.2f && r.s().drillOn, "drilling: " + p);
         r.sent.clear();
@@ -1224,22 +1269,57 @@ final class MapTest {
         }
     }
 
-    /** 타이틀: SAFES ONLY 대신 DEMO (12/06). 맵 좌표표가 없으면 DEMO 없이 금고만 버전 (CoreTest가 그 판을 검사). */
+    /** HOW TO PLAY (12/11): 그림 쪽 넘기기. 오른쪽·가운데 = 다음, 왼쪽 = 앞, 첫 쪽에서 왼쪽·마지막 쪽에서 다음 = 타이틀의 HOW TO PLAY. */
+    static void howToPages() throws Exception {
+        MapRig r = new MapRig(3);
+        r.tick();
+        while (!"HOW TO PLAY".equals(r.s().titleMenu[r.s().menuIndex])) r.press(BTN_DOWN);
+        r.press(BTN_CENTER);
+        eq(Phase.HOW_TO, r.s().phase, "how to play");
+        eq(0, r.s().menuIndex, "first page");
+        r.press(BTN_RIGHT); r.press(BTN_CENTER);
+        eq(2, r.s().menuIndex, "RIGHT and CENTER both turn the page");
+        r.press(BTN_LEFT);
+        eq(1, r.s().menuIndex, "LEFT goes back a page");
+        for (int i = 0; i < GameEngine.HOW_PAGES_MAP - 2; i++) r.press(BTN_RIGHT);
+        eq(GameEngine.HOW_PAGES_MAP - 1, r.s().menuIndex, "last page");
+        eq(Phase.HOW_TO, r.s().phase, "still reading");
+        r.press(BTN_CENTER);
+        eq(Phase.TITLE, r.s().phase, "past the last page: title");
+        eq("HOW TO PLAY", r.s().titleMenu[r.s().menuIndex], "cursor stays on HOW TO PLAY");
+        r.press(BTN_CENTER); r.press(BTN_LEFT);
+        eq(Phase.TITLE, r.s().phase, "LEFT on the first page: title");
+    }
+
+    /**
+     * 타이틀 (12/11): SINGLE PLAY · MULTI PLAY · HOW TO PLAY · RECORDS, SINGLE PLAY 안은 DEMO · NORMAL · HIGH.
+     * 맵 좌표표가 없으면 MULTI PLAY·DEMO 없이 금고만 버전 (CoreTest가 그 판을 검사).
+     */
     static void titleMenuHasDemo() throws Exception {
         MapRig r = new MapRig(2);
         r.tick();
-        eq("[START, DEMO, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(r.s().titleMenu), "map title");
+        eq("[SINGLE PLAY, MULTI PLAY, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(r.s().titleMenu), "map title");
         GameEngine noMap = new GameEngine(r, null, 1, null);
         noMap.handle(GameEvent.tick(100));
-        eq("[START, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(noMap.snapshot().titleMenu), "no map data: no DEMO");
+        eq("[SINGLE PLAY, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(noMap.snapshot().titleMenu), "no map data: no MULTI PLAY");
         // DEMO를 끝내고 돌아오면 고르던 난이도 그대로 (데모는 EASY 고정이지만 난이도 선택을 바꾸지 않음)
-        r.press(BTN_CENTER); r.press(BTN_DOWN);
-        eq(Difficulty.HARD.ordinal(), r.s().menuIndex, "HARD is the second of two levels");
-        r.press(BTN_CENTER);                    // HARD를 고름 → 인트로
-        r.press(BTN_LEFT); r.press(BTN_LEFT);   // 난이도 화면 → 타이틀
-        eq(Phase.TITLE, r.s().phase, "back at the title with HARD chosen");
-        r.press(BTN_DOWN); r.press(BTN_CENTER);
-        eq(Phase.INTRO, r.s().phase, "demo starts without the picker, with the intro");
+        r.press(BTN_CENTER);
+        eq(Phase.DIFFICULTY, r.s().phase, "single play menu");
+        eq(1, r.s().menuIndex, "NORMAL is selected first (DEMO above it)");
+        r.press(BTN_DOWN);
+        eq("HIGH", GameEngine.singleMenu(true)[r.s().menuIndex], "HIGH below NORMAL");
+        r.press(BTN_CENTER);                    // HIGH를 고름 → 인트로
+        eq(Difficulty.HARD, r.s().difficulty, "HIGH = HARD");
+        r.press(BTN_LEFT);
+        eq(Phase.DIFFICULTY, r.s().phase, "LEFT in the intro = back to the single play menu");
+        eq("HIGH", GameEngine.singleMenu(true)[r.s().menuIndex], "still on HIGH");
+        r.press(BTN_LEFT);
+        eq(Phase.TITLE, r.s().phase, "back at the title with HIGH chosen");
+        eq("SINGLE PLAY", r.s().titleMenu[r.s().menuIndex], "title points at SINGLE PLAY again");
+        r.press(BTN_CENTER); r.press(BTN_UP); r.press(BTN_UP);
+        eq("DEMO", GameEngine.singleMenu(true)[r.s().menuIndex], "DEMO is the first item");
+        r.press(BTN_CENTER);
+        eq(Phase.INTRO, r.s().phase, "demo starts with the intro");
         r.press(BTN_DOWN);
         eq(Phase.READY, r.s().phase, "intro skipped");
         r.ticks(GameConfig.READY_MS + 100);
@@ -1249,8 +1329,8 @@ final class MapTest {
         eq(Phase.TITLE, r.s().phase, "title");
         check(!r.s().demo, "demo flag cleared");
         r.press(BTN_CENTER);
-        eq(Phase.DIFFICULTY, r.s().phase, "picker for START");
-        eq(Difficulty.HARD.ordinal(), r.s().menuIndex, "chosen difficulty kept");
+        eq(Phase.DIFFICULTY, r.s().phase, "single play menu again");
+        eq("HIGH", GameEngine.singleMenu(true)[r.s().menuIndex], "chosen difficulty kept");
     }
 
     /** 난이도 표 (12/08): EASY / HARD 둘. HARD는 경비원 2명, 금고마다 숫자 2개, 틱 길이로만. 메인 금고가 길어져 맵 제한 시간이 늘었다. */
@@ -1299,15 +1379,15 @@ final class MapTest {
         eq(1, q.s().guardCount, "EASY: 1 guard");
         eq(420000L, q.s().timeLimitMs, "EASY time limit");
         eq(GameConfig.PICK_WIRES[0], q.eng.pickAnglesForTest().length, "EASY: 2 wires");
-        // 난이도 화면: 둘 사이를 돈다
+        // SINGLE PLAY 메뉴: DEMO · NORMAL · HIGH 사이를 돈다 (처음엔 NORMAL)
         MapRig p = new MapRig(4);
         p.tick(); p.press(BTN_CENTER);
-        eq(Phase.DIFFICULTY, p.s().phase, "picker");
-        eq(Difficulty.EASY.ordinal(), p.s().menuIndex, "EASY first");
+        eq(Phase.DIFFICULTY, p.s().phase, "single play menu");
+        eq("NORMAL", GameEngine.singleMenu(true)[p.s().menuIndex], "NORMAL first");
         p.press(BTN_DOWN);
-        eq(Difficulty.HARD.ordinal(), p.s().menuIndex, "then HARD");
+        eq("HIGH", GameEngine.singleMenu(true)[p.s().menuIndex], "then HIGH");
         p.press(BTN_DOWN);
-        eq(Difficulty.EASY.ordinal(), p.s().menuIndex, "and round again");
+        eq("DEMO", GameEngine.singleMenu(true)[p.s().menuIndex], "and round to DEMO");
     }
 
     /** HARD의 둘째 경비원: 따로 순찰하고, 보고, 스냅샷에 나오고, 탈출 때 잡는다. */
@@ -1337,7 +1417,7 @@ final class MapTest {
         r.cover(false);
         r.place("corridor", 400, 900);
         float before = r.eng.suspicionForTest();
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 1000 / GameConfig.ENGINE_TICK_MS; i++) {
             g0.placeForTest("vault", 700, 1150, 0);
             g1.placeForTest("corridor", 400, 720, 90);
             r.tick();
@@ -1597,9 +1677,9 @@ final class MapTest {
     static void demoIntro() throws Exception {
         MapRig r = new MapRig(6);
         r.tick();
-        r.press(BTN_DOWN); r.press(BTN_CENTER);
+        r.press(BTN_CENTER); r.press(BTN_UP); r.press(BTN_CENTER);   // SINGLE PLAY → DEMO
         eq(Phase.INTRO, r.s().phase, "intro first");
-        check(r.s().demo && r.s().map && r.s().difficulty == Difficulty.EASY, "demo, map, EASY (no picker)");
+        check(r.s().demo && r.s().map && r.s().difficulty == Difficulty.EASY, "demo, map, EASY");
         eq(0, r.s().introShot, "first scene");
         int n = IntroScript.of(true).length;
         for (int i = 1; i < n; i++) { r.press(BTN_CENTER); eq(i, r.s().introShot, "CENTER: next scene"); }
@@ -1612,24 +1692,25 @@ final class MapTest {
         // 저절로 넘어가도 끝나면 시작
         MapRig a = new MapRig(6);
         a.tick();
-        a.press(BTN_DOWN); a.press(BTN_CENTER);
+        a.press(BTN_CENTER); a.press(BTN_UP); a.press(BTN_CENTER);   // SINGLE PLAY → DEMO
         long total = 0;
         for (IntroScript.Shot sh : IntroScript.of(true)) total += sh.durMs;
         a.ticks(a.s().endLeadMs + total - 1000);   // 리드인 뒤부터
         eq(Phase.INTRO, a.s().phase, "still the intro");
         a.ticks(1200);
         eq(Phase.READY, a.s().phase, "intro ran out: demo starts");
-        // 왼쪽: 타이틀로 (고르던 난이도는 그대로)
+        // 왼쪽: SINGLE PLAY 메뉴의 DEMO로 (고르던 난이도는 그대로)
         MapRig b = new MapRig(6);
         b.tick();
-        b.press(BTN_CENTER); b.press(BTN_DOWN); b.press(BTN_CENTER);   // START → HARD를 고름 → 인트로
-        b.press(BTN_LEFT); b.press(BTN_LEFT);                           // 난이도 화면 → 타이틀
-        eq(Difficulty.HARD, b.s().difficulty, "HARD chosen");
-        b.press(BTN_DOWN); b.press(BTN_CENTER);
+        b.press(BTN_CENTER); b.press(BTN_DOWN); b.press(BTN_CENTER);   // SINGLE PLAY → HIGH를 고름 → 인트로
+        b.press(BTN_LEFT); b.press(BTN_LEFT);                           // SINGLE PLAY 메뉴 → 타이틀
+        eq(Difficulty.HARD, b.s().difficulty, "HIGH (HARD) chosen");
+        b.press(BTN_CENTER); b.press(BTN_UP); b.press(BTN_UP); b.press(BTN_CENTER);   // SINGLE PLAY → DEMO
         eq(Phase.INTRO, b.s().phase, "demo intro");
         eq(Difficulty.EASY, b.s().difficulty, "the demo itself is EASY");
         b.press(BTN_LEFT);
-        eq(Phase.TITLE, b.s().phase, "LEFT in the demo intro: back to the title");
+        eq(Phase.DIFFICULTY, b.s().phase, "LEFT in the demo intro: back to the single play menu");
+        eq("DEMO", GameEngine.singleMenu(true)[b.s().menuIndex], "on DEMO");
         check(!b.s().demo, "demo flag cleared");
         eq(Difficulty.HARD, b.s().difficulty, "difficulty restored");
     }
