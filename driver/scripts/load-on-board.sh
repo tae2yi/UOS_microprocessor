@@ -86,7 +86,7 @@ load_ours() {
     ls -l "/dev/$dev"
 }
 
-[ $# -gt 0 ] || set -- perivib interrupt segment piezo step
+[ $# -gt 0 ] || set -- perivib interrupt segment step   # piezo 제외 (12/11 보드가 꺼짐)
 
 if [ -n "${APP_PKG:-}" ]; then
     am force-stop "$APP_PKG" || true
