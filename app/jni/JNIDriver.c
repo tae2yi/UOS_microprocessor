@@ -81,6 +81,8 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_adcRead(JNIEnv *e, jclass c
 /* ---------------- SHT20 ---------------- */
 JNIEXPORT jintArray JNICALL Java_uos_silentdial_hw_Native_sht20Read(JNIEnv *e, jclass c) {
     int rt, rh; jint v[2]; jintArray a;
+    /* 12/11: 여기서(ClimateThread) 처음 읽을 때 연다. 기존 드라이버는 open에서 센서와 I2C로 주고받아, 버스가 막히면 열기만 약 11초 */
+    if (sht_fd == -1) { sht_fd = open("/dev/sm9s5422_sht20", O_RDWR); if (sht_fd < 0) { sht_fd = -2; LOGW("SHT20: open failed (%d)", errno); } }
     if (sht_fd < 0) return NULL;
     rt = ioctl(sht_fd, 0, 0);
     rh = ioctl(sht_fd, 1, 0);
@@ -271,21 +273,29 @@ JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_fndShow(JNIEnv *e, jclass c
     if (!fnd_loop) { if (write(fnd_fd, d, 6) < 0) {} }   /* 수정 드라이버: 값만 갱신 */
 }
 
-static void lcd_line(int addr_cmd, const char *s) {
-    int i;
+/*
+ * 12/11: 바뀐 곳까지만 쓴다. 기존 textlcd 드라이버는 ioctl마다 커널 로그를 한 줄 남기고, 보드 콘솔(시리얼 115200)로 나가는 동안
+ * CPU 하나가 인터럽트를 끈 채 약 5ms 묶인다. 두 줄을 통째로 쓰면 34번(약 170ms)이라, 경비원에게 들켜 의심도 % 가 계속 바뀔 때
+ * 보드가 느려지다 멈췄음. 이 드라이버는 줄 처음으로만 옮길 수 있어서, 바뀐 줄의 처음부터 마지막으로 바뀐 글자까지 쓴다.
+ */
+static char lcd_now[2][16];      /* LCD에 지금 써 있는 글자 (open에서 LCD_CLEAR 뒤 공백) */
+
+static void lcd_line(int row, int addr_cmd, const char *s) {
+    char want[16];
+    int i, last = -1, end = 0;
+    for (i = 0; i < 16; i++) { if (!end && !s[i]) end = 1; want[i] = end ? ' ' : s[i]; }
+    for (i = 0; i < 16; i++) if (want[i] != lcd_now[row][i]) last = i;
+    if (last < 0) return;
     ioctl(lcd_fd, addr_cmd, 0);
-    for (i = 0; i < 16; i++) {
-        unsigned char ch = s[i] ? (unsigned char) s[i] : ' ';
-        ioctl(lcd_fd, LCD_WRITE_BYTE, (unsigned long) ch);
-        if (!s[i]) { for (i++; i < 16; i++) ioctl(lcd_fd, LCD_WRITE_BYTE, (unsigned long) ' '); break; }
-    }
+    for (i = 0; i <= last; i++) ioctl(lcd_fd, LCD_WRITE_BYTE, (unsigned long) (unsigned char) want[i]);
+    memcpy(lcd_now[row], want, 16);
 }
 
 JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_lcdShow(JNIEnv *e, jclass c, jstring l1, jstring l2) {
     const char *a, *b;
     if (lcd_fd < 0) return;
     a = (*e)->GetStringUTFChars(e, l1, NULL); b = (*e)->GetStringUTFChars(e, l2, NULL);
-    lcd_line(LCD_DD_ADDR_1, a); lcd_line(LCD_DD_ADDR_2, b);   /* 글자당 약 4ms */
+    lcd_line(0, LCD_DD_ADDR_1, a); lcd_line(1, LCD_DD_ADDR_2, b);   /* 글자당 약 4ms (+ 콘솔 로그) */
     (*e)->ReleaseStringUTFChars(e, l1, a); (*e)->ReleaseStringUTFChars(e, l2, b);
 }
 
@@ -408,8 +418,9 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
     int ok = 0;
     if ((adc_fd[vrCh & 7] = adc_open(vrCh & 7)) >= 0) ok |= D_VR;
     if ((adc_fd[cdsCh & 7] = adc_open(cdsCh & 7)) >= 0) ok |= D_CDS;
-    sht_fd = open("/dev/sm9s5422_sht20", O_RDWR);
-    if (sht_fd >= 0) { usleep(20000); ioctl(sht_fd, 0, 0); ioctl(sht_fd, 1, 0); ok |= D_SHT; }  /* 첫 값은 버림 */
+    sht_fd = -1;   /* 여는 것은 첫 읽기에서 (sht20Read): 장치 노드가 있으면 있는 것으로 */
+    /* 12/11: 첫 값 버리기도 여기서 하지 않음 (ClimateThread가 첫 값을 버림). I2C가 막히면 열기·읽기마다 10초 넘게 걸려 앱 시작이 멈췄음 */
+    if (access("/dev/sm9s5422_sht20", R_OK | W_OK) == 0) ok |= D_SHT;
     if ((btn_fd = open("/dev/sm9s5422_interrupt", O_RDONLY)) >= 0) ok |= D_BTN;
     if ((vib_fd = open("/dev/sm9s5422_perivib", O_RDWR)) < 0) vib_fd = open("/dev/sm9s5422_perivib", O_WRONLY);
     if (vib_fd >= 0) {
@@ -432,6 +443,7 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
     if ((lcd_fd = open("/dev/sm9s5422_textlcd", O_RDWR)) >= 0) {
         ok |= D_LCD;
         ioctl(lcd_fd, LCD_DISPLAY_ON, 0); ioctl(lcd_fd, LCD_CURSOR_OFF, 0); ioctl(lcd_fd, LCD_CLEAR, 0);
+        memset(lcd_now, ' ', sizeof lcd_now);   /* 지운 뒤에는 공백: 처음 쓸 때 바뀐 곳까지만 */
     }
     if (USE_BOARD_PIEZO && (piezo_fd = open("/dev/sm9s5422_piezo", O_WRONLY)) >= 0) ok |= D_PIEZO;
     if ((step_fd = open("/dev/sm9s5422_step", O_WRONLY)) >= 0) {

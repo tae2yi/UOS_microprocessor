@@ -24,6 +24,7 @@ public final class CoreTest {
         run("breathDetector", CoreTest::breathDetector);
         run("cycleGuard", CoreTest::cycleGuard);
         run("recordRules", CoreTest::recordRules);
+        run("bootProgress", CoreTest::bootProgress);
         run("vibProfile", CoreTest::vibProfile);
         run("menuToPlaying", CoreTest::menuToPlaying);
         run("clearAllSafes", CoreTest::clearAllSafes);
@@ -349,6 +350,29 @@ public final class CoreTest {
         eq(8120394471L, j.get("seed"), "long seed");
         eq("VIZ", j.get("nickname"), "nickname");
         Names.load(null);
+    }
+
+    /** 켤 때 로딩 바 (BootProgress): 끝난 몫만큼 차고, 지금 단계 안에서는 시간에 따라 조금씩 (끝나기 전엔 그 몫의 90%까지), 뒤로 가지 않음. */
+    static void bootProgress() {
+        BootProgress.reset(0);
+        eq(BootProgress.Step.MAP, BootProgress.current(), "first step");
+        check(BootProgress.shown(0) == 0f, "starts empty");
+        check(BootProgress.shown(100) > 0f && BootProgress.shown(100) < BootProgress.shown(5000), "creeps within the first step");
+        int total = 0;
+        for (BootProgress.Step st : BootProgress.Step.values()) total += st.weight;
+        eq(100, total, "weights add up to 100");
+        float cap = BootProgress.Step.MAP.weight / 100f * 0.9f;
+        check(BootProgress.shown(10_000_000) <= cap + 1e-6, "never fills a step that has not finished: " + BootProgress.shown(10_000_000));
+        BootProgress.done(BootProgress.Step.SOUND, 50);   // 순서와 상관없이 끝날 수 있음
+        eq(BootProgress.Step.MAP, BootProgress.current(), "label stays on the first unfinished step");
+        check(Math.abs(BootProgress.fraction() - BootProgress.Step.SOUND.weight / 100f) < 1e-6, "sound's share counted");
+        float before = BootProgress.shown(60);
+        BootProgress.done(BootProgress.Step.MAP, 60);
+        check(BootProgress.shown(60) >= before, "finishing a step never moves the bar back");
+        for (BootProgress.Step st : BootProgress.Step.values()) BootProgress.done(st, 70);
+        check(BootProgress.finished() && BootProgress.current() == null && BootProgress.shown(70) == 1f, "all done: full");
+        BootProgress.reset(100);
+        check(!BootProgress.finished() && BootProgress.fraction() == 0f, "reset for the next start");
     }
 
     private static int num(java.util.Map<?, ?> m, String k) { return ((Long) m.get(k)).intValue(); }
