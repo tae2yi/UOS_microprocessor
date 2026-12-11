@@ -650,8 +650,8 @@ final class VersusTest {
         r.skipEnding();
         eq(Phase.RESULT, v.s().phase, "result");
         check(v.s().versus, "result still versus (THIEF WINS / HQ WINS)");
-        check(!v.s().rankEntry, "versus is not ranked (an empty ranking takes anything)");
-        eq(0, r.count(OutputCmd.Type.EEPROM_SAVE), "nothing saved");
+        eq("VERSUS", v.s().recordCat, "a thief's escape goes to the VERSUS table");
+        eq(GameEngine.POST_OFFLINE, v.s().post, "no ticket in the test: offline run, not asked");
         eq("CLEAR", v.vs().outcome, "outcome on the phone");
         eq("RESULT", v.vs().phase, "phase RESULT");
         eq("THIEF WINS      ", v.s().lcd1, "lcd: thief wins");
@@ -670,7 +670,7 @@ final class VersusTest {
         eq(Outcome.TIMEOUT, t.s().outcome, "timeout");
         eq("TIMEOUT", t.vs().outcome, "HQ wins by timeout");
         eq(0L, t.vs().timeLeft, "no time left");
-        check(t.s().versus && !t.s().rankEntry, "not ranked");
+        check(t.s().versus && t.s().post == GameEngine.POST_NONE, "HQ win: nothing to post");
         t.run(GameConfig.ENDING_INPUT_GUARD_MS + 100);
         t.r.press(BTN_DOWN);
         eq(Phase.RESULT, t.s().phase, "result");

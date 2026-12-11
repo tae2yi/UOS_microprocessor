@@ -13,7 +13,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 
 import uos.silentdial.core.GameEngine;
-import uos.silentdial.core.Ranking;
+import uos.silentdial.core.Leaderboard;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Difficulty;
 import uos.silentdial.core.Types.Mode;
@@ -76,8 +76,6 @@ final class Overlay {
     void setLogo(Bitmap b) { logo = b; key = Long.MIN_VALUE; }
 
     /** 랭킹 flags bit3~4 → 이름. 3은 예전 EXTREME 기록 (12/06에 HARD로 합침). */
-    /** 기록의 난이도 칸(0 EASY, 2 HARD) → 보이는 이름 (12/11: EASY = NORMAL, HARD = HIGH). */
-    private static final String[] LEVEL_NAME = { "NORMAL", "NORMAL", "HIGH", "HIGH" };
     /** 메뉴 이름을 제목 꼴로 (NORMAL → Normal). */
     private static String titleCase(String n) { return n.charAt(0) + n.substring(1).toLowerCase(java.util.Locale.US); }
     /** 다시 그렸으면 true. now는 렌더 쪽 시계, st는 화면 전환 시각. */
@@ -149,10 +147,10 @@ final class Overlay {
                 }
                 break;
             case RESULT:
-                k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size());
+                k(s.outcome); k(s.score); k(s.post); k(s.postRank); k(s.postTotal); k(s.nickname); k(System.identityHashCode(s.board));
                 k(s.hintsUsed); k(s.hintsTotal); k(s.difficulty); k(s.demo); k(s.versus);
                 break;
-            case RANKING: k(s.ranking.size()); break;
+            case RANKING: k(s.recordsTab); k(System.identityHashCode(s.board)); k(s.boardFresh); k(s.pendingCount); break;
             case LOBBY:   // 주소·관제사 상태가 바뀔 때만
                 if (s.vs == null) k(-5); else { k(s.vs.link); k(s.vs.ip); k(s.vs.port); }
                 break;
@@ -176,7 +174,7 @@ final class Overlay {
             case BOOT:
             case TITLE: drawTitle(s); break;
             case HOW_TO: drawHowTo(s); break;
-            case RANKING: header("Top Five", "RECORDS", 250); drawRanking(s, 420, -1); footer(1200, "center", "BACK"); break;
+            case RANKING: drawRecords(s); break;
             case DIFFICULTY: drawDifficulty(s); break;
             case INTRO:
             case ENDING: drawCutscene(s); break;
@@ -411,25 +409,47 @@ final class Overlay {
         text(t, l + w / 2, y + 26, condMed, 22, BRASS, Paint.Align.CENTER, 3, false);
     }
 
-    /** 랭킹 줄들 (첫 줄 밑선 top, 줄 간격 76). mark = 방금 올린 기록의 줄 (결과 화면에서 금색으로 강조), 없으면 -1. */
-    private void drawRanking(RenderSnapshot s, float top, int mark) {
-        if (s.ranking == null || s.ranking.isEmpty()) { text("No records yet.", 400, top + 30, serifIt, 36, DIM, Paint.Align.CENTER, 0, false); return; }
-        for (int i = 0; i < s.ranking.size(); i++) {
-            Ranking.Entry e = s.ranking.get(i);
-            float y = top + i * 76;
-            String lv = LEVEL_NAME[(e.flags >> 3) & 3] + ((e.flags & (1 << 5)) != 0 ? "" : " · SAFES");
-            if (i == mark) {
+    /**
+     * 기록판 줄 (첫 줄 밑선 top, 줄 간격 gap, 많아야 max줄). mark = 이 닉네임의 줄을 금색으로 (방금 올린 기록), 없으면 null.
+     * 목록이 비었으면 empty 글.
+     */
+    private void drawBoardRows(Leaderboard.Table t, float top, float gap, int max, String mark, String empty) {
+        if (t == null || t.rows.isEmpty()) { text(empty, 400, top + 30, serifIt, 36, DIM, Paint.Align.CENTER, 0, false); return; }
+        for (int i = 0; i < t.rows.size() && i < max; i++) {
+            Leaderboard.Row e = t.rows.get(i);
+            float y = top + i * gap;
+            boolean me = mark != null && mark.equals(e.nickname);
+            if (me) {
                 fill.setShader(new LinearGradient(120, 0, 680, 0, new int[] { 0x00d4a85a, 0x38d4a85a, 0x00d4a85a }, null, Shader.TileMode.CLAMP));
-                c.drawRect(120, y - 46, 680, y + 22, fill);
+                c.drawRect(120, y - gap * 0.6f, 680, y + gap * 0.3f, fill);
                 fill.setShader(null);
             }
-            text(String.valueOf(i + 1), 150, y, serif, 46, BRASS, Paint.Align.CENTER, 0, true);
-            text(e.initials, 200, y, mono, 38, i == mark ? BRASS : INK, Paint.Align.LEFT, 6, false);
-            text(String.valueOf(e.score), 520, y, mono, 38, INK, Paint.Align.RIGHT, 0, false);
-            text(lv, 545, y - 2, cond, 22, DIM, Paint.Align.LEFT, 3, false);
+            text(String.valueOf(e.rank), 160, y, serif, gap > 70 ? 46 : 40, BRASS, Paint.Align.CENTER, 0, true);
+            text(e.nickname, 210, y, mono, gap > 70 ? 38 : 34, me ? BRASS : INK, Paint.Align.LEFT, 4, false);
+            text(String.valueOf(e.score), 660, y, mono, gap > 70 ? 38 : 34, INK, Paint.Align.RIGHT, 0, false);
             fill.setColor(0x22eae4d6);
-            c.drawRect(120, y + 24, 680, y + 25, fill);
+            c.drawRect(120, y + gap * 0.32f, 680, y + gap * 0.32f + 1, fill);
         }
+    }
+
+    /** RECORDS (12/11 온라인 기록판): 종류 탭 NORMAL · HIGH · VERSUS · DEMO, 상위 10명 (닉네임별 최고), 주소·갱신 시각·못 보낸 기록. */
+    private void drawRecords(RenderSnapshot s) {
+        header("The Ledger", "RECORDS", 200);
+        int tab = Math.max(0, Math.min(s.recordsTab, Leaderboard.CATS.length - 1));
+        for (int i = 0; i < Leaderboard.LABELS.length; i++) {
+            float x = 130 + i * 180;
+            boolean sel = i == tab;
+            float w = text(Leaderboard.LABELS[i], x, 310, condSemi, 26, sel ? INK : DIM, Paint.Align.CENTER, 5, sel);
+            if (sel) { fill.setColor(BRASS); c.drawRect(x - w / 2, 326, x + w / 2, 329, fill); }
+        }
+        Leaderboard.Table t = s.board != null ? s.board.table(Leaderboard.CATS[tab]) : null;
+        drawBoardRows(t, 420, 66, 10, null, s.boardFresh || t != null ? "No records yet." : "Not loaded yet.");
+        String where = "SILENT-DIAL.KNAS.UK";
+        String when = !s.boardFresh ? "OFFLINE  ·  CACHED" : t != null && !t.updatedKst.isEmpty() ? "UPDATED " + t.updatedKst + " KST" : "";
+        text(when.isEmpty() ? where : where + "  ·  " + when, 400, 1110, condSemi, 21, 0xffb7b1a5, Paint.Align.CENTER, 4, false);
+        if (s.pendingCount > 0) text(s.pendingCount + (s.pendingCount == 1 ? " RUN WAITING TO SEND" : " RUNS WAITING TO SEND"), 400, 1146,
+                condSemi, 21, BRASS, Paint.Align.CENTER, 4, false);
+        footer(1220, "left", "PREV", "right", "NEXT", "center", "BACK");
     }
 
     // ------------------------------------------------------------------
@@ -750,31 +770,62 @@ final class Overlay {
         // 랭킹 판. 발표 모드는 아래 터치 버튼(1170~) 위로 안내를 올린다
         card(90, 630, 710, 1112);
         float fy = s.presentation ? 1150 : 1200;
-        if (s.rankEntry) {
-            text("NEW RECORD", 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
-            text("Sign your initials.", 400, 762, serifIt, 40, INK, Paint.Align.CENTER, 0, true);
-            String done = s.initials == null ? "" : s.initials;
-            int cur = done.length();
-            for (int i = 0; i < 3; i++) {
-                float x = 300 + i * 100;
-                char ch = i < cur ? done.charAt(i) : i == cur ? s.currentLetter : 0;
-                if (ch != 0) text(String.valueOf(ch), x, 920, mono, 96, i == cur ? BRASS : INK, Paint.Align.CENTER, 0, true);
-                fill.setColor(i == cur ? BRASS : 0x66eae4d6);
-                c.drawRect(x - 34, 944, x + 34, i == cur ? 948 : 946, fill);
+        drawLedgerCard(s, fy);
+    }
+
+    /**
+     * 결과 화면 아래 판 (12/11 온라인 기록, web-server/PLAN.md §5.1): 탈출한 판이면 올릴지 묻고 → 화면 키보드로 이름 →
+     * 보내는 중 → 순위 (또는 나중에 보냄·거절). 티켓을 못 받은 판은 오프라인 판. 그 밖에는 그 종류의 상위 5명.
+     */
+    private void drawLedgerCard(RenderSnapshot s, float fy) {
+        String cat = s.recordCat != null ? s.recordCat : s.versus ? "VERSUS" : s.demo ? "DEMO" : s.difficulty == uos.silentdial.core.Types.Difficulty.HARD ? "HARD" : "EASY";
+        Leaderboard.Table t = s.board != null ? s.board.table(cat) : null;
+        String label = "THE LEDGER  ·  " + Leaderboard.label(cat);
+        switch (s.post) {
+            case GameEngine.POST_ASK:
+                text(label, 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+                text("Post this run to the ledger?", 400, 790, serifIt, 42, INK, Paint.Align.CENTER, 0, true);
+                text("Your name and score go up on", 400, 870, cond, 28, DIM, Paint.Align.CENTER, 0.5f, false);
+                text("silent-dial.knas.uk", 400, 910, mono, 30, BRASS, Paint.Align.CENTER, 0, false);
+                ornament(400, 1000, 120);
+                footer(fy, "center", "YES", "left", "NO");
+                return;
+            case GameEngine.POST_NAMING:
+                text(label, 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+                text("Type your name on the screen.", 400, 800, serifIt, 40, INK, Paint.Align.CENTER, 0, true);
+                text("A-Z AND 0-9  ·  2 TO 10 LETTERS", 400, 870, condSemi, 22, DIM, Paint.Align.CENTER, 4, false);
+                footer(fy, "left", "BACK");
+                return;
+            case GameEngine.POST_SENDING:
+            case GameEngine.POST_QUEUED:
+            case GameEngine.POST_REJECTED: {
+                text(label, 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+                if (s.nickname != null) text(s.nickname, 400, 800, mono, 64, INK, Paint.Align.CENTER, 4, true);
+                String l1 = s.post == GameEngine.POST_SENDING ? "Sending to the ledger…" : s.post == GameEngine.POST_QUEUED
+                        ? "Saved on the board." : "The ledger did not take this run.";
+                String l2 = s.post == GameEngine.POST_QUEUED ? "It goes up when the network is back." : s.post == GameEngine.POST_REJECTED ? "See the board log for why." : "";
+                text(l1, 400, 890, serifIt, 38, INK, Paint.Align.CENTER, 0, true);
+                if (!l2.isEmpty()) text(l2, 400, 940, cond, 28, DIM, Paint.Align.CENTER, 0.5f, false);
+                footer(fy, "center", "TITLE");
+                return;
             }
-            ornament(400, 1030, 120);
-            footer(fy, "dial", "LETTER", "center", "OK", "left", "DEL", "down", "SKIP");
-        } else {
-            text("TOP FIVE", 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
-            int mark = -1;   // 방금 올린 기록 (이니셜과 점수가 같은 첫 줄)
-            if (s.ranking != null && s.initials != null && s.initials.length() == 3) {
-                for (int i = 0; i < s.ranking.size() && mark < 0; i++) {
-                    Ranking.Entry e = s.ranking.get(i);
-                    if (e.score == s.score && s.initials.equals(e.initials)) mark = i;
-                }
+            case GameEngine.POST_SAVED: {
+                text(s.postTotal > 0 ? "RANK " + s.postRank + " OF " + s.postTotal + "  ·  " + Leaderboard.label(cat) : label,
+                        400, 690, condSemi, 24, BRASS, Paint.Align.CENTER, 8, false);
+                drawBoardRows(t, 772, 76, 5, s.nickname, "On the ledger.");
+                footer(fy, "center", "TITLE");
+                return;
             }
-            drawRanking(s, 772, mark);
-            footer(fy, "center", "TITLE");
+            case GameEngine.POST_OFFLINE:
+                text(label, 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+                text("OFFLINE RUN  ·  NOT RECORDED", 400, 800, condSemi, 30, RED, Paint.Align.CENTER, 5, false);
+                text("No connection when the night began.", 400, 870, serifIt, 34, DIM, Paint.Align.CENTER, 0, true);
+                footer(fy, "center", "TITLE");
+                return;
+            default:
+                text("TOP FIVE  ·  " + Leaderboard.label(cat), 400, 690, condSemi, 22, BRASS, Paint.Align.CENTER, 8, false);
+                drawBoardRows(t, 772, 76, 5, null, s.boardFresh || t != null ? "No records yet." : "Offline: no ledger yet.");
+                footer(fy, "center", "TITLE");
         }
     }
 

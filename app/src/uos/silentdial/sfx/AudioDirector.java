@@ -2,6 +2,7 @@ package uos.silentdial.sfx;
 
 import uos.silentdial.core.EndingScript;
 import uos.silentdial.core.GameConfig;
+import uos.silentdial.core.GameEngine;
 import uos.silentdial.core.OutputCmd;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types;
@@ -42,9 +43,8 @@ public final class AudioDirector {
     private boolean have, lPlay;
     private Phase lPhase;
     private Mode lMode;
-    private int lMenu, lIcon, lInitials, lNoiseN;
-    private char lLetter;
-    private boolean lCovered, lToolsOwned, lKeypadOpen, lGuardVisible, lRevealed, lRank;
+    private int lMenu, lIcon, lNoiseN, lPost, lTab;
+    private boolean lCovered, lToolsOwned, lKeypadOpen, lGuardVisible, lRevealed;
     private String lRoom, lFocus;
     private float lPx, lPy, lGx, lNoiseAge;
     // 메인 금고 4단계 · 열림 연출 · 엔딩
@@ -191,7 +191,7 @@ public final class AudioDirector {
         have = true; lPlay = play;
         lPhase = s.phase; lMode = s.mode; lMenu = s.menuIndex;
         lCovered = s.lightCovered;
-        lRank = s.rankEntry; lInitials = s.initials == null ? 0 : s.initials.length(); lLetter = s.currentLetter;
+        lPost = s.post; lTab = s.recordsTab;
         lRoom = s.room; lPx = s.px; lPy = s.py; lGx = s.gx;
         lGuardVisible = s.guardVisible; lIcon = s.guardIcon;
         lToolsOwned = s.toolsOwned; lKeypadOpen = s.keypadOpen;
@@ -222,6 +222,7 @@ public final class AudioDirector {
             return;
         }
         if (ph == Phase.LOBBY) { lobbyLink(s); return; }
+        if (ph == Phase.RANKING) { if (s.recordsTab != lTab) emit(Cue.UI_MOVE, 1f, 0f, 1f); return; }
         if (ph == Phase.RESULT) { resultChanged(s); return; }
         if (ph == Phase.ENDING) {   // 편지 장면이 시작되면 편지를 펼치는 소리. 성공은 안도하는 장면(DAWN)이 시작될 때 결과음
             if (s.endShot != lEndShot) letter(s);
@@ -362,16 +363,12 @@ public final class AudioDirector {
         emit(s.outcome == Outcome.CLEAR ? Cue.CLEAR : s.outcome == Outcome.CAUGHT ? Cue.CAUGHT : Cue.TIMEOUT, 1f, 0f, 1f);
     }
 
-    /** 결과 화면의 이니셜 입력: 글자 고르기(다이얼), 확정, 지우기, 저장·건너뛰기. */
+    /** 결과 화면의 온라인 기록 (12/11): 올리기 = 확인음, 안 올림·창 닫음 = 뒤로, 서버에 올라감 = 확인음. */
     private void resultChanged(RenderSnapshot s) {
-        int n = s.initials == null ? 0 : s.initials.length();
-        if (s.rankEntry && lRank) {
-            if (n > lInitials) emit(Cue.UI_OK, 1f, 0f, 1f);
-            else if (n < lInitials) emit(Cue.UI_BACK, 1f, 0f, 1f);
-            else if (s.currentLetter != lLetter && now - cueAt[Cue.UI_MOVE] >= 60) emit(Cue.UI_MOVE, 0.7f, 0f, 1f);
-        } else if (!s.rankEntry && lRank) {
-            emit(Cue.UI_OK, 1f, 0f, 1f);
-        }
+        if (s.post == lPost) return;
+        if (lPost == GameEngine.POST_ASK && s.post == GameEngine.POST_NAMING) emit(Cue.UI_OK, 1f, 0f, 1f);
+        else if (s.post == GameEngine.POST_DECLINED || (lPost == GameEngine.POST_NAMING && s.post == GameEngine.POST_ASK)) emit(Cue.UI_BACK, 1f, 0f, 1f);
+        else if (s.post == GameEngine.POST_SAVED) emit(Cue.UI_OK, 1f, 0f, 1f);
     }
 
     private void modeChanged(Mode from, Mode to) {

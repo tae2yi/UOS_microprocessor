@@ -44,7 +44,7 @@
 
 /* open() 결과 비트 (Java Native.DEV_* 와 같음) */
 enum { D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND = 64,
-       D_LCD = 128, D_PIEZO = 256, D_STEP = 512, D_EEPROM = 1024 };
+       D_LCD = 128, D_PIEZO = 256, D_STEP = 512 };
 
 /* 보드 피에조는 쓰지 않는다 (12/11): 원본 드라이버로 판 끝 경보를 울리던 중, 수정 드라이버로 바꾸던 중에 보드가 두 번 꺼졌다.
  * 게임 소리는 스피커(sfx.GameAudio)가 같은 PIEZO 명령으로 내므로 빠지는 소리는 없다. 다시 쓰려면 1로. */
@@ -52,7 +52,7 @@ enum { D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND 
 
 static int adc_fd[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int sht_fd = -1, btn_fd = -1, vib_fd = -1, led_fd = -1, fnd_fd = -1, lcd_fd = -1,
-           piezo_fd = -1, step_fd = -1, ee_fd = -1;
+           piezo_fd = -1, step_fd = -1;
 static int vib_kernel = 0;   /* 1이면 수정 드라이버의 ioctl 사용 */
 static int piezo_kernel = -1;/* -1 모름, 0 기존, 1 수정 */
 
@@ -401,40 +401,7 @@ JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_stepMove(JNIEnv *e, jclass 
     pthread_mutex_unlock(&step_mx);
 }
 
-/* ---------------- EEPROM (/dev/sm9_eeprom, SPI 명령 직접) ---------------- */
-static int ee_read1(int addr) {
-    unsigned char p[3] = { 0x03, (unsigned char) (addr >> 8), (unsigned char) addr };
-    return read(ee_fd, p, 3) & 0xff;   /* read() 반환값이 읽은 바이트 */
-}
-static int ee_status(void) { unsigned char p[1] = { 0x05 }; return read(ee_fd, p, 1); }
-static void ee_write1(int addr, int v) {
-    unsigned char wren[1] = { 0x06 }, wrdi[1] = { 0x04 };
-    unsigned char w[4] = { 0x02, (unsigned char) (addr >> 8), (unsigned char) addr, (unsigned char) v };
-    double t;
-    if (write(ee_fd, wren, 1) < 0) {}
-    if (write(ee_fd, w, 4) < 0) {}
-    t = now_us(); while ((ee_status() & 1) && now_us() - t < 50000) {}   /* RDSR bit0 = 쓰는 중 */
-    if (write(ee_fd, wrdi, 1) < 0) {}
-}
-
-JNIEXPORT jbyteArray JNICALL Java_uos_silentdial_hw_Native_eepromRead(JNIEnv *e, jclass c, jint addr, jint len) {
-    jbyteArray a; jbyte *b; int i;
-    if (ee_fd < 0 || len <= 0 || len > 2048) return NULL;
-    b = (jbyte *) malloc(len);
-    for (i = 0; i < len; i++) b[i] = (jbyte) ee_read1(addr + i);
-    a = (*e)->NewByteArray(e, len); (*e)->SetByteArrayRegion(e, a, 0, len, b); free(b);
-    return a;
-}
-
-JNIEXPORT jboolean JNICALL Java_uos_silentdial_hw_Native_eepromWrite(JNIEnv *e, jclass c, jint addr, jbyteArray data) {
-    int i, len; jbyte *b;
-    if (ee_fd < 0) return JNI_FALSE;
-    len = (*e)->GetArrayLength(e, data);
-    b = (*e)->GetByteArrayElements(e, data, NULL);
-    for (i = 0; i < len; i++) if (ee_read1(addr + i) != (b[i] & 0xff)) ee_write1(addr + i, b[i] & 0xff);
-    (*e)->ReleaseByteArrayElements(e, data, b, JNI_ABORT);
-    return JNI_TRUE;
-}
+/* EEPROM (/dev/sm9_eeprom) 랭킹은 12/11에 없앴다: 기록은 온라인 기록판 (web-server/PLAN.md §5, net/RecordSync). */
 
 /* ---------------- 열기 / 닫기 ---------------- */
 JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, jint vrCh, jint cdsCh, jboolean fndLoop) {
@@ -474,7 +441,6 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
         if (!step_kernel) { step_quit = 0; step_th_on = pthread_create(&step_th, NULL, step_loop, NULL) == 0; }
         LOGI("step: %s", step_kernel ? "kernel hrtimer move" : "user-space stepping fallback");
     }
-    if ((ee_fd = open("/dev/sm9_eeprom", O_RDWR)) >= 0) ok |= D_EEPROM;
     LOGI("open: devices 0x%03x", ok);
     return ok;
 }
@@ -505,6 +471,5 @@ JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_close(JNIEnv *e, jclass c) 
     if (lcd_fd >= 0) close(lcd_fd);
     if (piezo_fd >= 0) close(piezo_fd);
     if (step_fd >= 0) close(step_fd);
-    if (ee_fd >= 0) close(ee_fd);
-    sht_fd = btn_fd = vib_fd = led_fd = fnd_fd = lcd_fd = piezo_fd = step_fd = ee_fd = -1;
+    sht_fd = btn_fd = vib_fd = led_fd = fnd_fd = lcd_fd = piezo_fd = step_fd = -1;
 }

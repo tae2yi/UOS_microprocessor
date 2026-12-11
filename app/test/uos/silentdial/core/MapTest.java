@@ -1125,6 +1125,130 @@ final class MapTest {
         return r;
     }
 
+    static final String TICKET = "3b0c9a1e5d7f4a2c8e6b1d0f9a3c5e7b";
+
+    private static OutputCmd lastCmd(MapRig r, OutputCmd.Type type) {
+        OutputCmd got = null;
+        for (OutputCmd c : r.sent) if (c.type == type) got = c;
+        return got;
+    }
+
+    /** 티켓을 받고(ticket) 탈출해 결과 화면까지. */
+    private static MapRig postRun(long seed, boolean ticket) throws Exception {
+        MapRig r = new MapRig(seed);
+        r.startMap(Difficulty.EASY);
+        OutputCmd tf = lastCmd(r, OutputCmd.Type.TICKET_FETCH);
+        check(tf != null && "EASY".equals(tf.s1), "a ticket is asked for when the run starts (NORMAL = EASY)");
+        r.eng.handle(GameEvent.netTicket(r.t, tf.a + 1, "ffffffffffffffffffffffffffffffff"));   // 다른 판의 티켓은 버림
+        if (ticket) r.eng.handle(GameEvent.netTicket(r.t, tf.a, TICKET));
+        openKeypadQuick(r);
+        r.place("vault", 400, 410); r.parkGuard(); r.press(BTN_CENTER);
+        r.openMainSafe();
+        r.ticks(GameConfig.MAIN_OPENING_MS + 100);
+        r.place("corridor", 400, 1180); r.parkGuard();
+        r.hold(BTN_DOWN, 300);
+        r.skipEnding();
+        eq(Phase.RESULT, r.s().phase, "result");
+        eq(Outcome.CLEAR, r.s().outcome, "escaped");
+        return r;
+    }
+
+    /**
+     * 온라인 기록판 (12/11, web-server/PLAN.md §5): 티켓을 받은 탈출 판 → "POST TO THE LEDGER?" → 화면 키보드 이름 → 보내기 →
+     * 순위. 기록의 점수 요소로 서버처럼 다시 계산해도 같은 점수.
+     */
+    static void leaderboardPost() throws Exception {
+        MapRig r = postRun(21, true);
+        eq(GameEngine.POST_ASK, r.s().post, "asked");
+        check(r.s().lcd1.startsWith("POST TO LEDGER?") && r.s().lcd2.startsWith("C:YES  L:NO"), "LCD asks: " + r.s().lcd1 + "|" + r.s().lcd2);
+        r.press(BTN_CENTER);
+        eq(GameEngine.POST_NAMING, r.s().post, "name entry");
+        OutputCmd np = lastCmd(r, OutputCmd.Type.NAME_PROMPT);
+        check(np != null && np.s1 == null, "name window opens (no name to suggest yet)");
+        r.press(BTN_CENTER);
+        eq(GameEngine.POST_NAMING, r.s().post, "buttons do nothing while the keyboard is up");
+        r.eng.handle(GameEvent.nickname(r.t, null));
+        eq(GameEngine.POST_ASK, r.s().post, "cancel: asked again");
+        r.press(BTN_CENTER);
+        r.eng.handle(GameEvent.nickname(r.t, "admin"));
+        eq(GameEngine.POST_ASK, r.s().post, "reserved name refused");
+        r.press(BTN_CENTER);
+        r.eng.handle(GameEvent.nickname(r.t, " viz "));
+        eq(GameEngine.POST_SENDING, r.s().post, "sending");
+        OutputCmd sub = lastCmd(r, OutputCmd.Type.RECORD_SUBMIT);
+        check(sub != null, "record handed to the network thread");
+        Record rec = sub.record;
+        eq("VIZ", rec.nickname, "upper case, trimmed");
+        eq("EASY", rec.cat, "category");
+        eq(TICKET, rec.ticket, "this run's ticket, not the stale one");
+        check(rec.rid.matches("[0-9a-f]{32}"), "random record id: " + rec.rid);
+        check(rec.escaped && rec.opened >= 2, "escaped: keypad and main safe open (this run skips the small safe; the server takes 2 or 3)");
+        eq(r.s().score, rec.score, "score");
+        eq(rec.score, GameEngine.score(rec.opened, true, rec.timeLeft, rec.escapeLeft, rec.escaped, rec.maxSuspicion, rec.wrong, rec.keypadWrong,
+                rec.hints), "the server's recomputation gives the same score");
+        check(Math.abs(rec.playSec - ((Difficulty.EASY.mapTimeSec - rec.timeLeft) + (GameConfig.ESCAPE_SEC - rec.escapeLeft))) <= 5,
+                "play time matches the used time (server TIME check): " + rec.playSec + " vs " + rec.timeLeft + "/" + rec.escapeLeft);
+        r.eng.handle(GameEvent.netRecord(r.t, "00000000000000000000000000000000", GameEvent.REC_SAVED, 1, 1));
+        eq(GameEngine.POST_SENDING, r.s().post, "another record's answer is ignored");
+        r.eng.handle(GameEvent.netRecord(r.t, rec.rid, GameEvent.REC_QUEUED, 0, 0));
+        eq(GameEngine.POST_QUEUED, r.s().post, "offline: saved, sends later");
+        r.eng.handle(GameEvent.netRecord(r.t, rec.rid, GameEvent.REC_SAVED, 3, 41));
+        eq(GameEngine.POST_SAVED, r.s().post, "saved");
+        check(r.s().lcd2.startsWith("RANK 3/41"), "LCD rank: " + r.s().lcd2);
+        eq("VIZ", r.s().nickname, "name on the result");
+        r.press(BTN_CENTER);
+        eq(Phase.TITLE, r.s().phase, "title");
+        // 다음 판의 이름 창은 지난번 이름을 미리 채움
+        MapRig n = new MapRig(22);
+        n.eng.setLastNickname("VIZ");
+        n.tick();
+        eq("VIZ", n.s().nickname, "last name remembered");
+    }
+
+    /** 올리지 않는 경우: 안 올림(왼쪽), 판 시작 때 티켓을 못 받은 오프라인 판 (묻지 않음). */
+    static void leaderboardDeclineAndOffline() throws Exception {
+        MapRig r = postRun(23, true);
+        r.press(BTN_LEFT);
+        eq(GameEngine.POST_DECLINED, r.s().post, "declined");
+        r.press(BTN_CENTER);
+        eq(Phase.TITLE, r.s().phase, "title");
+        eq(0, r.count(OutputCmd.Type.NAME_PROMPT) + r.count(OutputCmd.Type.RECORD_SUBMIT), "nothing asked, nothing sent");
+        MapRig o = postRun(24, false);
+        eq(GameEngine.POST_OFFLINE, o.s().post, "no ticket: offline run");
+        check(o.s().lcd2.startsWith("OFFLINE RUN"), "LCD: " + o.s().lcd2);
+        o.press(BTN_CENTER);
+        eq(Phase.TITLE, o.s().phase, "CENTER: title (no question)");
+        eq(0, o.count(OutputCmd.Type.NAME_PROMPT), "not asked");
+    }
+
+    /** RECORDS 화면: 들어가면 목록을 다시 받고, 왼쪽·오른쪽으로 NORMAL · HIGH · VERSUS · DEMO, LCD에 1등. */
+    static void recordsScreen() throws Exception {
+        MapRig r = new MapRig(25);
+        r.tick();
+        while (!"RECORDS".equals(r.s().titleMenu[r.s().menuIndex])) r.press(BTN_DOWN);
+        r.press(BTN_CENTER);
+        eq(Phase.RANKING, r.s().phase, "records");
+        eq(1, r.count(OutputCmd.Type.RECORDS_FETCH), "asks the server for the tables");
+        eq(0, r.s().recordsTab, "NORMAL first");
+        check(r.s().lcd2.startsWith("OFFLINE"), "nothing loaded yet: " + r.s().lcd2);
+        List<Leaderboard.Row> rows = new ArrayList<Leaderboard.Row>();
+        rows.add(new Leaderboard.Row(1, "VIZ", 5181));
+        rows.add(new Leaderboard.Row(2, "KIM", 4800));
+        Leaderboard b = Leaderboard.EMPTY.with(new Leaderboard.Table("EASY", 2, "12/11 14:05", rows));
+        r.eng.handle(GameEvent.netTop(r.t, b, 2, true));
+        check(r.s().lcd1.startsWith("RECORDS  NORMAL"), "LCD: " + r.s().lcd1);
+        eq("1 VIZ       5181", r.s().lcd2, "LCD: first place");
+        eq(2, r.s().pendingCount, "runs waiting to send");
+        r.press(BTN_RIGHT);
+        eq(1, r.s().recordsTab, "RIGHT: HIGH");
+        check(r.s().lcd2.startsWith("NO RECORD"), "empty table: " + r.s().lcd2);
+        r.press(BTN_LEFT); r.press(BTN_LEFT);
+        eq(3, r.s().recordsTab, "LEFT wraps round to DEMO");
+        r.press(BTN_CENTER);
+        eq(Phase.TITLE, r.s().phase, "CENTER: title");
+        eq("RECORDS", r.s().titleMenu[r.s().menuIndex], "cursor stays on RECORDS");
+    }
+
     /** 엔딩 컷 (맵 버전): 판이 끝나면 결과 화면 앞에 장면들. 길이만큼 지나거나 CENTER면 다음, DOWN이면 결과 화면. */
     static void endingFlow() throws Exception {
         check(GameConfig.ENDING_ENABLED, "ending on");
@@ -1160,7 +1284,8 @@ final class MapTest {
         eq(Phase.ENDING, r.s().phase, "no pause in the ending");
         r.press(BTN_CENTER); r.press(BTN_CENTER);
         eq(Phase.RESULT, r.s().phase, "CENTER on the last shot: result");
-        check(r.s().score == score && r.s().outcome == Outcome.CLEAR && r.s().rankEntry, "same score, rank entry on the result screen");
+        check(r.s().score == score && r.s().outcome == Outcome.CLEAR, "same score on the result screen");
+        eq(GameEngine.POST_OFFLINE, r.s().post, "no ticket in this run: offline, not recorded");
         // 저절로 끝까지, 힌트를 봤으면 endNoHints 아님
         MapRig a = clearRun(21, false);
         check(!a.s().endNoHints, "smudge hint seen: plain letter");
@@ -1674,7 +1799,8 @@ final class MapTest {
         eq(Outcome.CLEAR, r.s().outcome, "clear");
         check(r.s().escaped, "escaped");
         r.skipEnding();
-        check(!r.s().rankEntry, "demo is not ranked");
+        eq("DEMO", r.s().recordCat, "demo runs go to their own DEMO table");
+        eq(GameEngine.POST_OFFLINE, r.s().post, "no ticket in the test: offline run");
         return r.t - t0;
     }
 
@@ -1743,7 +1869,7 @@ final class MapTest {
 
     /**
      * 데모는 보드 장치를 모두 쓴다 (§5.14 표): 입력 4종은 대본의 손동작(가림, 입김, 다이얼, 버튼 5개), 출력은 여기서 명령으로 확인.
-     * EEPROM만 예외: 데모 기록은 랭킹에 넣지 않으므로 쓰지 않는다 (켤 때 읽은 랭킹은 RECORDS 화면).
+     * EEPROM 랭킹은 12/11에 없앴다 (온라인 기록판, 데모는 DEMO 종류로 따로).
      * 그리고 안내 글·LCD 어디에도 메인 금고 정답이 나오지 않는다.
      */
     static void demoUsesEveryDevice() throws Exception {
@@ -1793,7 +1919,7 @@ final class MapTest {
                 Types.Sound.SWEEP, Types.Sound.SET, Types.Sound.RELOCK })   // 철사 찔러 보기는 PIEZO_TONE (음 높이)
             check(r.sound(snd), "piezo: " + snd);
         check(steps >= 4, "step motor: inner door (out and back), the relocker, and the main safe (full turn): " + steps);
-        check(!types.contains(OutputCmd.Type.EEPROM_SAVE), "demo is not ranked: nothing written to the EEPROM");
+        check(types.contains(OutputCmd.Type.TICKET_FETCH), "online ledger: the demo asks for a ticket when it starts");
         // 정답이 새지 않음: 안내 글 전부, 그리고 확정 전까지의 LCD
         String code = String.valueOf(GameConfig.DEMO_MAIN_CODE);
         check(r.texts.size() >= GameEngine.DEMO_STEPS - 1, "banner texts recorded: " + r.texts.size());
