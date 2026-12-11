@@ -1,6 +1,8 @@
 /*
  * Silent Dial - Security HQ page for the VERSUS mode (phone browser).
  * Spec: docs/multiplayer.md §4.7 (patrol route editing), §5.2 (HTTP API), §5.3 (state JSON), §6 (this page).
+ * Two screens share the plan: the HQ console (a tap on a room = an order) and the patrol planner (ROUTE / PLAN THE PATROL:
+ * drag the stops, + / - to add or take one away). A tap on the plan never means both.
  * Served by the board from assets/web/; for development: py tools/vs_mock.py
  * No libraries and nothing from the internet. ES2015 only (no ?. or ??) so older phones work.
  */
@@ -67,7 +69,8 @@
     powVal: $('powVal'), powBar: $('powBar'), powBarBox: $('powBarBox'), log: $('log'),
     controls: $('controls'), jam: $('jam'), jamSub: $('jamSub'), jamFill: $('jamFill'), ign: $('ign'), ignSub: $('ignSub'),
     rte: $('rte'), rteSub: $('rteSub'), rteFill: $('rteFill'), rSend: $('rSend'), rSendSub: $('rSendSub'), rDef: $('rDef'), rDefSub: $('rDefSub'),
-    rBack: $('rBack'),
+    rBack: $('rBack'), rAdd: $('rAdd'), rAddSub: $('rAddSub'), rDel: $('rDel'), rDelSub: $('rDelSub'),
+    planPanel: $('planPanel'), planState: $('planState'), planRules: $('planRules'), brandTitle: $('brandTitle'),
     join2: $('join2'), joinNote: $('joinNote'), hint: $('hint'), toast: $('toast'),
     overlay: $('overlay'), card: $('card'), role: $('role'), link: $('link'), linkTxt: $('linkTxt'), top: $('top'),
     legend: $('legend')
@@ -194,6 +197,21 @@
     return best;
   }
 
+  // the planner's drop: the nearest walkable spot, looking further out (300 px) so a stop let go on a big table still lands
+  function snapFar(room, x, y) {
+    const near = snapPoint(room, x, y);
+    if (near) return near;
+    x = Math.round(x); y = Math.round(y);
+    let best = null, bd = Infinity;
+    for (let dy = -300; dy <= 300; dy += 10) {
+      for (let dx = -300; dx <= 300; dx += 10) {
+        const d = dx * dx + dy * dy;
+        if (d < bd && d <= 90000 && walkable(room, x + dx, y + dy)) { bd = d; best = [x + dx, y + dy]; }
+      }
+    }
+    return best;
+  }
+
   function loadMap() {
     fetch('/map/objects.csv', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
@@ -220,7 +238,8 @@
         '<span class="rq"><b>0/2</b><em>FULL</em></span></span>';
       b.addEventListener('click', function (e) { onRoomTap(room, e); });
       el.mapBox.insertBefore(b, el.banner);
-      roomBtn[room] = { b: b, cost: b.querySelector('.rc b'), bar: b.querySelector('.rc i'), quota: b.querySelector('.rq b') };
+      roomBtn[room] = { b: b, cost: b.querySelector('.rc b'), bar: b.querySelector('.rc i'), quota: b.querySelector('.rq b'),
+        qnote: b.querySelector('.rq em') };
     }
   }
 
@@ -250,7 +269,7 @@
     el.legend.style.width = cw;
     el.legend.classList.remove('hidden');
     const used = el.top.offsetHeight + h + el.controls.offsetHeight + 26;
-    if (vh - used < el.legend.offsetHeight + 10) el.legend.classList.add('hidden');
+    if (ED.on || vh - used < el.legend.offsetHeight + 10) el.legend.classList.add('hidden');   // the key is for the console
     dpr = Math.min(window.devicePixelRatio || 1, 3);
     el.cv.width = stat.width = Math.round(w * dpr);
     el.cv.height = stat.height = Math.round(h * dpr);
@@ -524,25 +543,36 @@
     g.lineTo(X(b.room, b.x), Y(b.room, b.y));
   }
 
-  // the route the guard walks (state.route), or the draft while HQ edits it: legs that are too short in red
+  // the route the guard walks (state.route), or the draft in the planner: legs that are too short in red,
+  // the selected stop in a brass halo (bigger while dragged, red where it can't stay) with its two legs drawn wider
   function drawRoute(g) {
     const edit = ED.on, P = edit ? ED.pts : currentRoute(), n = P.length;
     const chk = edit ? checkRoute(P) : null;
+    const sel = edit ? ED.sel : -1, d = edit ? ED.drag : null, live = d && d.moved ? d.i : -1;
     if (n >= 2) {
       for (let i = 0; i < n; i++) {
         const bad = chk && chk.bad[i];
         if (n === 2 && i === 1 && !(chk && chk.bad[1] !== chk.bad[0])) continue;   // 2 points: one line serves both legs
+        const near = sel >= 0 && (i === sel || (i + 1) % n === sel);
         g.strokeStyle = bad ? COL.alert : edit ? COL.routeEdit : COL.route;
-        g.lineWidth = edit ? 1.6 : 1.2;
+        g.lineWidth = edit ? (near ? 2.6 : 1.6) : 1.2;
         g.setLineDash(bad ? [3, 3] : edit ? [] : [4, 4]);
         g.beginPath(); legPath(g, P[i], P[(i + 1) % n]); g.stroke();
       }
       g.setLineDash([]);
     }
     for (let i = 0; i < n; i++) {
-      const p = P[i], x = X(p.room, p.x), y = Y(p.room, p.y), r = (edit ? 7.2 : 5.6) * k;
+      const p = P[i], x = X(p.room, p.x), y = Y(p.room, p.y);
       const bad = chk && (chk.bad[i] || chk.bad[(i + n - 1) % n]);
-      g.fillStyle = edit ? (bad ? COL.alert : COL.patrol) : COL.floor;
+      if (i === sel) {
+        const off = i === live && d.bad === 'BLOCKED';
+        g.fillStyle = off ? 'rgba(224,83,60,0.16)' : 'rgba(212,168,90,0.2)';
+        g.strokeStyle = off ? COL.alert : COL.patrol; g.lineWidth = 1.5;
+        g.beginPath(); g.arc(x, y, (i === live ? 19 : 13) * k, 0, Math.PI * 2); g.fill(); g.stroke();
+      }
+      const r = (edit ? (i === sel ? 8.4 : 7.2) : 5.6) * k;
+      const over = edit && chk.over === p.room;
+      g.fillStyle = edit ? (bad || over || (i === live && d.bad) ? COL.alert : COL.patrol) : COL.floor;
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       g.strokeStyle = edit ? COL.bg : COL.patrol; g.lineWidth = edit ? 1.5 : 1; g.stroke();
       g.font = '500 ' + ((edit ? 9 : 7.5) * k).toFixed(1) + 'px ' + MONO;
@@ -550,15 +580,32 @@
       g.fillStyle = edit ? COL.dark : COL.patrol;
       g.fillText(String(i + 1), x, y + 0.5);
     }
+    if (live >= 0) {                           // under the finger: say where it is going (above the finger)
+      const p = P[live];
+      if (d.land) {                            // on furniture: a dashed ring where it will land
+        const lx = X(p.room, d.land[0]), ly = Y(p.room, d.land[1]);
+        g.strokeStyle = COL.patrol; g.lineWidth = 1.2; g.setLineDash([2.5, 2.5]);
+        g.beginPath(); g.moveTo(X(p.room, p.x), Y(p.room, p.y)); g.lineTo(lx, ly); g.stroke();
+        g.beginPath(); g.arc(lx, ly, 7.2 * k, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+      }
+      const n2 = chk.count[p.room] || 0;
+      const txt = d.bad === 'BLOCKED' ? 'NO ROOM TO STAND' : d.bad === 'FULL' ? NAME[p.room] + ' ' + n2 + '/' + capOf(p.room) + ' \u00b7 OVER' :
+        'STOP ' + (live + 1) + ' \u00b7 ' + NAME[p.room];
+      pill(txt, clamp(X(p.room, p.x), 58 * k, cssW - 58 * k), Math.max(Y(p.room, p.y) - 31 * k, 9 * k),
+        d.bad ? '#ffcfc4' : COL.patrol, d.bad ? COL.alert : COL.patrol);
+    }
     g.lineWidth = 1;
   }
 
   // ------------------------------------------------------------------ live state
   let S = null, stateAt = 0, lastSeq = null, orderedRoom = null, lastAutoJoin = -1e9, joinBusyUntil = 0;
 
-  // ------------------------------------------------------------------ patrol route editor (§4.7)
-  // HQ draws a route on the plan (tap = add, tap a point = remove), then SEND. The board checks it again and is the judge.
-  const ED = { on: false, pts: [], sent: false };
+  // ------------------------------------------------------------------ patrol planner (§4.7)
+  // Its own screen (ROUTE in play, PLAN THE PATROL in the lobby): the room buttons are switched off there, so a tap on the plan
+  // is never an order. HQ drags the stops; + ADD STOP puts one after the selected stop where both new legs are long enough,
+  // - REMOVE takes the selected one away; then SEND. The board checks the route again and is the judge.
+  const ED = { on: false, pts: [], sent: false, sel: -1, drag: null };
 
   function rule() { return (S && S.routeRule) || DEF_RULE; }
   function pt(room, x, y) { return { room: room, x: x, y: y }; }
@@ -572,8 +619,9 @@
   // the board's rules, for the screen only: room counts, which legs are too short, the first problem (board words)
   function checkRoute(P) {
     const R = rule(), n = P.length, count = {}, bad = {};
-    let close = -1;
+    let close = -1, over = null;
     for (const p of P) count[p.room] = (count[p.room] || 0) + 1;
+    for (const room of ROOMS) if ((count[room] || 0) > (R.cap && R.cap[room] !== undefined ? +R.cap[room] : 2) && !over) over = room;
     if (n >= 2) {
       for (let i = 0; i < n; i++) {
         const a = P[i], b = P[(i + 1) % n];
@@ -583,38 +631,133 @@
     let msg = null;
     if (n < R.min) msg = 'TOO SHORT';
     else if (n > R.max) msg = 'TOO LONG';
+    else if (over) msg = 'ROOM FULL';
     else if (close >= 0) msg = 'TOO CLOSE';
-    return { count: count, bad: bad, close: close, msg: msg };
+    return { count: count, bad: bad, close: close, over: over, msg: msg };
   }
 
   function canEdit() { return !!(isHq() && MAP && (S.phase === 'LOBBY' || S.phase === 'PLAYING' || S.phase === 'PAUSED')); }
   function startEdit() {
     if (!canEdit()) return;
-    ED.on = true; ED.sent = false;
+    ED.on = true; ED.sent = false; ED.sel = -1; ED.drag = null;
     ED.pts = currentRoute().map(function (p) { return pt(p.room, p.x, p.y); });
     uiDirty = true;
   }
-  function stopEdit() { ED.on = false; ED.sent = false; uiDirty = true; }
+  function stopEdit() { ED.on = false; ED.sent = false; ED.sel = -1; ED.drag = null; uiDirty = true; }
 
-  function editTap(room, e) {
-    const box = el.mapBox.getBoundingClientRect();
-    const cx = e.clientX - box.left, cy = e.clientY - box.top;
-    // a tap on (or next to) a point removes it
-    let hit = -1, hd = (16 * k) * (16 * k);
+  function capOf(room) { const R = rule(); return R.cap && R.cap[room] !== undefined ? +R.cap[room] : 2; }
+  function countIn(room, skip) {
+    let c = 0;
+    for (let i = 0; i < ED.pts.length; i++) if (i !== skip && ED.pts[i].room === room) c++;
+    return c;
+  }
+  // the room whose floor is under a CSS point of the plan, or null (caption strips, the title corner)
+  function roomAt(cx, cy) {
+    for (const room of ROOMS) {
+      if (cx >= X(room, 0) && cx <= X(room, RW) && cy >= Y(room, WALL_Y) && cy <= Y(room, RH)) return room;
+    }
+    return null;
+  }
+  function localXY(e) { const b = el.mapBox.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
+  function hitStop(x, y, rad) {
+    let hit = -1, hd = rad * rad;
     for (let i = 0; i < ED.pts.length; i++) {
-      const p = ED.pts[i], dx = X(p.room, p.x) - cx, dy = Y(p.room, p.y) - cy;
+      const p = ED.pts[i], dx = X(p.room, p.x) - x, dy = Y(p.room, p.y) - y;
       if (dx * dx + dy * dy < hd) { hd = dx * dx + dy * dy; hit = i; }
     }
-    if (hit >= 0) { ED.pts.splice(hit, 1); buzz(); uiDirty = true; return; }
-    const R = rule();
-    if (ED.pts.length >= R.max) { toast('ROUTE FULL', 'bad'); return; }
-    const cap = R.cap && R.cap[room] !== undefined ? +R.cap[room] : 2;
-    let have = 0;
-    for (const p of ED.pts) if (p.room === room) have++;
-    if (have >= cap) { toast(NAME[room] + ' FULL', 'bad'); return; }
-    const at = snapPoint(room, (cx - ORG[room].x) / sc, (cy - ORG[room].y) / sc);
-    if (!at) { toast('BLOCKED', 'bad'); return; }
-    ED.pts.push(pt(room, at[0], at[1]));
+    return hit;
+  }
+
+  // drag a stop: it keeps the offset from where the finger took it (so it does not jump under the finger),
+  // can cross into another room, and on release snaps to the nearest spot the guard can stand on (300 px around; none: back
+  // where it was). A room may go over its count for now: it turns red and SEND waits, instead of the stop bouncing back.
+  function dragStart(e) {
+    if (!ED.on || !canEdit() || ED.drag) return;
+    const p = localXY(e);
+    const hit = hitStop(p.x, p.y, (e.pointerType === 'mouse' ? 14 : 24) * k);
+    if (hit < 0) { if (ED.sel >= 0) { ED.sel = -1; uiDirty = true; } return; }
+    if (e.preventDefault) e.preventDefault();
+    try { if (el.mapBox.setPointerCapture && e.pointerId !== undefined) el.mapBox.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const q = ED.pts[hit];
+    ED.drag = { i: hit, id: e.pointerId, dx: X(q.room, q.x) - p.x, dy: Y(q.room, q.y) - p.y, sx: p.x, sy: p.y,
+      moved: false, was: ED.sel === hit, orig: pt(q.room, q.x, q.y), bad: '', land: null };
+    ED.sel = hit;
+    uiDirty = true;
+  }
+  function dragMove(e) {
+    const d = ED.drag;
+    if (!d || e.pointerId !== d.id) return;
+    if (e.preventDefault) e.preventDefault();
+    const p = localXY(e);
+    if (!d.moved && Math.hypot(p.x - d.sx, p.y - d.sy) < 6) return;
+    d.moved = true;
+    const tx = p.x + d.dx, ty = p.y + d.dy;
+    const room = roomAt(tx, ty) || ED.pts[d.i].room;
+    const rx = clamp(Math.round((tx - ORG[room].x) / sc), FOOT_HW, RW - FOOT_HW);
+    const ry = clamp(Math.round((ty - ORG[room].y) / sc), WALL_Y + FOOT_HH, RH - FOOT_HH);
+    ED.pts[d.i] = pt(room, rx, ry);
+    // a room may go over its count for now (shown in red, SEND waits); off the floor it lands on the nearest free spot
+    d.land = walkable(room, rx, ry) ? null : snapFar(room, rx, ry);
+    d.bad = !walkable(room, rx, ry) && !d.land ? 'BLOCKED' : countIn(room, d.i) >= capOf(room) ? 'FULL' : '';
+    uiDirty = true;
+  }
+  function dragEnd(e, cancel) {
+    const d = ED.drag;
+    if (!d || e.pointerId !== d.id) return;
+    ED.drag = null;
+    uiDirty = true;
+    if (!d.moved) { if (d.was && !cancel) ED.sel = -1; return; }   // a tap on the selected stop lets it go
+    const q = ED.pts[d.i];
+    const at = cancel ? null : snapFar(q.room, q.x, q.y);
+    if (!at) {
+      ED.pts[d.i] = d.orig;
+      if (!cancel) toast('NO ROOM TO STAND', 'bad');
+      return;
+    }
+    ED.pts[d.i] = pt(q.room, at[0], at[1]);
+    buzz();
+  }
+
+  // + ADD STOP: after the selected stop (or the last), in the room of that leg if it has room, on the spot where both new legs
+  // are comfortably long enough and the detour is smallest; then it is selected, ready to be dragged
+  function addStop() {
+    const R = rule(), P = ED.pts, n = P.length;
+    if (n >= R.max) { toast('ROUTE FULL', 'bad'); return; }
+    const i = ED.sel >= 0 && ED.sel < n ? ED.sel : n - 1;
+    const a = n ? P[i] : null, b = n ? P[(i + 1) % n] : null;
+    const order = [];
+    if (a) order.push(a.room);
+    if (b && order.indexOf(b.room) < 0) order.push(b.room);
+    const own = order.length;
+    for (const r of ROOMS) if (order.indexOf(r) < 0) order.push(r);
+    let best = null, bestScore = Infinity, fb = null, fbScore = -1;
+    for (let ri = 0; ri < order.length; ri++) {
+      if (best && ri >= own) break;            // a spot in the leg's own rooms beats a detour to another room
+      const room = order[ri];
+      if (countIn(room, -1) >= capOf(room)) continue;
+      for (let y = WALL_Y + 60; y <= RH - 60; y += 40) {
+        for (let x = 60; x <= RW - 60; x += 40) {
+          if (!walkable(room, x, y)) continue;
+          const dA = a ? roomDist(a.room, a.x, a.y, room, x, y) : 1e6, dB = b ? roomDist(room, x, y, b.room, b.x, b.y) : 1e6;
+          if (!isFinite(dA) || !isFinite(dB)) continue;
+          const m = Math.min(dA, dB);
+          if (m >= R.dist + 40) { const sc2 = dA + dB + Math.abs(dA - dB) * 0.5; if (sc2 < bestScore) { bestScore = sc2; best = pt(room, x, y); } }
+          else if (m > fbScore) { fbScore = m; fb = pt(room, x, y); }
+        }
+      }
+    }
+    const q = best || fb;
+    if (!q) { toast('EVERY ROOM IS FULL', 'bad'); return; }
+    P.splice(i + 1, 0, q);
+    ED.sel = i + 1;
+    buzz();
+    uiDirty = true;
+  }
+  function removeStop() {
+    if (ED.sel < 0 || ED.sel >= ED.pts.length) { toast('TAP A STOP FIRST', 'bad'); return; }
+    if (ED.pts.length <= rule().min) { toast('TOO SHORT', 'bad'); return; }
+    ED.pts.splice(ED.sel, 1);
+    ED.sel = -1;
     buzz();
     uiDirty = true;
   }
@@ -782,7 +925,7 @@
   function isHq() { return !!(S && S.operator && S.operator === ME && S.link === 2); }
 
   function onRoomTap(room, e) {
-    if (ED.on) { if (canEdit() && debounce('edit', 180)) editTap(room, e); return; }
+    if (ED.on) return;                                                 // the planner is its own screen: never an order there
     if (!isHq() || !GAME[S.phase] || !debounce('room', 600)) return;   // no double orders from a double tap
     buzz();
     const rb = roomBtn[room].b;
@@ -807,9 +950,30 @@
   el.rDef.addEventListener('click', function () {
     if (!ED.on) return;
     buzz();
-    ED.pts = defaultRoute();
+    ED.pts = defaultRoute(); ED.sel = -1; ED.drag = null;
     uiDirty = true;
   });
+  el.rAdd.addEventListener('click', function () { if (ED.on && !ED.drag && debounce('radd', 250)) addStop(); });
+  el.rDel.addEventListener('click', function () { if (ED.on && !ED.drag && debounce('rdel', 250)) removeStop(); });
+  // dragging stops on the plan (pointer events; plain touch events on phones without them)
+  if (window.PointerEvent) {
+    el.mapBox.addEventListener('pointerdown', dragStart);
+    el.mapBox.addEventListener('pointermove', dragMove);
+    el.mapBox.addEventListener('pointerup', function (e) { dragEnd(e, false); });
+    el.mapBox.addEventListener('pointercancel', function (e) { dragEnd(e, true); });
+  } else {
+    const touch = function (e, fn, cancel) {
+      const tc = e.changedTouches && e.changedTouches[0];
+      if (!tc) return;
+      const ev = { pointerId: tc.identifier, clientX: tc.clientX, clientY: tc.clientY, pointerType: 'touch',
+        preventDefault: function () { if (e.cancelable) e.preventDefault(); } };
+      if (fn === dragEnd) dragEnd(ev, cancel); else fn(ev);
+    };
+    el.mapBox.addEventListener('touchstart', function (e) { touch(e, dragStart); }, { passive: false });
+    el.mapBox.addEventListener('touchmove', function (e) { touch(e, dragMove); }, { passive: false });
+    el.mapBox.addEventListener('touchend', function (e) { touch(e, dragEnd, false); });
+    el.mapBox.addEventListener('touchcancel', function (e) { touch(e, dragEnd, true); });
+  }
   el.rBack.addEventListener('click', function () { buzz(); stopEdit(); });
   function doJoin() {
     if (!debounce('join', 800)) return;
@@ -840,7 +1004,7 @@
   }
 
   // ------------------------------------------------------------------ HUD / screens
-  let uiDirty = true, lastUi = 0, ovKey = null, logKey = '', tickKey = '', cdMax = 1, jamMax = 1;
+  let uiDirty = true, lastUi = 0, ovKey = null, logKey = '', tickKey = '', cdMax = 1, jamMax = 1, lastMode = '';
   const pageStart = now();
 
   function fmtTime(ms) {
@@ -876,6 +1040,12 @@
     if (inGame && ph !== 'LOBBY') mode = hq ? 'hq' : otherHq ? 'spect' : 'join';
     if (ED.on) mode = 'route';
     setClassName(el.controls, 'm-' + mode + (mode === 'hq' && ph !== 'PLAYING' ? ' locked' : ''));
+    if (mode !== lastMode) { lastMode = mode; layoutDirty = true; }    // the planner's controls are taller: the plan resizes
+    // the planner is its own screen: its title, its corner panel, the room buttons off (CSS), no key
+    setText(el.brandTitle, ED.on ? 'Patrol Planner' : 'Security HQ');
+    setCls(el.mapBox, 'plan', ED.on);
+    setCls(el.panel, 'hidden', ED.on);
+    setCls(el.planPanel, 'hidden', !ED.on);
     if (mode === 'join') {
       setText(el.join2, t < joinBusyUntil ? 'JOINING...' : 'JOIN AS HQ');
       setCls(el.join2, 'busy', t < joinBusyUntil);
@@ -885,11 +1055,13 @@
     const chk = ED.on ? checkRoute(ED.pts) : null;
     if (mode === 'route') {
       const n = ED.pts.length;
-      if (chk.close >= 0) { hint = 'LEG ' + (chk.close + 1) + '\u2192' + ((chk.close + 1) % n + 1) + ' TOO SHORT \u00b7 SPREAD THEM OUT'; warn = true; }
-      else if (n < rule().min) hint = 'Tap the plan to add patrol points.';
-      else hint = 'Tap to add a point, tap a point to remove it.';
+      if (ED.drag && ED.drag.moved) hint = 'Let go to drop it there.';
+      else if (chk.over) { hint = NAME[chk.over] + ' HAS ' + chk.count[chk.over] + ' \u00b7 MAX ' + capOf(chk.over) + ' \u00b7 MOVE ONE OUT'; warn = true; }
+      else if (chk.close >= 0) { hint = 'STOPS ' + (chk.close + 1) + ' & ' + ((chk.close + 1) % n + 1) + ' TOO CLOSE \u00b7 DRAG ONE AWAY'; warn = true; }
+      else if (ED.sel >= 0) hint = 'Drag stop ' + (ED.sel + 1) + ' to move it, or remove it.';
+      else hint = 'Drag a stop to move it. Tap one to select it.';
     } else if (mode === 'hq') {
-      if (ph === 'PLAYING' && s.routeWait) hint = 'New route starts at his next point.';
+      if (ph === 'PLAYING' && s.routeWait) hint = 'New route starts at his next stop.';
       else if (ph === 'PLAYING') hint = 'Tap a room to send the guard there.';
       else if (ph === 'ESCAPE') { hint = 'THE THIEF IS RUNNING FOR THE EXIT'; warn = true; }
       else if (ph === 'READY') hint = 'Stand by.';
@@ -902,6 +1074,14 @@
       const esc = ph === 'ESCAPE';
       let left = ph === 'LOBBY' || ph === 'READY' ? (s.timeLimit || s.timeLeft || 0) : (s.timeLeft || 0) - el2;
       if (esc) left = (s.escapeLeft || 0) - el2;
+      if (ED.on) {
+        const st = ph === 'LOBBY' ? 'BEFORE THE ROUND' : ph === 'PAUSED' ? 'GAME PAUSED' : 'GAME RUNNING \u00b7 ' + fmtTime(left);
+        setText(el.planState, st);
+        setCls(el.planState, 'live', ph === 'PLAYING');
+        const R = rule();
+        setText(el.planRules, R.min + '\u2013' + R.max + ' STOPS \u00b7 ' + capOf('corridor') + ' A ROOM \u00b7 ' + capOf('vault') +
+          ' IN THE VAULT \u00b7 RED = TOO CLOSE');
+      }
       setText(el.timeLbl, esc ? 'ESCAPE' : 'TIME LEFT');
       setText(el.timeVal, fmtTime(left));
       setCls(el.panel, 'esc', esc);
@@ -943,8 +1123,10 @@
       if (ED.on) {
         const cap = rule().cap && rule().cap[room] !== undefined ? +rule().cap[room] : 2, have = chk.count[room] || 0;
         setText(r.quota, have + '/' + cap);
+        setText(r.qnote, have > cap ? 'OVER' : 'FULL');
         setCls(r.b, 'full', have >= cap);
-      } else setCls(r.b, 'full', false);
+        setCls(r.b, 'over', have > cap);
+      } else { setCls(r.b, 'full', false); setCls(r.b, 'over', false); }
       setCls(r.b, 'repeat', repLeft > 0);
       setCls(r.b, 'poor', power < cost);
       setCls(r.b, 'locked', ph !== 'PLAYING');
@@ -975,13 +1157,14 @@
 
       const rc = Math.max(0, (+s.routeCooldown || 0) - el2), rmax = +rule().cooldown || 10000;
       setClassName(el.rte, 'ctl' + (rc > 0 ? ' cool' : s.routeWait ? ' wait' : ''));
-      setText(el.rteSub, rc > 0 ? 'READY IN ' + secs(rc) : s.routeWait ? 'AT NEXT POINT' : s.routeCustom ? 'YOUR ROUTE' : 'EDIT PATROL');
+      setText(el.rteSub, rc > 0 ? 'READY IN ' + secs(rc) : s.routeWait ? 'AT NEXT STOP' : s.routeCustom ? 'YOUR ROUTE' : 'PLAN PATROL');
       setWidth(el.rteFill, rc > 0 ? rc / rmax : 0);
     }
     if (mode === 'route') {
       const rc = ph === 'LOBBY' ? 0 : Math.max(0, (+s.routeCooldown || 0) - el2), n = ED.pts.length;
-      let sub = n + (n === 1 ? ' POINT' : ' POINTS'), bad = false;
-      if (chk.msg === 'TOO SHORT') { sub = 'NEED ' + rule().min + ' POINTS'; bad = true; }
+      let sub = n + (n === 1 ? ' STOP' : ' STOPS'), bad = false;
+      if (chk.msg === 'TOO SHORT') { sub = 'NEED ' + rule().min + ' STOPS'; bad = true; }
+      else if (chk.over) { sub = NAME[chk.over] + ' ' + chk.count[chk.over] + '/' + capOf(chk.over); bad = true; }
       else if (chk.msg) { sub = chk.msg; bad = true; }
       else if (ph === 'PAUSED') { sub = 'GAME PAUSED'; bad = true; }
       else if (rc > 0) { sub = 'READY IN ' + secs(rc); bad = true; }
@@ -990,6 +1173,11 @@
       const isDef = routeStr(ED.pts) === routeStr(defaultRoute());
       setCls(el.rDef, 'poor', isDef);
       setText(el.rDefSub, isDef ? 'ALREADY' : 'START OVER');
+      const sel = ED.sel >= 0 && ED.sel < n ? ED.sel : -1;
+      setCls(el.rAdd, 'poor', n >= rule().max);
+      setText(el.rAddSub, n >= rule().max ? 'ROUTE FULL' : sel >= 0 ? 'AFTER STOP ' + (sel + 1) : 'AFTER STOP ' + n);
+      setCls(el.rDel, 'poor', sel < 0 || n <= rule().min);
+      setText(el.rDelSub, sel < 0 ? 'TAP A STOP' : n <= rule().min ? 'NEED ' + rule().min : 'STOP ' + (sel + 1));
     }
 
     // toast
@@ -1018,8 +1206,8 @@
         '<span>The guard goes there and looks around. Twice the cost if you send him to the same room again soon.</span></li>' +
       '<li><i></i><b>JAM</b>' + cost(c.jam || 35) + '<span>Scrambles the vibration on the thief\'s safe for a few seconds.</span></li>' +
       '<li><i></i><b>IGNORE</b>' + cost(c.ignore || 10) + '<span>Calls the guard back when he walks off to check a noise.</span></li>' +
-      '<li><i></i><b>ROUTE</b><em>FREE</em><span>Redraw his patrol: 2 points a room, 1 in the vault, spaced apart. In play, once every ' +
-        Math.round((+rule().cooldown || 10000) / 1000) + ' s.</span></li>' +
+      '<li><i></i><b>ROUTE</b><em>FREE</em><span>Plan his patrol on its own screen: drag the stops, add or remove one. ' +
+        '2 a room, 1 in the vault, spaced apart. In play, once every ' + Math.round((+rule().cooldown || 10000) / 1000) + ' s.</span></li>' +
       '<li><i></i><b>POWER</b><span>Refills only while the guard patrols from room to room.</span></li></ul>' +
       '<p class="fog">You never see the thief: only noises, and the moments the guard spots them.</p>';
   }
@@ -1064,7 +1252,7 @@
           '<p class="status"><i></i>CONNECTED</p>' +
           '<p class="lead">Waiting for the thief to press START on the board.</p>' +
           '<button class="bigbtn" type="button" data-act="route">PLAN THE PATROL</button>' +
-          '<p class="small route">' + (custom ? 'YOUR ROUTE' : 'STANDARD ROUTE') + '<i class="dia"></i>' + n + ' POINTS</p>' +
+          '<p class="small route">' + (custom ? 'YOUR ROUTE' : 'STANDARD ROUTE') + '<i class="dia"></i>' + n + ' STOPS</p>' +
           helpList() +
           '<button class="linkbtn" type="button" data-act="leave">LEAVE</button>';
         break;
@@ -1281,7 +1469,8 @@
     if (el.overlay.className === '') drawnGen = -1;
     else {
       const live = !!(S && MAP && GAME[S.phase] && S.phase !== 'LOBBY');
-      const rk = MAP ? (ED.on ? 'e' + routeStr(ED.pts) : routeStr(currentRoute())) : '';
+      const rk = MAP ? (ED.on ? 'e' + routeStr(ED.pts) + '|' + ED.sel + '|' + (ED.drag ? (ED.drag.moved ? 'm' : 'd') + ED.drag.bad : '')
+        : routeStr(currentRoute())) : '';
       if (live || drewLive || drawnGen !== staticGen || rk !== drawnRoute) { draw(t); drawnGen = staticGen; drewLive = live; drawnRoute = rk; }
     }
   }
