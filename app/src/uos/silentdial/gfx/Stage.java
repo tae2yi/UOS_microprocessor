@@ -397,7 +397,7 @@ final class Stage {
                     : lastCover >= 1 && sm > 1200;
             if (quiet) {
                 endLoaded |= 1 << shot + 1;
-                if (!p.has(n.image)) p.has(n.fallback);
+                if (!p.prefetch(n.image)) p.prefetch(n.fallback);
             }
             return;
         }
@@ -405,7 +405,7 @@ final class Stage {
         Cut[] shots = introCuts(s.map || demoHover);
         if (preloaded >= shots.length) return;
         Cut sh = shots[preloaded++];
-        if (!p.has(sh.image)) p.has(sh.fallback);
+        if (!p.prefetch(sh.image)) p.prefetch(sh.fallback);   // 배경 스레드에서 디코드 (예전엔 렌더 스레드에서 한 장에 0.6초씩 멈춤)
     }
 
     /** 글자 층 위에 그림: 검정에서 밝아지기, 번쩍임, 컷신 진행 막대. */

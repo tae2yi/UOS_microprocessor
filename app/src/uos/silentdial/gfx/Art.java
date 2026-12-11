@@ -45,6 +45,31 @@ final class Art {
         }
     }
 
+    /**
+     * reuse 비트맵의 메모리에 디코드 (Decoder: 그림마다 7.5MB를 새로 잡아 GC가 모든 스레드를 멈추지 않게). 늘 ARGB_8888, 바꿀 수 있는 비트맵.
+     * reuse가 없거나 작으면 새로 잡는다 (부르는 쪽이 그것을 다음 reuse로). 없는 그림이면 null.
+     */
+    static Bitmap loadInto(AssetManager am, String name, int sample, Bitmap reuse) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inScaled = false;
+        o.inSampleSize = sample;
+        o.inMutable = true;
+        o.inBitmap = reuse != null && !reuse.isRecycled() ? reuse : null;
+        for (int tries = 0; tries < 2; tries++) {
+            try {
+                InputStream in = am.open("art/" + name + ".png");
+                try { return BitmapFactory.decodeStream(in, null, o); }
+                finally { in.close(); }
+            } catch (IllegalArgumentException e) {   // reuse보다 큰 그림: 새로 잡아 다시
+                if (o.inBitmap == null) return null;
+                o.inBitmap = null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
     static Bitmap or(AssetManager am, String name, Bitmap fallback) {
         Bitmap b = load(am, name);
         return b != null ? b : fallback;

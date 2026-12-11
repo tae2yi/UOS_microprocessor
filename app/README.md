@@ -86,6 +86,15 @@ sh app/build.sh           # app/silentdial.apk
 sh app/build.sh install   # 빌드 후 adb install -r, 실행
 ```
 
+**보드에 설치가 `INSTALL_FAILED_INSUFFICIENT_STORAGE`로 실패할 때** (실습실 공용 보드라 `/data` 여유가 300MB 안팎, apk는 약 110MB): `-r`로 바꿔 끼우려면 옛 apk와 새 apk가 같이 있어야 해서 모자랍니다. 지우고 설치하면 됩니다 (앱 데이터는 cache뿐. 랭킹은 EEPROM, 진동 조정은 `/sdcard`). 실패한 `adb install`은 `/data/local/tmp/silentdial.apk`를 남기고, 런처·구글 검색이 지운 apk를 열어 둔 채라 공간이 안 풀릴 수 있으니 그것도 정리합니다.
+
+```bash
+adb shell rm -f /data/local/tmp/silentdial.apk
+adb uninstall uos.silentdial
+adb shell 'for p in /proc/[0-9]*; do ls -l $p/fd 2>/dev/null | grep -q "silentdial.*apk (deleted)" && kill ${p#/proc/}; done'   # 지운 apk를 쥔 프로세스(런처 등) 다시 시작
+adb push app/silentdial.apk /cache/sd.apk && adb shell pm install /cache/sd.apk && adb shell rm /cache/sd.apk   # /cache 파티션(250MB)을 거쳐 설치
+```
+
 필요: JDK 11, SDK `platforms/android-19`, build-tools 33, NDK r25 (r26부터 API 19 미지원). `art/render/*.png`가 있으면 `tools/check_assets.py`를 통과해야 apk에 들어갑니다. 좌표표 `art/map/*.csv`, `art/inspect/inspect.csv`는 `assets/map/`으로 들어갑니다.
 
 보드 없이 확인할 때는 Android-x86 4.4 VM(`~/Documents/UTM/ubuntu20/AVD`의 `Start KitKat API 19.command` → `Connect KitKat ADB.command`)에 설치합니다. VM은 x86이라 JNI 라이브러리가 안 올라가고 GLES 2.0이 없어서, **장치 없이 Canvas 렌더러로 화면만** 돕니다.
@@ -136,8 +145,9 @@ src/uos/silentdial/
     EndingFx             엔딩 컷 (영상 장면의 자막, 편지 장면의 글 써지기. 영상을 못 틀면 정지 그림)
     IntroMovie           인트로·엔딩 영상 공용 (MediaPlayer → SurfaceTexture → GL). 난이도 화면에서 미리 준비하고, 처음 틀 때와 장면을 넘길 때는
                          Stage가 검게 덮고(소리도 줄임) 탐색한 뒤 새 장면의 프레임이 올라오면 걷는다 (API 26+는 정확한 위치로 탐색)
-    Overlay, Fonts       영어 글자 층 (그림에 글자를 굽지 않음, 내용이 바뀔 때만 다시 올림)
+    Overlay, Fonts       영어 글자 층 (그림에 글자를 굽지 않음, 내용이 바뀔 때만 다시 그리고 바뀐 줄만 올림)
     Art                  art/render PNG, 없으면 같은 규격으로 대신 그림
+    Decoder              PNG 디코드 스레드 (렌더 스레드는 미리 부탁하고, 다 된 것을 프레임마다 띠 몇 줄씩 올림)
   sfx/                   안드로이드 스피커 소리 (보드 피에조와 따로, 아래 "소리")
     Mix, Cue             크기·박자 상수, 소리 이름표 (순수 Java)
     AudioDirector        OutputCmd + RenderSnapshot 변화 → 어떤 소리를 언제 (순수 Java, PC 테스트 대상)
@@ -171,9 +181,40 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 | `GFX_AMBIENT_HALF` | true | `_a`를 절반 해상도로 올림 (방마다 약 1.9MB) |
 | `GFX_GRAIN` | true | 필름 잡음 |
 | `GFX_DARK_RADIUS_M`, `GFX_DARK_FAR`, `GFX_DARK_FADE_MS` | 1.4, 0.04, 320 | 손전등을 껐을 때 보이는 발 둘레 반지름(m), 그 밖에 남기는 밤 빛의 비율, 켬↔끔 전환 시간(ms) |
-| `GFX_AUTO_FALLBACK`, `GFX_SLOW_FRAME_MS` | true, 24 | 맵 프레임의 70%가 24ms보다 느린 구간(2초)이 세 번 이어지면 그림자를 원기둥 식으로 낮춤. 낮춰도 20% 넘게 빨라지지 않으면 되돌림 |
+| `GFX_AUTO_FALLBACK`, `GFX_SLOW_FRAME_MS` | true, 34 | 맵 프레임의 70%가 34ms(30fps)보다 느린 구간(2초)이 세 번 이어지면 그림자를 원기둥 식으로 낮춤. 낮춰도 20% 넘게 빨라지지 않으면 되돌림. 낮출 때 쓰는 셰이더는 시작할 때 미리 만듦 |
 
 - **프레임 시간·드로우콜 보기**: `adb shell setprop log.tag.SilentDialFps DEBUG` 뒤 `adb logcat -s SilentDialFps SilentDial` (2초마다 fps, 프레임 ms, 렌더 스레드 ms, 드로우콜 수, 그림자 방식, GL 오류). 끄려면 `INFO`로.
+- **패스별 GPU 시간 보기**: `adb shell setprop log.tag.SilentDialGpu DEBUG` → 2초마다 `gpu ms/frame (map): pre color normal depth shadow light marks hud text front`. 패스 끝마다 `glFinish`로 기다려 재므로 켜 두면 전체가 느려지고, 화면 버퍼 안에서 끊어 재는 뒤쪽 항목(marks·hud·text)은 렌더 패스를 쪼개는 비용 때문에 부풀려집니다. 비율과 앞뒤 비교로만 보세요. GPU가 느슨해지면 DVFS가 클럭을 내리므로 잴 때만 `adb shell "echo 543 > /sys/devices/11800000.mali/dvfs_min_lock"`로 고정하고 끝나면 `echo 0`으로 풉니다.
+
+### 보드 성능 (HBE-SM9 = Exynos 5422, Mali-T628 MP6 543MHz, 800×1280)
+
+맵 화면은 GPU가 병목입니다 (렌더 스레드 CPU는 프레임당 약 9ms). 화소가 100만 개라 빛·합성 패스의 화소 셰이더 비용이 프레임을 정합니다.
+
+| 맵 프레임 (DEMO 시작 장면) | 빛 패스 | 프레임 |
+|---|---|---|
+| 처음 (highp, 모든 효과를 모든 화소에서) | 약 65ms | 12.5fps |
+| 지금 (mediump + 효과가 닿는 화소에서만) | 약 15ms | 36~40fps |
+
+빛 셰이더(`Shaders.light`)를 고칠 때 지킬 것:
+- **mediump로 계산** (Mali Midgard에서 highp의 두 배 빠름). 위치 P만 highp로 되살린 뒤 mediump로 내려 씁니다. 깊이 풀기(`zdec`)와 방 밖 격자는 highp.
+- **효과는 닿는 화소에서만**: 손전등 원뿔·경비원 원뿔·시야·물건 고리·빛줄기·렌즈 번짐·캐릭터(테두리 빛, 발밑 밤 빛)는 `if`로 범위 밖을 건너뜁니다. Midgard는 화소마다 따로 분기하므로(GPU 묶음 분기가 아님) 손해가 거의 없습니다.
+- **화소마다 일차인 값은 정점 셰이더에서** (`VS_L`의 vT·vA·vS·vN·vP), **프레임 상수는 CPU에서** (시간 위상 `uPh`는 2π로 접어 넘김: mediump `sin`이 큰 각도에서 틀어지므로), 비네트 모양은 64×64 텍스처 `uVig`.
+- 원래 셰이더와 화면을 비교하면 평균 화소 차이 약 2.6/255 (필름 잡음·캐릭터 움직임 포함)로 눈으로는 구분되지 않습니다.
+
+**끊김 (렌더 스레드를 멈추던 것)**: 보드 CPU(Cortex-A7)에서는 아래가 한 번에 수십~수백 ms라 화면이 멈췄습니다. 지금은 모두 렌더 스레드 밖이거나 나눠서 합니다.
+
+| 일 | 예전 | 지금 |
+|---|---|---|
+| 앱 시작 (방 그림 16장 디코드·올리기) | 검은 화면 약 11초 | 타이틀까지 약 4초, 방 그림은 타이틀 동안 배경에서 |
+| 타이틀에서 START·DEMO를 가리킴 (인트로 그림 8장, 1080×1728) | 약 4초 동안 1.5fps | 50~60fps |
+| 영상 준비 / 정지 (MediaPlayer `setDataSource` / `release`) | 0.1초 / 0.2초 멈춤 | 영상 스레드 (`IntroMovie`) |
+| 물건을 처음 조사 (확대 그림 디코드) | 0.3~0.6초 멈춤 | 가까이 가면 미리 (`MapScene.prefetchNear`) |
+| 그림 디코드마다 7.5MB 새로 잡기 → Dalvik GC가 모든 스레드를 13~19ms씩 멈춤 | 0.6초마다 2~3번 | 디코드는 같은 비트맵에(`inBitmap`), 바이트는 같은 버퍼에 |
+| 글자 층 다시 올리기 (자막 타이핑·카운트다운 동안 매 프레임) | 4MB 통째로 8~15ms | 바뀐 줄만, 텍스처 둘을 번갈아 5~6ms. 화면 전체를 덮는 어둡게(`screenDim`)는 GL 사각형으로 |
+
+- **그림 불러오기**: `Painter.prefetch(이름)`으로 미리 부탁하면 `Decoder` 스레드가 디코드해 두고, 렌더 스레드는 프레임마다 0.5MB씩(`STRIP_BYTES`) 텍스처에 올립니다 (7.5MB 그림의 텍스처 자리 잡기 약 20ms + 띠마다 1~3ms). 다 올리기 전에 그 그림이 필요해지면 그 자리에서 마저 올리고, 부탁하지 않았던 그림은 예전처럼 그 자리에서 디코드합니다. 새로 보이는 큰 그림을 넣을 때는 보이기 전에 `prefetch`를 부를 곳을 정하세요.
+- **글자 층**: `Overlay.BandCanvas`가 그린 것의 세로 범위를 모읍니다. Overlay에서 새 Canvas 그리기 함수를 쓰게 되면 `BandCanvas`에도 넣어야 그 줄이 올라갑니다 (안 넣으면 화면에 안 바뀌어 보임).
+- **느린 프레임 보기**: `SilentDialFps` 태그를 DEBUG로 켜면 60ms가 넘는 프레임마다 `slow frame N ms: upload … before scene … scene … preload … rest …`를 냅니다. 2초마다 줄에는 글자 층을 다시 그린 횟수와 그리기·올리기 시간도 나옵니다.
 - 에뮬레이터에서 걷기: `adb shell input keyevent --duration 1500 KEYCODE_DPAD_UP` (누르고 있기가 되는 버전일 때).
 
 ## 소리

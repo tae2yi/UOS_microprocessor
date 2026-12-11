@@ -194,7 +194,7 @@ public final class GameConfig {
     public static final boolean GFX_AMBIENT_HALF = true;  // 밤 빛 그림(_a)을 절반 해상도로 올림 (방마다 약 1.9MB)
     public static final boolean GFX_GRAIN = true;         // 필름 잡음
     public static final boolean GFX_AUTO_FALLBACK = true; // 맵 프레임의 70%가 GFX_SLOW_FRAME_MS보다 느리면 그림자를 예전 식으로
-    public static final int GFX_SLOW_FRAME_MS = 24;
+    public static final int GFX_SLOW_FRAME_MS = 34;       // 30fps 아래. 보드(Mali-T628)에서 맵은 약 25ms라 평소엔 안 낮춤 (그림자 패스는 그중 약 2ms)
     // 손전등을 껐을 때: 발 둘레 이 반지름(m) 안만 밤 빛이 보이고 (가장자리로 부드럽게), 그 밖은 밤 빛의 GFX_DARK_FAR배만 남김
     public static final float GFX_DARK_RADIUS_M = 1.4f;
     public static final float GFX_DARK_FAR = 0.04f;
