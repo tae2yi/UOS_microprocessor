@@ -24,6 +24,7 @@ import uos.silentdial.gfx.CanvasView;
 import uos.silentdial.gfx.SceneRenderer;
 import uos.silentdial.hw.Hub;
 import uos.silentdial.hw.Native;
+import uos.silentdial.net.NetServer;
 import uos.silentdial.sfx.GameAudio;
 
 /**
@@ -38,6 +39,7 @@ import uos.silentdial.sfx.GameAudio;
 public class MainActivity extends Activity implements SceneRenderer.Source, GameAudio.Source {
     private Hub hub;
     private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조와 따로)
+    private NetServer net;             // 관제실 대전 웹서버 (맵 데이터가 있을 때만, docs/multiplayer.md §5)
     private GLSurfaceView view;        // OpenGL ES 2.0 (보드 Mali-T628)
     private SceneRenderer renderer;
     private CanvasView canvas;         // GLES 2.0이 없을 때 (Android-x86 VM 등)
@@ -72,6 +74,11 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         hub.setOutputTap(audio);
         hub.start();
         audio.start();
+        // 관제실 대전: 폰 브라우저가 붙을 웹서버 (타이틀 VERSUS는 맵 버전만). 실패해도 게임은 그대로 (LOBBY에 NO NETWORK)
+        if (map != null) {
+            try { net = new NetServer(hub, getAssets()); net.start(); }
+            catch (Throwable t) { android.util.Log.w("SilentDial", "versus server not started: " + t); net = null; }
+        }
 
         String msg = (!Native.LOADED ? "No device library: screen only (keyboard / touch)"
                 : "Board devices " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas renderer" : "");
@@ -146,7 +153,10 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         super.onPause();
     }
 
-    @Override protected void onDestroy() { hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (net != null) net.stop();
+        hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy();
+    }
 
     // ------------------------------------------------------------------
     // 키보드 (에뮬레이터, USB 키보드)

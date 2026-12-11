@@ -71,7 +71,7 @@ final class MapTest {
         void startMap(Difficulty d) {
             tick();
             eq(Phase.TITLE, s().phase, "title");
-            eq(4, s().titleMenu.length, "map title has DEMO");
+            eq(5, s().titleMenu.length, "map title has DEMO and VERSUS");
             press(BTN_CENTER);   // START = 맵 버전
             eq(Phase.DIFFICULTY, s().phase, "difficulty");
             check(s().map, "map flag");
@@ -1228,7 +1228,7 @@ final class MapTest {
     static void titleMenuHasDemo() throws Exception {
         MapRig r = new MapRig(2);
         r.tick();
-        eq("[START, DEMO, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(r.s().titleMenu), "map title");
+        eq("[START, DEMO, VERSUS, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(r.s().titleMenu), "map title");
         GameEngine noMap = new GameEngine(r, null, 1, null);
         noMap.handle(GameEvent.tick(100));
         eq("[START, HOW TO PLAY, RECORDS]", java.util.Arrays.toString(noMap.snapshot().titleMenu), "no map data: no DEMO");

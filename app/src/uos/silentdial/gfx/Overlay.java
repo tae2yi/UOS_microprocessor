@@ -18,6 +18,7 @@ import uos.silentdial.core.Types.Difficulty;
 import uos.silentdial.core.Types.Mode;
 import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
+import uos.silentdial.core.VsState;
 
 /**
  * 글자 층 800×1280 (화면 글은 영어, game-schema §1 규칙 7). 그림에 글자를 굽지 않는 계약(contract §2)에 따라
@@ -133,6 +134,7 @@ final class Overlay {
                     k(s.mode == Mode.INSPECT ? (s.breathWaitMs + 999) / 1000 : 0);
                     k(s.keypadEntered == null ? -1 : s.keypadEntered.length);
                     k(s.escape ? (s.escapeLeftMs + 999) / 1000 : -1);
+                    if (s.versus) { k(s.vs == null ? -1 : s.vs.link); k(s.vsHq); k((s.vsJamLeftMs + 999) / 1000); }   // 관제실 대전
                     if (s.mainSafe) {   // 메인 금고 4단계: 단계·철사·드릴 상태가 바뀔 때만 (게이지는 Safe3DHud가 사각형으로)
                         k(s.safeStage); k(s.wireIndex); k(s.relockOpen); k(s.safeStage == uos.silentdial.core.Types.SafeStage.PICK && Safe3DHud.pickPrompt(s)); k(s.wireCount); k(s.drillOn ? s.drillBand : 9); k(s.drillLocked); k(s.glassBreaks); k(s.brushCount > 0);
                         k(s.safeStage == uos.silentdial.core.Types.SafeStage.BLOW ? (s.breathWaitMs + 999) / 1000 : 0);
@@ -142,9 +144,12 @@ final class Overlay {
                 break;
             case RESULT:
                 k(s.outcome); k(s.score); k(s.rankEntry); k(s.initials); k(s.currentLetter); k(s.ranking.size());
-                k(s.hintsUsed); k(s.hintsTotal); k(s.difficulty); k(s.demo);
+                k(s.hintsUsed); k(s.hintsTotal); k(s.difficulty); k(s.demo); k(s.versus);
                 break;
             case RANKING: k(s.ranking.size()); break;
+            case LOBBY:   // 주소·관제사 상태가 바뀔 때만
+                if (s.vs == null) k(-5); else { k(s.vs.link); k(s.vs.ip); k(s.vs.port); }
+                break;
             default: break;
         }
         if (s.presentation) { k(s.led); k(s.fnd); k(s.lcd1); k(s.lcd2); k(s.lightCovered); }
@@ -177,9 +182,127 @@ final class Overlay {
                 break;
             case PAUSED: drawPaused(); break;
             case RESULT: drawResult(s); break;
+            case LOBBY: drawLobby(s); break;
             default: break;
         }
         if (s.presentation) drawMirror(s);
+    }
+
+    // ------------------------------------------------------------------
+    // 관제실 대전 (VERSUS, docs/multiplayer.md §3·§4.5·§4.6)
+    // ------------------------------------------------------------------
+
+    private static final int GREEN = 0xff7fe09a, RADIO_INK = 0xff9fe870;
+
+    /**
+     * LOBBY: 관제사 폰이 열 주소를 크게, 관제사 상태 (기다림 / 접속 / LOST). 서버가 없거나(link 0) 와이파이 주소가 없으면 NO NETWORK.
+     * 가운데 = 시작 (관제사가 접속해 있을 때만 엔진이 받음), 왼쪽 = 타이틀.
+     */
+    private void drawLobby(RenderSnapshot s) {
+        header("Control Room", "VERSUS", 250);
+        int min = uos.silentdial.core.GameConfig.VS_TIME_SEC / 60;
+        text("THIEF ON THE BOARD   ·   HQ ON A PHONE   ·   " + min + " MIN", 400, 340, condSemi, 21, DIM, Paint.Align.CENTER, 4, false);
+
+        VsState v = s.vs;
+        int link = v == null ? VsState.LINK_NONE : v.link;
+        boolean server = link != VsState.LINK_NONE && v.port != 0, addr = server && v.ip != 0;
+
+        lobbyStep(1, "JOIN THE SAME WI-FI OR PHONE HOTSPOT", 448);
+        lobbyStep(2, "OPEN THIS ADDRESS IN THE PHONE BROWSER", 528);
+        card(60, 558, 740, 758);
+        if (addr) {
+            text("http://", 400, 614, mono, 26, DIM, Paint.Align.CENTER, 2, false);
+            drawAddress(VsState.ipString(v.ip), ":" + v.port, 712);
+        } else {
+            text("NO NETWORK", 400, 652, condSemi, 54, RED, Paint.Align.CENTER, 12, true);
+            text("Connect the board to Wi-Fi or a phone hotspot.", 400, 704, serifIt, 30, INK, Paint.Align.CENTER, 0, false);
+            if (server) text("USB TEST:  ADB FORWARD TCP:18080 TCP:" + v.port, 400, 740, condSemi, 18, DIM, Paint.Align.CENTER, 3, false);
+        }
+
+        lobbyStep(3, "WAIT FOR HQ, THEN START", 838);
+        String st, hint;
+        int col;
+        switch (link) {
+            case VsState.LINK_CONNECTED: st = "HQ CONNECTED"; col = GREEN; hint = "Press CENTER to start the night."; break;
+            case VsState.LINK_LOST: st = "HQ LOST"; col = RED; hint = "The phone stopped answering. Waiting for it."; break;
+            case VsState.LINK_WAITING: st = "WAITING FOR HQ"; col = BRASS; hint = "On the phone, tap JOIN AS HQ."; break;
+            default: st = "NO HQ"; col = DIM; hint = null; break;
+        }
+        tp.setTypeface(condSemi); tp.setTextSize(40);
+        float w = tracked(tp, st, 8);
+        float x0 = 400 - (w + 42) / 2;
+        statusDot(x0 + 11, 916, 11, col, link == VsState.LINK_CONNECTED);
+        text(st, x0 + 42, 930, condSemi, 40, col, Paint.Align.LEFT, 8, true);
+        if (hint != null) text(hint, 400, 990, serifIt, 32, 0xddeae4d6, Paint.Align.CENTER, 0, true);
+
+        if (link == VsState.LINK_CONNECTED) footer(1200, "center", "START", "left", "BACK");
+        else footer(1200, "left", "BACK");
+    }
+
+    /** LOBBY 단계 줄: 금색 번호 마름모 + 글. */
+    private void lobbyStep(int n, String t, float y) {
+        tp.setTypeface(condSemi); tp.setTextSize(22);
+        float w = tracked(tp, t, 5) + 40;
+        float x = 400 - w / 2;
+        diamond(x + 12, y - 8, 13, BRASS);
+        text(String.valueOf(n), x + 12, y, condSemi, 20, 0xff14110c, Paint.Align.CENTER, 0, false);
+        text(t, x + 40, y, condSemi, 22, INK, Paint.Align.LEFT, 5, false);
+    }
+
+    /** 주소 한 줄 (IP는 흰 글, 포트는 금색). 판 안(640px)에 들어가게 크기를 맞춘다. */
+    private void drawAddress(String host, String port, float y) {
+        float size = 66;
+        tp.setTypeface(mono); tp.setTextSize(size);
+        float w = tp.measureText(host) + tp.measureText(port);
+        if (w > 640) { size *= 640 / w; tp.setTextSize(size); w = tp.measureText(host) + tp.measureText(port); }
+        float x = 400 - w / 2;
+        float hw = text(host, x, y, mono, size, INK, Paint.Align.LEFT, 0, true);
+        text(port, x + hw, y, mono, size, BRASS, Paint.Align.LEFT, 0, true);
+    }
+
+    /** 상태 점: 접속이면 꽉 찬 점 + 은은한 빛, 아니면 테두리만. */
+    private void statusDot(float cx, float cy, float r, int argb, boolean solid) {
+        if (solid) {
+            fill.setColor((0x40 << 24) | (argb & 0xffffff));
+            c.drawCircle(cx, cy, r * 1.9f, fill);
+            fill.setColor(argb);
+            c.drawCircle(cx, cy, r, fill);
+        } else {
+            stroke.setStrokeWidth(2.5f); stroke.setColor(argb);
+            c.drawCircle(cx, cy, r - 1, stroke);
+        }
+    }
+
+    /**
+     * 대전 판 위쪽 띠 아래: 왼쪽 관제사 연결 (HQ ONLINE / HQ OFFLINE), 오른쪽 진동 교란 남은 초.
+     * 무전 도청에 성공하면(vsHq) 맵 화면 아래에 무전 기록처럼 최근 지시.
+     */
+    private void drawVersusHud(RenderSnapshot s) {
+        if (s.mode == Mode.OPENING) return;   // 열림 연출 동안은 HUD 띠도 없음
+        float oy = s.presentation ? 150 : 0;
+        int link = s.vs == null ? VsState.LINK_NONE : s.vs.link;
+        String t = link == VsState.LINK_CONNECTED ? "HQ ONLINE" : link == VsState.LINK_LOST ? "HQ OFFLINE" : "NO HQ";
+        int col = link == VsState.LINK_CONNECTED ? GREEN : link == VsState.LINK_LOST ? RED : DIM;
+        statusDot(43, oy + 140, 6, col, link == VsState.LINK_CONNECTED);
+        text(t, 58, oy + 147, condSemi, 19, col, Paint.Align.LEFT, 4, true);
+        if (s.vsJamLeftMs > 0) {
+            long sec = (s.vsJamLeftMs + 999) / 1000;
+            text("JAMMED  " + sec + "s", 712, oy + 147, condSemi, 22, RED, Paint.Align.RIGHT, 6, true);
+        }
+        if (s.vsHq != null && s.mode == Mode.MAP) {
+            float o = s.presentation ? -190 : 0;   // 발표 모드: 아래 터치 버튼 위로
+            RectF r = new RectF(60, 1108 + o, 740, 1222 + o);
+            fill.setColor(0xe60b0d0f);
+            c.drawRoundRect(r, 18, 18, fill);
+            stroke.setStrokeWidth(1.5f); stroke.setColor(0x80d4a85a);
+            c.drawRoundRect(r, 18, 18, stroke);
+            fill.setColor(RED);
+            c.drawCircle(96, 1140 + o, 5, fill);
+            text("RADIO INTERCEPT", 112, 1147 + o, condSemi, 19, BRASS, Paint.Align.LEFT, 6, false);
+            tp.setTypeface(mono); tp.setTextSize(36);
+            float size = Math.min(36, 36 * 620 / Math.max(1f, tp.measureText(s.vsHq)));
+            text(s.vsHq, 92, 1198 + o, mono, size, RADIO_INK, Paint.Align.LEFT, 0, true);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -198,7 +321,7 @@ final class Overlay {
         else text("Silent Dial", 400, 220, serif, 96, INK, Paint.Align.CENTER, 2, true);
         text("Open it by feel.", 400, 300, serifIt, 36, 0xeed4a85a, Paint.Align.CENTER, 1, true);
         if (s.presentation) text("PRESENTATION MODE", 400, 340, condSemi, 22, BRASS, Paint.Align.CENTER, 6, false);
-        scrim(860, 1280);
+        scrim(s.titleMenu != null && s.titleMenu.length > 4 ? 800 : 860, 1280);   // 5줄(VERSUS 포함)이면 그늘을 조금 위부터
         String[] menu = s.titleMenu;
         if (menu == null) return;
         glow(hiY - 12, 46);
@@ -453,6 +576,7 @@ final class Overlay {
             c.drawRoundRect(r, 26, 26, stroke);
             text(toast, 400, y, condMed, 30, (a << 24) | (INK & 0xffffff), Paint.Align.CENTER, 1, false);
         }
+        if (s.versus) drawVersusHud(s);
         pauseMark(s);
     }
 
@@ -576,7 +700,10 @@ final class Overlay {
         String head = clear ? (s.map ? "You got out with the ledger" : "You kept the ledger safe")
                 : s.outcome == Outcome.CAUGHT ? "Caught. The ledger is lost" : "Dawn. The wreckers are here";
         String tag = clear ? "CLEAR" : s.outcome == Outcome.CAUGHT ? "CAUGHT" : "OUT OF TIME";
-        text(tag, 400, 202, condSemi, 24, clear ? BRASS : RED, Paint.Align.CENTER, 10, true);
+        if (s.versus) {   // 관제실 대전: 누가 이겼는지 한 줄 (탈출 = 도둑, 잡힘·시간 초과 = 관제사)
+            text(clear ? "THIEF WINS" : "HQ WINS", 400, 150, condSemi, 46, clear ? BRASS : RED, Paint.Align.CENTER, 14, true);
+            text(tag, 400, 204, condSemi, 22, 0xffb7b1a5, Paint.Align.CENTER, 10, true);
+        } else text(tag, 400, 202, condSemi, 24, clear ? BRASS : RED, Paint.Align.CENTER, 10, true);
         text(head, 400, 268, serif, 52, INK, Paint.Align.CENTER, 0, true);
         ornament(400, 306, 160);
 
@@ -621,7 +748,7 @@ final class Overlay {
 
     /** 점수 아래 한 줄: 난이도 · 찾은 단서 (맵 버전) 또는 SAFES ONLY. */
     private static String resultDetail(RenderSnapshot s) {
-        String lv = s.demo ? "DEMO" : s.difficulty != null ? s.difficulty.name() : "";
+        String lv = s.demo ? "DEMO" : s.versus ? "VERSUS" : s.difficulty != null ? s.difficulty.name() : "";
         String more = !s.map ? "SAFES ONLY" : s.hintsTotal > 0 ? "CLUES " + s.hintsUsed + " / " + s.hintsTotal : "";
         return lv.isEmpty() || more.isEmpty() ? lv + more : lv + "  ·  " + more;
     }

@@ -39,6 +39,9 @@ public final class MapGuard {
     private long lookUntilMs, lookStartMs, lastSeenMs;
     private float lookBaseDeg, lastSeenX, lastSeenY; private String lastSeenRoom;
     private boolean seeing, heard, watching, violated, lightSeen;
+    private boolean ordered;        // 관제사 지시로 가는 중 (대전, order): INVESTIGATE → LOOK 동안. 아이콘 없음
+    private boolean byNoise;        // 지금의 INVESTIGATE·LOOK이 소음을 듣고 간 것 (빛·도둑·지시가 아님): 대전 '무시해'
+    private String arrivedRoom;     // 지난 popArrival 뒤 PATROL로 닿은 순찰점의 방 (대전 순찰 시계)
     private float lightX, lightY;   // 알아챈 빛의 자리 (렌즈 또는 빛이 닿은 바닥)
     private long lightSinceMs = -1;  // 빛이 계속 보이기 시작한 시각 (-1 = 안 보임)
     private long watchStartMs = -1;
@@ -72,7 +75,8 @@ public final class MapGuard {
         patrol = basePatrol; loop = true; scriptDone = false; chaseSpeed = GUARD_CHASE_SPEED;
         room = s.room; x = s.x; y = s.y; dirDeg = 90;
         state = State.PATROL; waypoint = firstWaypoint; moving = false;
-        path = null; seeing = heard = watching = violated = lightSeen = false; watchStartMs = -1; lightSinceMs = -1;
+        path = null; seeing = heard = watching = violated = lightSeen = ordered = byNoise = false; watchStartMs = -1; lightSinceMs = -1;
+        arrivedRoom = null;
         grids.clear(); gridsKeypadOpen = false;
         setGoal(patrol.get(waypoint).room, patrol.get(waypoint).x, patrol.get(waypoint).y);
     }
@@ -83,7 +87,7 @@ public final class MapGuard {
      */
     public void script(List<MapData.Obj> pts, float endDeg) {
         patrol = pts; loop = false; scriptDone = false; postDeg = endDeg;
-        waypoint = 0; state = State.PATROL; heard = false;
+        waypoint = 0; state = State.PATROL; heard = false; byNoise = false;
         setGoal(pts.get(0).room, pts.get(0).x, pts.get(0).y);
     }
 
@@ -121,16 +125,17 @@ public final class MapGuard {
 
         if (seeing) {
             lastSeenMs = now; lastSeenRoom = p.room; lastSeenX = p.x; lastSeenY = p.y;
-            heard = false;
+            heard = false; ordered = false; byNoise = false;   // 지시보다 AI가 먼저
             state = p.escape ? State.CHASE : State.INVESTIGATE;
             retarget(p.room, p.x, p.y);
         } else if (lightSeen && state != State.CHASE) {
             // 빛을 봄: 몸은 못 봤으니 '?'로 빛이 있던 자리로 간다 (빛이 움직이면 따라 고침)
-            heard = true;
+            heard = true; ordered = false; byNoise = false;
             state = State.INVESTIGATE;
             retarget(p.room, lightX, lightY);
         } else if (state == State.CHASE) {
             if (now - lastSeenMs > GUARD_LOSE_MS) {
+                byNoise = false;
                 state = State.INVESTIGATE;
                 setGoal(lastSeenRoom, lastSeenX, lastSeenY);
             } else {
@@ -148,6 +153,8 @@ public final class MapGuard {
                 boolean arrived = walk(now, speed * dt, p.keypadOpen);
                 if (arrived) {
                     if (state == State.PATROL) {
+                        // 순찰 시계 (대전): 그 순찰점의 방에 실제로 와 있을 때만 (갈 수 없는 방이라 '도착'한 경우는 빼고). 대본은 안 셈
+                        if (loop && room.equals(patrol.get(waypoint).room)) arrivedRoom = room;
                         nextWaypoint();
                     } else if (state == State.RETURN) {
                         state = State.PATROL;
@@ -161,31 +168,69 @@ public final class MapGuard {
             case LOOK:
                 moving = false;
                 dirDeg = lookBaseDeg + 60f * (float) Math.sin((now - lookStartMs) * 2 * Math.PI / 1500.0);
-                if (now >= lookUntilMs) {
-                    heard = false;
-                    state = State.RETURN;
-                    if (loop) waypoint = nearestPatrol();   // 대본이면 걷던 점으로 돌아가 이어 감
-                    MapData.Obj w = patrol.get(waypoint);
-                    setGoal(w.room, w.x, w.y);
-                }
+                if (now >= lookUntilMs) backToPatrol();
                 break;
         }
     }
 
-    /** 소음 (§5.3.2 듣기). 반경 안이면 그쪽으로 간다. 추격 중이면 무시. */
+    /** 둘러보기를 마침 (또는 관제사의 '무시해'): 가장 가까운 순찰점으로 돌아간다. */
+    private void backToPatrol() {
+        heard = false; ordered = false; byNoise = false;
+        state = State.RETURN;
+        if (loop) waypoint = nearestPatrol();   // 대본이면 걷던 점으로 돌아가 이어 감
+        MapData.Obj w = patrol.get(waypoint);
+        setGoal(w.room, w.x, w.y);
+    }
+
+    /** 소음 (§5.3.2 듣기). 반경 안이면 그쪽으로 간다. 추격 중이면 무시. 관제사 지시보다 먼저. */
     public boolean onNoise(String nRoom, float nx, float ny, int radius, long now) {
         if (state == State.CHASE) return false;
         if (map.roomDistance(room, x, y, nRoom, nx, ny) > radius) return false;
         if (!seeing) heard = true;
+        ordered = false; byNoise = true;
         state = State.INVESTIGATE;
         setGoal(nRoom, nx, ny);
         return true;
     }
 
+    /**
+     * 관제사 지시 (대전, multiplayer.md §4.2): 그 방의 지시 지점 (r, tx, ty)까지 걸어가 (문을 거쳐) GUARD_LOOK_MS 둘러본 뒤
+     * 순찰로 돌아간다 (INVESTIGATE → LOOK → RETURN). 머리 위 아이콘은 없음. 도둑을 보거나 빛·소음을 알아채면 평소 AI가 먼저.
+     * 추격 중이면 무시하고 false.
+     */
+    public boolean order(String r, float tx, float ty, long now) {
+        if (state == State.CHASE) return false;
+        ordered = true; heard = false; byNoise = false;
+        state = State.INVESTIGATE;
+        setGoal(r, tx, ty);
+        return true;
+    }
+
+    /**
+     * 관제사의 '무시해' (대전): 소음을 듣고 가는 중(INVESTIGATE/LOOK, 지시가 아님, 도둑이나 빛을 보는 중 아님)이면
+     * 바로 순찰로 (RETURN) 돌리고 true. 아니면 그대로 false.
+     */
+    public boolean ignoreNoise() {
+        if (!noiseDriven()) return false;
+        backToPatrol();
+        return true;
+    }
+
+    /** 소음을 듣고 가는 중 (ignoreNoise가 먹히는 때). */
+    public boolean noiseDriven() {
+        return (state == State.INVESTIGATE || state == State.LOOK) && byNoise && heard && !ordered && !seeing && !lightSeen;
+    }
+
+    /** 관제사 지시로 가는 중 (지시 지점까지 걷거나 둘러보는 중). */
+    public boolean ordered() { return ordered; }
+
+    /** 지난번 부른 뒤로 PATROL 상태로 닿은 순찰점의 방 (없으면 null). 부르면 지운다 (대전 순찰 시계). */
+    public String popArrival() { String r = arrivedRoom; arrivedRoom = null; return r; }
+
     /** 탈출 시작: 플레이어 위치를 알고 쫓아온다 (§5.11). */
     public void startChase(long now, View p) {
         state = State.CHASE; lastSeenMs = now; lastSeenRoom = p.room; lastSeenX = p.x; lastSeenY = p.y;
-        heard = false;
+        heard = false; ordered = false; byNoise = false;
         setGoal(p.room, p.x, p.y);
     }
 

@@ -347,7 +347,7 @@ final class Stage {
      */
     static boolean handles(RenderSnapshot s) {
         switch (s.phase) {
-            case BOOT: case TITLE: case HOW_TO: case RANKING: case DIFFICULTY: case INTRO: return true;
+            case BOOT: case TITLE: case HOW_TO: case RANKING: case DIFFICULTY: case INTRO: case LOBBY: return true;
             case ENDING: return s.endLeadMs <= 0;   // 성공 엔딩의 리드인 동안은 게임 장면 (출구, drawFront가 검게 닫음)
             case RESULT: return s.map && (GameConfig.ENDING_ENABLED || s.outcome == Outcome.CLEAR);
             default: return false;
@@ -411,6 +411,7 @@ final class Stage {
     /** 글자 층 위에 그림: 검정에서 밝아지기, 번쩍임, 컷신 진행 막대. */
     void drawFront(Painter p, RenderSnapshot s, long now) {
         p.setDim(0, 0);
+        jamStatic(p, s, now);
         if (s.phase == Phase.ENDING && s.endLeadMs > 0) {   // 성공 엔딩의 리드인: 출구 장면이 문을 밀고 나가듯 검게 닫힘
             float u = 1 - Math.min(1f, s.endLeadMs / (float) EndingScript.LEAD_IN_MS);
             p.rect(0, 0, 800, 1280, ((int) (u * u * (3 - 2 * u) * 255) << 24));
@@ -444,6 +445,32 @@ final class Stage {
             float u = bm / 2600f, a = (1 - u) * (1 - u);
             p.glow(400, 520, 420 + 500 * u, 520 + 600 * u, ((int) (a * 150) << 24) | 0xffd9a0, true);
         }
+    }
+
+    /**
+     * 관제실 대전: 관제사의 진동 교란 중(vsJamLeftMs) 금고 화면에 옅은 잡음 (docs/multiplayer.md §4.2).
+     * 가는 가로줄이 약 22번/초 자리를 바꾸고 화면이 살짝 깜박이며, 흐린 띠 하나가 위에서 아래로 지나간다. 사각형만 (프레임마다 새 객체 없음).
+     * 끝나기 전 0.4초 동안 옅어진다. 글자(JAMMED)는 Overlay가.
+     */
+    private static void jamStatic(Painter p, RenderSnapshot s, long now) {
+        if (!s.versus || s.vsJamLeftMs <= 0 || s.mode != Mode.SAFE || (s.phase != Phase.PLAYING && s.phase != Phase.ESCAPE)) return;
+        float in = Math.min(1f, s.vsJamLeftMs / 400f);
+        int seed = (int) (now / 45) * 0x9e3779b1;
+        int f = seed ^ seed >>> 15;
+        p.rect(0, 0, 800, 1280, ((int) (in * (f & 0x1f)) << 24));   // 화면 전체가 아주 살짝 깜박임
+        for (int i = 0; i < 20; i++) {
+            int r = seed + i * 0x6d2b79f5;
+            r ^= r << 13; r ^= r >>> 17; r ^= r << 5;   // xorshift
+            float y = (r & 0x7ff) / 2047f * 1280;
+            float h = 1 + (r >>> 11 & 3);
+            float x = (r >>> 13 & 0xff) / 255f * 240 - 120;
+            float w = 360 + (r >>> 21 & 0x1ff);
+            int a = (int) (in * (30 + (r >>> 3 & 0x3f)));
+            p.rect(x, y, w, h, (a << 24) | ((r & 0x40000000) != 0 ? 0xdfe6ea : 0x000000));
+        }
+        float band = (now % 1700) / 1700f * 1400 - 70;
+        p.rect(0, band, 800, 52, ((int) (in * 34) << 24) | 0xb8c4cc);
+        p.rect(0, band + 52, 800, 2, ((int) (in * 70) << 24) | 0xdfe6ea);
     }
 
     // ------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # app — 사일런트 다이얼 앱
 
-규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
+규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"), **VERSUS** = 폰 브라우저 관제사와 2인 대전 (아래 "관제실 대전"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
 
 ## 데모와 난이도
 
@@ -33,6 +33,29 @@ EEPROM만 데모 안에서 쓰지 않습니다 (데모 기록은 랭킹에 안 �
 기존 버튼 드라이버(뗌 이벤트 없음)에서는 드릴이 가운데 버튼을 누를 때마다 켜짐/꺼짐으로 바뀝니다. 판이 끝나면 결과 화면 앞에 엔딩 컷(`core/EndingScript`, 가운데 = 다음, 아래 = 건너뛰기)이 나옵니다.
 
 HARD의 둘째 경비원은 같은 순찰 길을 반 바퀴 어긋나게 돕니다 (첫째가 작업실 쪽일 때 둘째는 창고 쪽, 복도에서 엇갈림). 같은 방에 둘이 같이 있으면 화면의 손전등 빛·시야는 한 명 것만 빛 셰이더가 그리고, 다른 한 명은 몸과 시야 테두리 선, '?'·'!'로 보입니다. 난이도 화면은 이 표의 값을 `Types.Difficulty`에서 읽어 두 줄로 보여 줍니다.
+
+## 관제실 대전 (VERSUS)
+
+규격은 [docs/multiplayer.md](../docs/multiplayer.md). 보드 = 도둑, 폰 브라우저 = 관제사. 앱이 켜지면 `net/NetServer`가 웹서버를 엽니다 (포트 8080, 쓰는 중이면 8081..8089, 맵 데이터가 있을 때만). 폰 화면은 `app/web/*` → `assets/web/` (build.sh가 복사).
+
+- 타이틀 **VERSUS** → LOBBY: 접속 주소 (`http://<보드 IP>:8080`)와 관제사 상태 (WAITING FOR HQ / HQ CONNECTED / HQ LOST). 와이파이 주소가 없거나 서버를 못 열면 `NO NETWORK`. 주소는 5초마다 다시 찾으므로 앱을 켠 뒤 핫스팟에 붙어도 됩니다. 가운데 = 시작 (관제사가 접속해 있을 때만), 왼쪽 = 타이틀.
+- 판 중에는 왼쪽 위 `HQ ONLINE` / `HQ OFFLINE`, 진동 교란 중 `JAMMED 4s` (금고 화면은 잡음), 무전 도청에 성공하면 맵 아래 `RADIO INTERCEPT` 줄. 결과 화면 맨 위 `THIEF WINS` / `HQ WINS`.
+- HTTP: `GET /` · `/<파일>` (assets/web), `/map/objects.csv` · `/map/rooms.csv`, `GET /api/state?id=N`, `GET /api/stream?id=N` (SSE, 200ms마다), `POST /api/cmd` (본문 `{"id":N,"op":"join|order|jam|ignore|leave","room":"workroom"}`, 응답 204, 결과는 다음 상태의 `msg`).
+- 스레드: `NetThread` (논블로킹 accept·요청, 요청은 3초 안에 다 와야 함) + `NetPushThread` (SSE 200ms, 관제사 스트림이 살아 있으면 1초마다 `NET_ALIVE`, IP 다시 찾기). 판단은 엔진만 합니다. 로그 태그 `SilentDial` (`versus: ...`).
+
+에뮬레이터에서 시험 (호스트 8080은 `tools/vs_mock.py`가 쓸 수 있어 18080으로):
+
+```bash
+sh app/build.sh emu
+adb forward tcp:18080 tcp:8080
+curl "http://127.0.0.1:18080/api/state?id=5"
+curl -N --max-time 2 "http://127.0.0.1:18080/api/stream?id=5"                         # data: {...} 줄이 초당 5번
+curl -H 'Content-Type: text/plain' -d '{"id":5,"op":"join"}' http://127.0.0.1:18080/api/cmd   # → operator 5, link 2
+# PC 브라우저로 http://localhost:18080 을 열면 폰 화면 (관제사)
+adb shell input keyevent KEYCODE_DPAD_DOWN   # 타이틀에서 두 번 → VERSUS, KEYCODE_DPAD_CENTER → LOBBY → (접속 뒤) 시작
+```
+
+스트림 없이 `join`만 하면 3초 뒤 `link 3` (LOST)이 됩니다 (관제사 신호 = 명령 또는 열린 스트림). 보드: 폰 핫스팟(WPA2, 2.4GHz)에 보드를 붙이고 LOBBY 주소를 폰에서 엽니다. 보드에 와이파이가 없으면 USB로 `adb forward tcp:18080 tcp:8080` + `py tools/lan_bridge.py`, 폰은 노트북 주소로 (LOBBY에는 `NO NETWORK`와 USB 안내가 뜨지만 서버는 돕니다).
 
 ## 진동 조정
 
@@ -97,6 +120,8 @@ src/uos/silentdial/
   hw/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
     Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
+  net/
+    NetServer            관제실 대전 웹서버 (NetThread: 요청, NetPushThread: SSE·ALIVE·IP). 명령은 GameEvent.netCmd로 엔진에
   gfx/
     SceneRenderer        GLES 2.0. 맵은 색·노멀·깊이 FBO(깊이 렌더버퍼 하나를 같이 씀)에 방 그림과 3D 캐릭터를 그리고,
                          절반 해상도 그림자 패스 → 빛·합성 패스 한 번으로 화면에 낸다. 금고 화면은 흑백·어둡게, 문틈 빛줄기, 붉은 비네트
