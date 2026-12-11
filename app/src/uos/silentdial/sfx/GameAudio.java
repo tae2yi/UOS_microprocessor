@@ -131,6 +131,7 @@ public final class GameAudio implements Hub.OutputTap, Handler.Callback {
         switch (m.what) {
             case MSG_INIT:
                 engine.init();
+                uos.silentdial.core.BootProgress.done(uos.silentdial.core.BootProgress.Step.SOUND, android.os.SystemClock.uptimeMillis());   // 로딩 바
                 startTicking(now);
                 break;
             case MSG_CMD:

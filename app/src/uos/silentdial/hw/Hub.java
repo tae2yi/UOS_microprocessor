@@ -260,9 +260,11 @@ public final class Hub implements GameEngine.Host {
 
     private void climateLoop() {
         Sensors.BreathDetector b = new Sensors.BreathDetector(GameConfig.CLIMATE_POLL_MS);
+        boolean first = true;
         while (running && sleep(GameConfig.CLIMATE_POLL_MS)) {
-            int[] v = Native.sht20Read();   // 습도 22ms + 온도 65ms 블록
+            int[] v = Native.sht20Read();   // 습도 22ms + 온도 65ms 블록 (I2C가 막히면 한 번에 약 12초: 이 스레드만 기다림)
             if (v == null) continue;
+            if (first) { first = false; continue; }   // 켠 뒤 첫 값은 버림 (예전에는 Native.open이 미리 읽어 버렸음)
             float rh = v[0] / 10f, temp = v[1] / 10f;
             long t = now();
             if (b.feed(rh)) post(GameEvent.breath(t, rh, b.baseline()));
