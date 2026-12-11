@@ -23,6 +23,8 @@ else
     echo "이미 있음: $(caddy version)"
 fi
 mkdir -p /var/log/caddy && chown caddy:caddy /var/log/caddy
+# 패키지 기본 설정(:80 환영 페이지)으로 떠 있지 않게. 우리 설정은 install.sh가 넣고 다시 켬
+grep -q silent-dial /etc/caddy/Caddyfile 2>/dev/null || systemctl stop caddy
 
 say "2. 사용자와 폴더"
 id silentdial >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /var/lib/silent-dial \
