@@ -161,7 +161,10 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         @Override public void doFrame(long frameTimeNanos) {
             if (!resumed || view == null) return;
             uos.silentdial.core.RenderSnapshot s = hub.snapshot();
-            boolean play = s != null && (s.phase == Types.Phase.PLAYING || s.phase == Types.Phase.ESCAPE);
+            // 판 중, 그리고 영상 컷신(인트로·엔딩)도 30fps: 영상이 30fps라 더 그려도 새 그림이 없고, 하드웨어 디코더와 GPU가 같이 돌 때
+            // 메모리 대역폭이 모자라 패널 일부가 검게 깜빡였음 (12/11 보드, 화면 녹화에는 안 잡힘)
+            boolean play = s != null && (s.phase == Types.Phase.PLAYING || s.phase == Types.Phase.ESCAPE
+                    || s.phase == Types.Phase.INTRO || s.phase == Types.Phase.ENDING);
             int every = play ? Math.max(1, GameConfig.GFX_PLAY_SWAP_INTERVAL) : 1;
             if (++vsyncCount % every == 0) view.requestRender();
             android.view.Choreographer.getInstance().postFrameCallback(this);

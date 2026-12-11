@@ -210,7 +210,8 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 
 **12/11 보드에서 찾은 것 (GPU 클럭과 화면 주기)**
 - **GPU가 177MHz에 묶여 있었음**: 커널 열 관리 IPA(목표 81°C, 전력 예산 3.5W)가 부팅 때 `gpu_max_power`를 0으로 잡아, 51°C가 넘으면(늘) GPU 몫이 0 → 가장 낮은 클럭. 판이 12~15fps였음. `/system/etc/init.hanback.sh` 끝에 `echo 3110 > /sys/kernel/debug/ipa/gpu_max_power`(커널 기본값)를 넣어 32~36fps (보드 원본은 `init.hanback.sh.orig`). 확인: `cat /sys/devices/11800000.mali/dvfs_max_lock`이 177이 아니어야 하고 `cat /sys/kernel/debug/ipa/gpu_max_power`가 3110.
-- **판 중에는 고른 30fps** (`GameConfig.GFX_PLAY_SWAP_INTERVAL = 2`, `MainActivity.vsyncTick`): 32~36fps는 60Hz 화면에서 vsync 한 번·두 번이 섞여 끊겨 보였음. GLSurfaceView를 요청할 때만 그리게 하고 Choreographer가 vsync 두 번에 한 번 `requestRender`. `eglSwapInterval(2)`는 이 보드 드라이버가 무시함. 메뉴·연출은 그대로 60.
+- **판 중에는 고른 30fps** (`GameConfig.GFX_PLAY_SWAP_INTERVAL = 2`, `MainActivity.vsyncTick`): 32~36fps는 60Hz 화면에서 vsync 한 번·두 번이 섞여 끊겨 보였음. GLSurfaceView를 요청할 때만 그리게 하고 Choreographer가 vsync 두 번에 한 번 `requestRender`. `eglSwapInterval(2)`는 이 보드 드라이버가 무시함. 메뉴는 그대로 60.
+- **영상 컷신(인트로·엔딩)도 30fps** (12/11): 60fps로 그리면 영상이 나올 때 패널의 60%쯤이 검게 깜빡였음 (GPU 클럭 고친 뒤, 하드웨어 디코더와 GPU가 같이 돌 때 패널로 나가는 쪽이 모자라는 것으로 봄. `screenrecord`에는 안 잡힘). 영상이 30fps라 더 그려도 새 그림이 없음. 30fps로 묶은 뒤 보드에서 깜빡임 없음 확인.
 - **열**: 30fps로 묶어도 맵은 GPU가 480MHz에서 85~100% 바빠 판 동안 85~90°C (금고 화면은 177MHz로 내려가 식음). GPU 센서 90°C·95°C에서 커널이 GPU를 480·266MHz로 내리므로 맵 GPU 일을 더 줄여야 여유가 생김.
 - 재기: `GPU 클럭·사용률` = `/sys/devices/11800000.mali/clock`, `utilization`, 센서 = `/sys/devices/10060000.tmu/temp` (sensor4 = GPU).
 
