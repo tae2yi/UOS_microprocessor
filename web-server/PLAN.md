@@ -363,7 +363,7 @@ X-SD-Sig: hex( HMAC-SHA256( key[k1], "SD1\n" + METHOD + "\n" + PATH?QUERY + "\n"
 | 형식 | 본문 4KB 이하, 모르는 필드는 무시, 필수 필드 빠지면 422 |
 | 열거값 | `cat` ∈ EASY·HARD·VERSUS·DEMO, `outcome` = CLEAR (그 밖은 422 OUTCOME) |
 | 제한 시간 | 종류별 `limit`: EASY 420, HARD 540, VERSUS 300, DEMO 600. 탈출 `esc`: 40, DEMO 90 |
-| 범위 | `opened` = 3, `escaped` = true, `maxSuspicion` 0~100, `wrong`·`keypadWrong`·`hints` 0~200, `timeLeft` 0~`limit`, `escapeLeft` 0~`esc` |
+| 범위 | `opened` 2~3 (키패드 문·메인 금고는 열어야 탈출, 작은 금고는 건너뛸 수 있음. DEMO는 대본에서 건너뜀, 12/11), `escaped` = true, `maxSuspicion` 0~100, `wrong`·`keypadWrong`·`hints` 0~200, `timeLeft` 0~`limit`, `escapeLeft` 0~`esc` |
 | 점수 | `score == clamp(opened×1000 + escaped×1000 + timeLeft×5 + escapeLeft×10 + (100−maxSuspicion)×3 − wrong×30 − keypadWrong×30 − hints×100, 0, 65535)` 이고 `score > 0` (CLEAR만 받으므로 시간 보너스는 늘 붙음) |
 | 시간 앞뒤 | `playSec`(일시정지 뺀 플레이 시간, `stats.playMs`)이 `(limit − timeLeft) + (esc − escapeLeft)`와 ±5초 안. 판이 너무 빠르면 (예: 맵 판 60초 미만) 422 TIME |
 | 티켓 | §4.6. 없거나 모르는 티켓·쓴 티켓·다른 보드 티켓이면 422 TICKET, 서버 시계로 흐른 시간이 `playSec − 5`보다 짧으면 422 TIME |

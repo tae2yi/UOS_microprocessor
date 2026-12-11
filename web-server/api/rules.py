@@ -104,8 +104,8 @@ def check(rec):
     end_ms = _int(rec, "clientEndMs", 0, 2 ** 53)
     send_ms = _int(rec, "clientSendMs", 0, 2 ** 53)
 
-    # 탈출한 판: 세 잠금(작은 금고, 키패드, 메인 금고)을 다 열고 출구로 나감
-    if opened != 3 or not escaped:
+    # 탈출한 판: 키패드 문과 메인 금고는 열어야 나갈 수 있음 (작은 금고는 건너뛸 수 있고, DEMO는 대본에서 건너뜀. 12/11)
+    if opened < 2 or not escaped:
         raise Reject("RANGE", "opened/escaped")
     if sc != score(opened, True, time_left, escape_left, escaped, max_susp, wrong, keypad_wrong, hints):
         raise Reject("SCORE")
