@@ -12,15 +12,15 @@
 | 항목 | 정한 것 (제안) |
 |---|---|
 | 서버 | Oracle VM 1대 (1 OCPU, RAM 1GB). Caddy(자동 HTTPS) → Python 표준 라이브러리 API → SQLite |
-| 보드 → 서버 | **평문 HTTP + HMAC 서명**, 보드 전용 경로 `/api/v1/board/*`만. 보드 시계·Android 4.4 TLS와 무관 (§3) |
+| 보드 → 서버 | **평문 HTTP + HMAC 서명**, 보드 전용 경로 `/api/v1/board/*`만. 보드 앱이 `HttpURLConnection`으로 보통 웹 요청(POST JSON)을 보냄. SSH 아님. 키는 보내지 않고 서명값만 감 (§3) |
 | 폰·PC → 서버 | 보통 HTTPS (Let's Encrypt, Caddy가 갱신) |
 | 올리는 판 | **탈출(CLEAR)한 판만, 플레이어가 동의할 때만.** 싱글 NORMAL·HIGH, DEMO, VERSUS(도둑 승). 금고만 버전은 안 보냄 |
 | 닉네임 | 2~10자, `A-Z 0-9`. **보드 터치 화면의 안드로이드 키보드**로 입력, 지난 닉네임을 미리 채움 (§5.2) |
-| 조작 방지 | HMAC 서명(키는 나눠 섞어 넣음) + 서버 점수·시간 검사 + **판 시작 티켓** (온라인으로 시작한 판은 ✓) (§4.6) |
-| 오프라인 | 기록은 `/sdcard/silentdial/`의 큐에 쌓였다가 와이파이가 생기면 보냄. 게임은 절대 기다리지 않음 |
+| 조작 방지 | HMAC 서명(키는 나눠 섞어 넣음) + 서버 점수·시간 검사 + **판 시작 티켓** (§4.6) |
+| 오프라인 | **오프라인으로 시작한 판은 기록하지 않음** (티켓 필수, 12/11 결정). 티켓을 받은 뒤 판 도중 끊긴 기록만 `/sdcard/silentdial/` 큐에 쌓였다가 보냄. 게임은 절대 기다리지 않음 |
 | 보드 RECORDS | 서버 상위 10개를 받아 캐시. 오프라인이면 캐시 + "보낼 기록 n개" |
 | 웹 기록판 | 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 BEST PER THIEF / ALL RUNS / TODAY. 영어 |
-| DNS | 지금 `silent-dial.knas.uk`는 **없음 (NXDOMAIN)**. Cloudflare에 A 레코드 추가 필요 (§7) |
+| DNS | Cloudflare A 레코드, **프록시 켬 (주황 구름)** (12/11 사용자가 등록, §7) |
 | 방화벽 | VM iptables와 OCI 보안 목록 둘 다 80/443이 막혀 있음. 둘 다 열어야 함 (§8) |
 
 ```
@@ -67,7 +67,7 @@
 
 | 질의 | 결과 |
 |---|---|
-| `silent-dial.knas.uk` A | **NXDOMAIN** (없음) |
+| `silent-dial.knas.uk` A | 처음엔 **NXDOMAIN**. 12/11 사용자가 프록시 켠 A 레코드 등록 (§7) |
 | `knas.uk` NS | `elaine.ns.cloudflare.com`, `piers.ns.cloudflare.com` → **Cloudflare에서 관리** |
 | `knas.uk` A / AAAA / CAA | 없음 / 없음 / 없음 (CAA가 없으니 Let's Encrypt 발급에 제한 없음) |
 
@@ -153,7 +153,11 @@ web-server/
 
 ```caddyfile
 {
-    servers { protocols h1 h2 }          # HTTP/3(UDP) 안 씀
+    servers {
+        protocols h1 h2                  # HTTP/3(UDP) 안 씀
+        trusted_proxies static <Cloudflare IPv4 대역들>   # deploy/cloudflare-ips.txt에서 채움
+        client_ip_headers CF-Connecting-IP                # 진짜 방문자 IP (속도 제한용)
+    }
 }
 
 silent-dial.knas.uk {
@@ -166,7 +170,7 @@ silent-dial.knas.uk {
     }
     handle /api/* {
         request_body { max_size 4KB }
-        reverse_proxy 127.0.0.1:8700 { header_up X-Real-IP {remote_host} }
+        reverse_proxy 127.0.0.1:8700 { header_up X-Real-IP {client_ip} }
     }
     handle {
         root * /opt/silent-dial/site
@@ -180,12 +184,14 @@ silent-dial.knas.uk {
 http://silent-dial.knas.uk {
     handle /api/v1/board/* {
         request_body { max_size 4KB }
-        reverse_proxy 127.0.0.1:8700 { header_up X-Real-IP {remote_host} }
+        reverse_proxy 127.0.0.1:8700 { header_up X-Real-IP {client_ip} }
     }
     handle { redir https://{host}{uri} 308 }
 }
 ```
 
+- Cloudflare 프록시 뒤라 방문자 → Cloudflare → 이 서버 순서입니다. SSL 모드 Full이면 Cloudflare는 방문자가 쓴 방식 그대로 서버에 붙습니다 (HTTPS는 443, 보드의 평문은 80). 그래서 위 두 블록이 그대로 동작합니다.
+- 인증서는 Caddy가 Let's Encrypt HTTP-01로 받습니다 (Cloudflare가 80번의 `/.well-known/acme-challenge/`를 그대로 넘겨 줌). 안 되면 Cloudflare Origin CA 인증서(15년)를 대신 씁니다.
 - HSTS는 처음에는 넣지 않고, 안정되면 `max-age=86400`부터 붙입니다 (보드는 HSTS를 따르지 않으므로 영향 없음).
 
 ### 2.5 systemd
@@ -278,7 +284,7 @@ sh web-server/scripts/deploy.sh            # 기본: 코드·페이지·설정 �
 | 요청 | 평문 허용 | 쓰는 곳 | 응답 |
 |---|---|---|---|
 | `POST /api/v1/board/ticket` | 예 | 보드: 판 시작 때 티켓 받기 (서명 필수, 응답 서명) | `{ok, ticket}` |
-| `POST /api/v1/board/records` | 예 | 보드: 기록 1건 보내기 (서명 필수) | `{ok, id, rank, total, best, verified, duplicate}` |
+| `POST /api/v1/board/records` | 예 | 보드: 기록 1건 보내기 (서명·티켓 필수) | `{ok, id, rank, total, best, duplicate}` |
 | `GET /api/v1/board/top?cat=EASY&n=10&nonce=…` | 예 | 보드 RECORDS 캐시 (응답 서명) | 상위 n개 (닉네임별 최고) |
 | `GET /api/v1/leaderboard?cat=EASY&view=best&limit=50` | 아니오 | 웹 페이지 | 순위 목록. `view` = `best` / `all` / `today` |
 | `GET /api/v1/recent?limit=20` | 아니오 | 웹 페이지 "최근 판" | 최근 기록 (모든 종류) |
@@ -322,7 +328,7 @@ sh web-server/scripts/deploy.sh            # 기본: 코드·페이지·설정 �
 | `board` | 보드 id. 처음 켤 때 무작위로 만들어 `/sdcard/silentdial/board.id`에 둠 (앱을 다시 깔아도 유지) |
 | `rules` | 점수식 버전. 엔진의 점수식을 바꾸면 올림. 서버는 아는 버전만 받음 |
 | `cat`, `outcome` | 기록 종류 (§4.1). `outcome`은 지금 `CLEAR`만 받음 (나중에 넓힐 수 있게 필드는 둠) |
-| `ticket` | 판 시작 때 받은 티켓 (§4.6). 오프라인으로 시작했으면 빈 문자열 |
+| `ticket` | 판 시작 때 받은 티켓 (§4.6). **필수.** 없으면 보드는 보내지 않음 |
 | 점수 요소 | `GameEngine.score()`의 입력 전부. 서버가 다시 계산해 `score`와 맞는지 봄 |
 | `clientEndMs`, `clientSendMs` | 보드 시계(틀려도 됨). 서버는 `서버 시각 − (send − end)`로 실제 판 시각을 계산. 차이가 0~30일 밖이면 받은 시각을 씀 |
 
@@ -341,10 +347,10 @@ X-SD-Sig: hex( HMAC-SHA256( key[k1], "SD1\n" + METHOD + "\n" + PATH?QUERY + "\n"
 
 | 상황 | 코드 | 본문 | 보드가 할 일 |
 |---|---|---|---|
-| 저장됨 | 201 | `{"ok":true,"id":412,"rank":3,"total":41,"best":true,"verified":true}` | 큐에서 지우고 결과 화면에 `RANK 3 / 41` |
+| 저장됨 | 201 | `{"ok":true,"id":412,"rank":3,"total":41,"best":true}` | 큐에서 지우고 결과 화면에 `RANK 3 / 41` |
 | 이미 있음 (`rid` 중복) | 200 | `{"ok":true,"duplicate":true,"id":412,"rank":3,...}` | 큐에서 지움 |
 | 서명 틀림 | 401 | `{"ok":false,"error":"SIG"}` | 큐에 남김, 로그 (키 문제는 앱을 고쳐야 함) |
-| 검증 실패 | 422 | `{"ok":false,"error":"NAME"|"SCORE"|"RANGE"|"RULES"|"TIME"|"OUTCOME"}` | 큐에서 지우고 로그 (다시 보내도 같음). `NAME`은 보드가 입력할 때 먼저 걸러서 보통 안 옴 |
+| 검증 실패 | 422 | `{"ok":false,"error":"NAME"|"SCORE"|"RANGE"|"RULES"|"TIME"|"OUTCOME"|"TICKET"}` | 큐에서 지우고 로그 (다시 보내도 같음). `NAME`은 보드가 입력할 때 먼저 걸러서 보통 안 옴 |
 | 너무 잦음 | 429 | `Retry-After` | 그만큼 기다림 |
 | 서버 오류 | 5xx | | 큐에 남기고 나중에 |
 
@@ -358,7 +364,7 @@ X-SD-Sig: hex( HMAC-SHA256( key[k1], "SD1\n" + METHOD + "\n" + PATH?QUERY + "\n"
 | 범위 | `opened` = 3, `escaped` = true, `maxSuspicion` 0~100, `wrong`·`keypadWrong`·`hints` 0~200, `timeLeft` 0~`limit`, `escapeLeft` 0~`esc` |
 | 점수 | `score == clamp(opened×1000 + escaped×1000 + timeLeft×5 + escapeLeft×10 + (100−maxSuspicion)×3 − wrong×30 − keypadWrong×30 − hints×100, 0, 65535)` 이고 `score > 0` (CLEAR만 받으므로 시간 보너스는 늘 붙음) |
 | 시간 앞뒤 | `playSec`(일시정지 뺀 플레이 시간, `stats.playMs`)이 `(limit − timeLeft) + (esc − escapeLeft)`와 ±5초 안. 판이 너무 빠르면 (예: 맵 판 60초 미만) 422 TIME |
-| 티켓 | §4.6. 티켓이 있는데 서버 시계로 흐른 시간이 `playSec − 5`보다 짧으면 422 TIME |
+| 티켓 | §4.6. 없거나 모르는 티켓·쓴 티켓·다른 보드 티켓이면 422 TICKET, 서버 시계로 흐른 시간이 `playSec − 5`보다 짧으면 422 TIME |
 
 - 시간 앞뒤의 정확한 오차와 "너무 빠름" 기준은 P2에서 엔진 코드(`stats.playMs`, 일시정지·인트로 처리)를 보고 정하고, `tests/vectors.json`에 넣습니다.
 - 점수식은 `api/rules.py`와 `GameEngine.score()` 두 곳에 있습니다. `tests/vectors.json`을 Java 테스트와 Python 테스트가 같이 읽어 둘이 같은지 확인합니다.
@@ -396,17 +402,17 @@ X-SD-Sig: hex( HMAC-SHA256( key[k1], "SD1\n" + METHOD + "\n" + PATH?QUERY + "\n"
 | ① HMAC 서명 | `curl`로 아무 기록 넣기, 전송 중 값 바꾸기, 핫스팟 중간자의 가짜 RECORDS 응답 | APK에서 키를 꺼낸 사람 |
 | ② `rid` 중복 | 같은 요청 다시 보내기 | — |
 | ③ 점수·시간 검사 (§4.3) | 엉터리 점수(65535 등), 점수와 안 맞는 요소, 시간이 안 맞는 판, 너무 빠른 판 | 규칙에 맞게 꾸민 기록 |
-| ④ 판 시작 티켓 | 한꺼번에 가짜 기록 여러 개 만들기 (한 판마다 실제로 그만큼 기다려야 함) | 티켓을 받고 진짜 시간만큼 기다리는 사람 |
+| ④ 판 시작 티켓 (필수) | 한꺼번에 가짜 기록 여러 개 만들기 (한 판마다 서버에 알리고 실제로 그만큼 기다려야 함) | 티켓을 받고 진짜 시간만큼 기다리는 사람 |
 | ⑤ 키 나눠 섞기 (§5.5) | APK 문자열 검색으로 키 찾기 | 마음먹고 코드를 읽는 사람 |
 | ⑥ 속도 제한 (§4.5) | 도배 | — |
 
 **판 시작 티켓:**
 
-1. 판이 시작될 때 (READY) 보드가 온라인이면 `POST /api/v1/board/ticket` (서명, 본문 `{board, cat}`)을 보냅니다. 3초 안에 답이 없으면 티켓 없이 그냥 합니다. 게임은 기다리지 않습니다.
+1. 판이 시작될 때 (READY) 보드가 `POST /api/v1/board/ticket` (서명, 본문 `{board, cat}`)을 보냅니다. 게임은 기다리지 않습니다. 판이 끝날 때까지 티켓을 못 받았으면 **그 판은 기록하지 않습니다** (12/11 결정, 결과 화면 `OFFLINE RUN · NOT RECORDED`, 묻지 않음).
 2. 서버는 무작위 128비트 티켓을 만들어 `tickets`에 서버 시각과 함께 저장하고, 서명한 응답으로 돌려줍니다.
-3. 기록을 보낼 때 `ticket`을 넣습니다. 서버는 같은 `board`·`cat`이고, 아직 안 썼고, 6시간 안이며, **서버 시계로 흐른 시간 ≥ `playSec` − 5초**인지 봅니다.
-4. 맞으면 `verified=1` → 기록판에 ✓. 너무 빠르면 422 TIME. 티켓이 없거나 낡았으면 (오프라인으로 시작해 나중에 보냄) ✓ 없이 받습니다.
-5. 쓴 티켓과 하루 지난 티켓은 지웁니다.
+3. 기록을 보낼 때 `ticket`을 넣습니다. 서버는 같은 `board`·`cat`이고, 아직 안 썼고, 7일 안이며, **서버 시계로 흐른 시간 ≥ `playSec` − 5초**인지 봅니다. 판 도중 연결이 끊겨 큐에 쌓였다가 늦게 가도 됩니다 (흐른 시간은 더 길어질 뿐).
+4. 맞으면 저장, 너무 빠르면 422 TIME, 티켓이 틀리면 422 TICKET.
+5. 쓴 티켓과 7일 지난 티켓은 지웁니다. 모든 기록이 티켓을 거치므로 ✓ 표시는 따로 두지 않습니다.
 
 - 키에 id(`k1`, `k2`…)를 붙여, 키가 새면 앱을 새로 내며 바꿉니다. `seed`도 받아 두어 나중에 의심스러운 판을 살펴볼 수 있게 합니다.
 - 저장소는 비공개(private)지만, 그래도 키는 git에 넣지 않습니다 (§5.5).
@@ -427,8 +433,7 @@ CREATE TABLE runs (
   seed INTEGER, app TEXT, rules INTEGER NOT NULL, kid TEXT NOT NULL,
   played_at    INTEGER,                 -- 서버 시각으로 환산한 판 끝 시각 (unix 초)
   received_at  INTEGER NOT NULL,
-  ip_hash      TEXT,
-  verified     INTEGER NOT NULL DEFAULT 0     -- 티켓 확인 통과 (기록판 ✓)
+  ip_hash      TEXT
 );
 CREATE INDEX runs_rank ON runs (cat, score DESC, play_sec);
 CREATE INDEX runs_nick ON runs (nickname);
@@ -459,7 +464,7 @@ sudo -u silentdial python3 /opt/silent-dial/api/admin.py recent 20
 ### 5.1 흐름
 
 ```
-READY ─▶ OutputCmd.TICKET_FETCH ─▶ RecordSync (온라인이면 티켓, 3초 넘으면 없이)
+READY ─▶ OutputCmd.TICKET_FETCH ─▶ RecordSync (뒤에서 티켓 받기, 판 끝까지 없으면 이 판은 기록 안 함)
   ...
 CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ 끝 (보내지 않음)
                                      │ YES
@@ -474,7 +479,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
                                      (결과 화면 "RANK 3 / 41" 또는 "SAVED, SENDS LATER")
 ```
 
-- 보내는 판 (12/11 결정): **탈출(CLEAR)한 판만, 플레이어가 YES를 고를 때만.** 싱글 NORMAL·HIGH, DEMO, VERSUS(도둑 승) 모두. 잡힘·시간 초과는 묻지 않음. 금고만 버전(`MAP_ENABLED=false`)은 보내지 않음.
+- 보내는 판 (12/11 결정): **탈출(CLEAR)한 판만, 판 시작 때 티켓을 받은 판만, 플레이어가 YES를 고를 때만.** 싱글 NORMAL·HIGH, DEMO, VERSUS(도둑 승) 모두. 잡힘·시간 초과는 묻지 않음. 금고만 버전(`MAP_ENABLED=false`)은 보내지 않음.
 - 결과 화면은 기다리지 않습니다. 보내기 결과는 오면 한 줄 바뀔 뿐입니다.
 - `GameConfig.LEADERBOARD_ENABLED` 스위치를 둡니다. 끄면 닉네임 입력 없이 지금처럼 끝납니다 (발표 직전 문제가 생길 때 대비).
 
@@ -495,7 +500,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 
 | 항목 | 정한 것 |
 |---|---|
-| 큐 | `/sdcard/silentdial/pending.json` (배열, 최대 50건, 넘치면 오래된 것부터 버림). 임시 파일에 쓰고 이름 바꾸기로 원자적 저장. `/sdcard`를 못 쓰면 앱 내부 폴더 |
+| 큐 | 티켓을 받은 판의 기록만. `/sdcard/silentdial/pending.json` (배열, 최대 50건, 넘치면 오래된 것부터 버림). 임시 파일에 쓰고 이름 바꾸기로 원자적 저장. `/sdcard`를 못 쓰면 앱 내부 폴더 |
 | 깨우는 때 | 앱 시작, 판 시작(티켓), 새 기록, RECORDS 화면 진입, 실패 뒤 대기 시간 끝 |
 | 연결 | `HttpURLConnection`, 연결 4초·읽기 6초, `Connection: close`, 고정 길이 본문. 서명은 보낼 때 (`clientSendMs` 넣고) 계산 |
 | 실패 뒤 대기 | 15초 → 30 → 60 → … 최대 5분, 성공하면 처음으로. 429면 `Retry-After` |
@@ -508,7 +513,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 - 진입하면 `OutputCmd.RECORDS_FETCH` → `RecordSync`가 `GET /api/v1/board/top`을 EASY·HARD 둘 다 받아 서명을 확인하고 `/sdcard/silentdial/top.json`에 저장 → `GameEvent.netTop(목록)`.
 - 앱을 켤 때는 캐시 파일을 먼저 읽어 바로 보여 줍니다.
 - `cat` 4개(EASY·HARD·VERSUS·DEMO)를 다 받습니다.
-- 화면: 제목 `The Ledger` / `RECORDS`, 왼쪽·오른쪽 = NORMAL ↔ HIGH ↔ VERSUS ↔ DEMO, 상위 10개 (순위, 닉네임, 점수, ✓). 아래에 `silent-dial.knas.uk`, 갱신 시각(서버가 KST로 만든 글자 `updatedKst`를 그대로 씀, 보드 시계는 안 씀), 오프라인이면 `OFFLINE · CACHED`, 큐가 있으면 `2 WAITING TO SEND`.
+- 화면: 제목 `The Ledger` / `RECORDS`, 왼쪽·오른쪽 = NORMAL ↔ HIGH ↔ VERSUS ↔ DEMO, 상위 10개 (순위, 닉네임, 점수). 아래에 `silent-dial.knas.uk`, 갱신 시각(서버가 KST로 만든 글자 `updatedKst`를 그대로 씀, 보드 시계는 안 씀), 오프라인이면 `OFFLINE · CACHED`, 큐가 있으면 `2 WAITING TO SEND`.
 - LCD: 1줄 `RECORDS  NORMAL`, 2줄 `1 VIZ     5181`.
 
 ### 5.5 비밀 키와 서버 주소
@@ -576,7 +581,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 |---|---|
 | 성격 | **보기 전용** (숨김·삭제·관리 화면 없음). 그만큼 **공들여 꾸밈**: 게임의 저택·금고 분위기를 그대로, 발표 때 화면에 띄워도 보기 좋게 |
 | 첫 화면 | 제목 `SILENT DIAL`, 부제 `The Ledger` (게임의 "마스터 장부"). 종류 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 전환 `BEST PER THIEF`(기본) / `ALL RUNS` / `TODAY` |
-| 표 | 순위 · 닉네임 · 점수 · ✓(티켓 확인) · 걸린 시간 m:ss · 남긴 시간 · 힌트 수 · 언제 (브라우저 현지 시각, "2시간 전" 식) |
+| 표 | 순위 · 닉네임 · 점수 · 걸린 시간 m:ss · 남긴 시간 · 힌트 수 · 언제 (브라우저 현지 시각, "2시간 전" 식) |
 | 그 밖 | 머리에 통계 (기록 수, 사람 수, 오늘 기록 수), 아래에 최근 기록 10개 (종류 표시), 닉네임을 누르면 개인 화면 `#/p/VIZ` (종류별 최고, 최근 20판) |
 | 꾸밈 | 장부 종이 질감 대신 어두운 바탕에 황동 선, 1~3위 황동 마름모와 살짝 빛남, 새 기록이 들어오면 그 줄이 한 번 금빛으로 번짐, 숫자는 금고 다이얼처럼 고정폭. 움직임은 `prefers-reduced-motion`이면 끔. P4에서 폰·PC 화면 캡처로 모양 확인 |
 | 빈 화면 | `No one has signed the ledger yet.` |
@@ -591,34 +596,37 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 
 ---
 
-## 7. DNS
+## 7. DNS와 Cloudflare 프록시 (12/11: 프록시 켬)
 
-- 지금 `silent-dial.knas.uk`는 **NXDOMAIN**이고, `knas.uk`는 Cloudflare가 관리합니다.
-- **사용자 조치 (Cloudflare 대시보드 → knas.uk → DNS → Add record):**
+- 사용자가 12/11에 `silent-dial` A 레코드를 **프록시 켬(주황 구름)**으로 등록했습니다. `dig`는 Cloudflare 주소(172.67.x, 104.21.x)를 주고, 평문 HTTP도 HTTPS로 넘기지 않고 받는 것을 확인했습니다 (서버가 아직 없어 523).
+- 처음 계획은 DNS only였습니다. 깨질 곳을 줄이려는 것이었고, 아래를 지키면 프록시로도 됩니다. 프록시를 쓰면 디도스 보호와 서버 IP 가리기(아래 방화벽과 함께)를 얻습니다.
 
-| Type | Name | Content | Proxy status | TTL |
-|---|---|---|---|---|
-| A | `silent-dial` | `158.179.193.156` | **DNS only (회색 구름)** | Auto |
+**Cloudflare 설정 (사용자, 대시보드 → knas.uk):**
 
-- AAAA는 넣지 않습니다 (VM에 IPv6 없음).
-- 프록시(주황 구름)를 쓰지 않는 이유: 보드의 평문 경로가 Cloudflare 설정("Always Use HTTPS")에 따라 HTTPS로 넘겨져 깨질 수 있고, 인증서 발급도 Caddy가 직접 하는 편이 단순합니다. 나중에 DDoS 보호가 필요하면 다시 봅니다.
-- 확인: `dig +short silent-dial.knas.uk` → `158.179.193.156`.
+| 설정 | 값 | 이유 |
+|---|---|---|
+| SSL/TLS → 모드 | **Full (strict)** | Flexible이면 Cloudflare가 서버에 평문으로 붙고 Caddy가 HTTPS로 넘겨 무한 리다이렉트 |
+| SSL/TLS → Edge → Always Use HTTPS | **끔** (지금 꺼져 있음, 12/11 확인) | 켜면 보드의 평문 요청이 HTTPS로 넘겨져 Android 4.4에서 실패. 켜야 한다면 `/api/v1/board/*`를 빼는 규칙 |
+| Security → Bots (Bot Fight Mode), Under Attack 모드 | 끄거나, WAF 사용자 규칙으로 `/api/v1/board/*` 건너뜀 | 보드는 자바스크립트 확인 화면을 풀 수 없음 |
+| 캐시 | 기본 (API는 `Cache-Control`대로, `/api/v1/board/*`는 `no-store`) | 보드 응답 서명이 캐시로 섞이지 않게 |
+| AAAA | 넣지 않음 | VM에 IPv6 없음 (Cloudflare가 방문자 IPv6는 알아서 받음) |
 
----
+- 확인: `curl -sI http://silent-dial.knas.uk/api/v1/health` 가 308이 아니라 API 응답이어야 합니다.
+- 나중에 보드에서 HTTPS를 쓰고 싶으면 (§3) Cloudflare 가장자리 인증서와 Android 4.4가 맞는지 KitKat VM에서 먼저 봅니다. 지금은 평문 + 서명으로 충분합니다 (키는 어느 쪽이든 보드 밖으로 나가지 않음).
 
 ## 8. 보안·운영 기본
 
 | 항목 | 할 일 | 누가 |
 |---|---|---|
-| OCI 보안 목록 (또는 NSG) | 수신 규칙 추가: TCP 80, TCP 443, 출발지 `0.0.0.0/0`, 상태 유지(stateful). 다른 포트는 열지 않음 | **사용자 (OCI 콘솔: 네트워킹 → VCN → 서브넷 → 보안 목록)** |
-| VM iptables | `iptables -I INPUT 5 -p tcp -m state --state NEW --dport 80 -j ACCEPT`, 443도 같게 (REJECT 줄 앞) → `netfilter-persistent save` | bootstrap.sh (승인 뒤) |
+| OCI 보안 목록 (또는 NSG) | 수신 규칙 추가: TCP 80, TCP 443, 출발지 `0.0.0.0/0`, 상태 유지(stateful). 다른 포트는 열지 않음. (출발지를 Cloudflare 대역으로 좁히는 일은 VM iptables에서 함) | **사용자 (OCI 콘솔: 네트워킹 → VCN → 서브넷 → 보안 목록)** |
+| VM iptables | 80/443을 **Cloudflare IPv4 대역에서만** 받음: 대역마다 `iptables -I INPUT 5 -p tcp -s <대역> -m multiport --dports 80,443 -m state --state NEW -j ACCEPT` (REJECT 줄 앞) → `netfilter-persistent save`. 대역 목록은 `deploy/cloudflare-ips.txt` (cloudflare.com/ips-v4에서 받아 저장소에 둠). 서버 IP로 바로 오는 공격은 막힘 | bootstrap.sh (승인 뒤) |
 | ufw | 켜지 않음 (OCI 이미지의 iptables 규칙과 겹침) | — |
 | 밖에 열리는 것 | 22 (SSH, 키만), 80, 443뿐. API는 127.0.0.1:8700 | — |
 | rpcbind (111) | 지금 iptables·보안 목록에 막혀 있음. 쓰지 않으므로 끄기를 제안 (선택) | bootstrap.sh (승인 뒤) |
 | 스왑 | 1GB 스왑 파일 (선택) | bootstrap.sh (승인 뒤) |
 | SSH 강화 | 이번 범위 밖. 이미 비밀번호 로그인은 꺼져 있음 | — |
 | 업데이트 | `unattended-upgrades` 그대로 (보안 패치 자동). Caddy도 apt로 같이 업데이트 | — |
-| 인증서 | Caddy가 자동 발급·갱신. **DNS와 80/443이 열린 뒤에** Caddy를 켬 (일찍 켜면 Let's Encrypt 실패 한도에 걸릴 수 있음) | — |
+| 인증서 | Caddy가 자동 발급·갱신 (Cloudflare를 거친 HTTP-01). **80/443이 열린 뒤에** Caddy를 켬 (일찍 켜면 Let's Encrypt 실패 한도에 걸릴 수 있음) | — |
 | Always Free 회수 | 계정 종류는 확인 전. **Always Free라고 보고** 백업을 배포할 때마다 Mac으로도 가져옴. 이 VM(`test-vnic`)을 계속 씀 | — |
 
 ---
@@ -628,7 +636,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 | 단계 | 할 일 | 누가 | 승인·사용자 조치 | 끝 기준 |
 |---|---|---|---|---|
 | **P0** | 이 계획 확인, 열린 질문 답 (§10, 12/11 반영) | 사용자 | **계획 승인** | — |
-| **P1** | ① Cloudflare A 레코드 (§7) ② OCI 보안 목록 80/443 (§8) ③ `chmod 600 ~/.ssh/mac-test-oci.key` | 사용자 | **사용자 조치 3개** | `dig`가 IP를 줌 |
+| **P1** | ① Cloudflare A 레코드 (12/11 됨, 프록시) + SSL 모드 Full (strict)·봇 차단 예외 (§7) ② OCI 보안 목록 80/443 (§8) ③ `chmod 600 ~/.ssh/mac-test-oci.key` | 사용자 | **사용자 조치** | `dig`가 Cloudflare 주소를 줌 (됨) |
 | **P2** | 서버 코드: `api/`, `deploy/`, `scripts/`, `tests/` (저장소 안에서만) | 에이전트 | 없음 (서버 안 건드림). PR로 리뷰 | `python3 -m unittest` 통과, Mac에서 로컬 실행·`curl` 확인 |
 | **P3** | 서버 설치·첫 배포: `bootstrap.sh` (Caddy 공식 apt 저장소 추가·설치, `silentdial` 사용자·폴더, iptables 80/443 저장, 비밀 값 생성, systemd 등록, 선택: 스왑·rpcbind) → `deploy.sh` | 에이전트 (SSH) | **서버 변경 승인** (설치 목록을 보여 드리고 시작) | 인증서 발급, `https://` 200, 평문 `/api/v1/board/*` 응답, 그 밖 평문은 308, 서명 없는 기록 → 401, 서명했지만 점수가 틀린 기록 → 422 (서명 확인 통과, DB에 안 남음), 티켓 발급 200. 진짜 저장 시험은 로컬 테스트와 P5 보드 판으로 (숨김 기능이 없으므로 서버에 시험 기록을 남기지 않음) |
 | **P4** | 기록판 페이지 `site/` | 에이전트 | 모양 확인 (폰·PC 화면 캡처) | 폰·PC에서 보임, 빈 화면·목록·개인 화면 |
@@ -655,10 +663,12 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 | 8 | 페이지 말 | 영어 |
 | 9 | 관리 | **숨김·삭제 기능 넣지 않음.** 웹은 보기 전용, 대신 예쁘게 |
 | 10 | OCI 계정 | 답 없음 → Always Free라고 보고 Mac으로도 백업. 이 VM 계속 씀 |
-| 11 | Cloudflare | 답 없음 → 추천대로 DNS only (회색 구름) |
+| 11 | Cloudflare | **프록시 켬 (주황 구름)**, 사용자가 등록함. SSL Full (strict), Always Use HTTPS 끔, 보드 경로 봇 차단 예외, 서버는 Cloudflare 대역만 받음 (§7, §8) |
+| 11-1 | 보드도 HTTPS로? | 아니오. 키는 HTTP·HTTPS 어느 쪽이든 보내지 않고 서명값만 감. 평문 + 서명 유지 (§3) |
 | 12 | HMAC 키 전달 | 서버에서 만들고 손으로 전달. 빌드 PC에만 둠 |
 | 12-1 | 키를 APK에 넣는 법 | **나눠서 XOR로 섞어 넣음** (§5.5) |
 | 12-2 | 기록 조작 방지 | **검사 강화 + 판 시작 티켓** (§4.6). 서버 재생 검증은 P7 |
+| 12-3 | 오프라인으로 시작한 판 | **기록하지 않음.** 티켓 필수 |
 | 13 | TODAY 탭 | 넣음 |
 | 14 | 서버 선택 항목 (Caddy 공식 apt 저장소, 스왑 1GB, rpcbind 끄기) | 답 없음 → 추천대로 셋 다 하는 것으로 계획. **P3에서 서버를 바꾸기 전에 목록을 보여 드리고 다시 승인받음** |
 | 15 | Mac에 fonttools | 답 없음 → P4 때 다시 묻고 결정. 없어도 동작함 |
