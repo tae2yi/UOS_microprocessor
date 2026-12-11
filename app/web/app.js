@@ -21,16 +21,19 @@
   const GAME = { LOBBY: 1, READY: 1, PLAYING: 1, PAUSED: 1, ESCAPE: 1, ENDING: 1, RESULT: 1 };
   const RUNNING = { PLAYING: 1, ESCAPE: 1 };
   const D2R = Math.PI / 180;
-  const FONT = 'ui-monospace, Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace';
+  // the board's fonts (style.css loads them from /font/), with fallbacks while they load
+  const COND = '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
+  const MONO = '"IBM Plex Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace';
 
+  // the board's palette (gfx/Overlay.java): INK, DIM, BRASS, RED on near-black; RADIO = its intercept green
   const COL = {
-    bg: '#050d16', floor: '#0a1f33', strip: '#06172a',
-    gridMinor: 'rgba(120,200,255,0.055)', gridMajor: 'rgba(120,200,255,0.13)',
-    wall: 'rgba(127,211,255,0.55)', wallFill: 'rgba(127,211,255,0.10)',
-    furn: 'rgba(127,211,255,0.75)', furnFill: 'rgba(127,211,255,0.06)', tallFill: 'rgba(127,211,255,0.17)',
-    door: '#59f0c2', keypad: '#b896ff', safe: '#e9f3ff', exit: '#59f0c2',
-    patrol: 'rgba(255,197,49,0.8)', route: 'rgba(255,197,49,0.3)',
-    guard: '#ffc531', alert: '#ff4d4d', order: '#8ff3ff', noise: '#ff6ad5', thief: '#ff3b3b', text: '#d6ecff'
+    bg: '#0b0a09', floor: '#15130f', plate: 'rgba(11,10,9,0.9)', dark: '#14110c',
+    gridMinor: 'rgba(234,228,214,0.035)', gridMajor: 'rgba(234,228,214,0.075)',
+    wall: 'rgba(234,228,214,0.36)', wallFill: 'rgba(234,228,214,0.06)', wallEdge: 'rgba(234,228,214,0.55)',
+    furn: 'rgba(234,228,214,0.62)', furnFill: 'rgba(234,228,214,0.045)', tallFill: 'rgba(234,228,214,0.11)', tallX: 'rgba(234,228,214,0.32)',
+    door: 'rgba(234,228,214,0.85)', swing: 'rgba(234,228,214,0.34)', keypad: '#d4a85a', safe: '#d4a85a', exit: '#eae4d6',
+    patrol: 'rgba(212,168,90,0.9)', route: 'rgba(212,168,90,0.34)',
+    guard: '#d4a85a', alert: '#e0533c', order: '#9fe870', noise: '#eae4d6', thief: '#e0533c', text: '#eae4d6', dim: '#8e8a82'
   };
 
   const $ = function (id) { return document.getElementById(id); };
@@ -122,6 +125,7 @@
       m.objs.push(o);
       (m.rooms[o.room] = m.rooms[o.room] || []).push(o);
       if (o.kind === 'patrol') m.patrol.push(o);
+      if (o.kind === 'exit' && !m.exit) m.exit = o;
       if ((o.kind === 'door' || o.kind === 'keypad_door') && o.to) m.doors.push(o);
     }
     m.patrol.sort(function (a, b) { return a.order - b.order; });
@@ -162,13 +166,14 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'room';
+      b.setAttribute('data-room', room);
       b.setAttribute('aria-label', 'Send the guard to the ' + NAME[room].toLowerCase());
       b.style.left = (c[0] * RW / MW * 100) + '%';
       b.style.top = (c[1] * CH / MH * 100) + '%';
       b.style.width = (RW / MW * 100) + '%';
       b.style.height = (CH / MH * 100) + '%';
       b.innerHTML = '<span class="strip" style="height:' + ((WALL_Y - TOP) / CH * 100) + '%">' +
-        '<span class="rn">' + NAME[room] + '</span><span class="rc"><em>x2</em><b>20</b><i></i></span></span>';
+        '<span class="rn">' + NAME[room] + '</span><span class="rc"><em>&times;2</em><b>20</b><i></i></span></span>';
       b.addEventListener('click', function () { onRoomTap(room); });
       el.mapBox.insertBefore(b, el.banner);
       roomBtn[room] = { b: b, cost: b.querySelector('.rc b'), bar: b.querySelector('.rc i') };
@@ -194,7 +199,7 @@
     k = clamp(w / 390, 0.85, 1.9);
     el.mapBox.style.width = w + 'px';
     el.mapBox.style.height = h + 'px';
-    el.mapBox.style.fontSize = (10 * k).toFixed(2) + 'px';
+    el.mapBox.style.fontSize = (11 * k).toFixed(2) + 'px';
     const cw = Math.min(vw - 8, clamp(w, 330, 560)) + 'px';
     el.controls.style.width = cw;
     // legend only when it fits below the controls without scrolling
@@ -214,8 +219,12 @@
     buildStatic();
   }
 
-  // ------------------------------------------------------------------ blueprint (static layer)
+  // ------------------------------------------------------------------ the plan (static layer)
+  // Drawn like an architect's sheet in the board's colours: hatched walls, door swings, ink furniture,
+  // brass for what HQ guards (safes, the keypad door, the patrol route).
+  let staticGen = 0;
   function buildStatic() {
+    staticGen++;
     const g = stat.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, stat.width, stat.height);
@@ -223,10 +232,7 @@
     g.fillStyle = COL.bg;
     g.fillRect(0, 0, cssW, cssH);
     if (!MAP) {
-      g.fillStyle = COL.wall;
-      g.font = '700 ' + Math.round(11 * k) + 'px ' + FONT;
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('LOADING FLOOR PLAN...', cssW * 0.5, cssH * 0.75);
+      spaced(g, 'DRAWING THE FLOOR PLAN', cssW * 0.5, cssH * 0.75, 11 * k, COL.dim, 'center', 0.3);
       return;
     }
     for (const room of ROOMS) if (MAP.rooms[room]) roomBase(g, room);
@@ -239,10 +245,24 @@
   function X(room, x) { return ORG[room].x + x * sc; }
   function Y(room, y) { return ORG[room].y + y * sc; }
 
+  // spaced capitals, like the board's labels (canvas letterSpacing is not everywhere yet). Returns the width.
+  function spacedWidth(g, text, px, track, weight, family) {
+    g.font = (weight || '600') + ' ' + px.toFixed(1) + 'px ' + (family || COND);
+    let w = 0;
+    for (let i = 0; i < text.length; i++) w += g.measureText(text[i]).width;
+    return w + px * (track || 0) * Math.max(0, text.length - 1);
+  }
+  function spaced(g, text, x, y, px, color, align, track, weight, family) {
+    const w = spacedWidth(g, text, px, track, weight, family), sp = px * (track || 0);
+    let cx = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+    g.fillStyle = color;
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (let i = 0; i < text.length; i++) { g.fillText(text[i], cx, y); cx += g.measureText(text[i]).width + sp; }
+    return w;
+  }
+
   function roomBase(g, room) {
     const x0 = X(room, 0), w = RW * sc;
-    g.fillStyle = COL.strip;
-    g.fillRect(x0, Y(room, TOP), w, (WALL_Y - TOP) * sc);
     const fy = Y(room, WALL_Y), fh = (RH - WALL_Y) * sc;
     g.fillStyle = COL.floor;
     g.fillRect(x0, fy, w, fh);
@@ -251,8 +271,8 @@
     g.beginPath(); g.rect(x0, fy, w, fh); g.clip();
     g.lineWidth = Math.max(1 / dpr, 0.5);
     for (let pass = 0; pass < 2; pass++) {
-      const step = pass ? 200 : 40;
-      if (step * sc < 4) continue;
+      const step = pass ? 400 : 80;
+      if (step * sc < 5) continue;
       g.strokeStyle = pass ? COL.gridMajor : COL.gridMinor;
       g.beginPath();
       for (let x = step; x < RW; x += step) { g.moveTo(X(room, x), fy); g.lineTo(X(room, x), fy + fh); }
@@ -275,20 +295,23 @@
   }
 
   function label(g, text, x, y, px, color, align) {
-    g.font = '700 ' + px.toFixed(1) + 'px ' + FONT;
-    g.textAlign = align || 'center'; g.textBaseline = 'middle';
-    g.fillStyle = color;
-    g.fillText(text, x, y);
+    return spaced(g, text, x, y, px, color, align || 'center', 0.18);
   }
 
   function roomObjects(g, room) {
     const list = MAP.rooms[room];
-    // walls
+    // walls: poché (hatched, with a firm inner edge)
     for (const o of list) {
       if (o.kind !== 'wall') continue;
       const r = rectOf(o);
       g.fillStyle = COL.wallFill; g.fillRect(r[0], r[1], r[2], r[3]);
-      hatch(g, r, COL.wall, 4);
+      hatch(g, r, COL.wall, 3.2);
+    }
+    g.strokeStyle = COL.wallEdge; g.lineWidth = 1;
+    for (const o of list) {
+      if (o.kind !== 'wall') continue;
+      const r = rectOf(o);
+      g.strokeRect(r[0] + 0.5, r[1] + 0.5, Math.max(1, r[2] - 1), Math.max(1, r[3] - 1));
     }
     // furniture and other blockers
     g.lineWidth = 1;
@@ -299,83 +322,134 @@
       g.fillRect(r[0], r[1], r[2], r[3]);
       g.strokeStyle = COL.furn;
       g.strokeRect(r[0] + 0.5, r[1] + 0.5, Math.max(1, r[2] - 1), Math.max(1, r[3] - 1));
-      if (o.sight) {                       // tall: blocks the guard's view (blueprint "X")
+      if (o.sight) {                       // tall: blocks the guard's view (the plan's "X")
         g.beginPath();
         g.moveTo(r[0], r[1]); g.lineTo(r[0] + r[2], r[1] + r[3]);
         g.moveTo(r[0] + r[2], r[1]); g.lineTo(r[0], r[1] + r[3]);
-        g.strokeStyle = 'rgba(127,211,255,0.35)'; g.stroke();
+        g.strokeStyle = COL.tallX; g.stroke();
       }
     }
-    // safes
+    // safes: a brass dial
     for (const o of list) {
       if (o.kind !== 'safe_small' && o.kind !== 'safe_main') continue;
       const r = rectOf(o);
-      g.fillStyle = 'rgba(233,243,255,0.12)'; g.fillRect(r[0], r[1], r[2], r[3]);
-      g.strokeStyle = COL.safe; g.lineWidth = 1.5;
-      g.strokeRect(r[0] + 0.75, r[1] + 0.75, r[2] - 1.5, r[3] - 1.5);
-      const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2, rad = Math.min(r[2], r[3]) * 0.32;
+      g.fillStyle = 'rgba(212,168,90,0.1)'; g.fillRect(r[0], r[1], r[2], r[3]);
+      g.strokeStyle = COL.safe; g.lineWidth = 1;
+      g.strokeRect(r[0] + 0.5, r[1] + 0.5, r[2] - 1, r[3] - 1);
+      const cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2, rad = Math.min(r[2], r[3]) * 0.33;
+      g.lineWidth = 1.2;
       g.beginPath(); g.arc(cx, cy, rad, 0, Math.PI * 2); g.stroke();
-      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy - rad); g.stroke();
-      label(g, o.kind === 'safe_main' ? 'MAIN SAFE' : 'SAFE', cx, r[1] + r[3] + 6 * k, 6.5 * k, COL.safe);
+      if (rad > 5) {
+        g.lineWidth = 0.8;
+        g.beginPath();
+        for (let i = 0; i < 12; i++) {
+          const a = i * Math.PI / 6;
+          g.moveTo(cx + Math.cos(a) * rad * 0.72, cy + Math.sin(a) * rad * 0.72);
+          g.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
+        }
+        g.stroke();
+      }
+      g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx, cy - rad * 0.8); g.stroke();
+      label(g, o.kind === 'safe_main' ? 'MAIN SAFE' : 'SAFE', cx, r[1] + r[3] + 6.5 * k, 8 * k, COL.safe);
       g.lineWidth = 1;
     }
     // doors, keypad doors, exit
     for (const o of list) {
-      if (o.kind === 'door') doorMark(g, o, COL.door);
+      if (o.kind === 'door') doorMark(g, o);
       else if (o.kind === 'keypad_door') {
-        doorMark(g, o, COL.keypad);
+        keypadDoor(g, o);
         if (o.room === 'storage' || !doorBetween(o.to, o.room)) keypadGlyph(g, o);
       } else if (o.kind === 'exit') exitMark(g, o);
     }
   }
 
-  function doorMark(g, o, color) {
+  // one door leaf: hinge h, open tip a (square to the wall), swing arc back to the closed tip b
+  function leaf(g, hx, hy, ax, ay, bx, by) {
+    const a0 = Math.atan2(ay - hy, ax - hx), a1 = Math.atan2(by - hy, bx - hx);
+    let d = a1 - a0;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d <= -Math.PI) d += Math.PI * 2;
+    g.moveTo(hx, hy); g.lineTo(ax, ay);
+    g.arc(hx, hy, Math.hypot(ax - hx, ay - hy), a0, a1, d < 0);
+  }
+
+  // a plain door: the opening, two jambs, and (drawn once per pair) a double swing into one room
+  function doorMark(g, o) {
     const r = rectOf(o);
-    g.strokeStyle = color; g.lineWidth = 1.5;
+    const side = o.h >= o.w;                 // opening in a left/right wall
+    g.fillStyle = COL.floor;
+    g.fillRect(r[0], r[1], r[2], r[3]);
+    g.strokeStyle = COL.door; g.lineWidth = 1.2;
     g.beginPath();
-    if (o.h >= o.w) {                         // opening in a left/right wall
+    if (side) {
       g.moveTo(r[0], r[1]); g.lineTo(r[0] + r[2], r[1]);
       g.moveTo(r[0], r[1] + r[3]); g.lineTo(r[0] + r[2], r[1] + r[3]);
-    } else {                                  // opening in a top/bottom wall
+    } else {
       g.moveTo(r[0], r[1]); g.lineTo(r[0], r[1] + r[3]);
       g.moveTo(r[0] + r[2], r[1]); g.lineTo(r[0] + r[2], r[1] + r[3]);
     }
     g.stroke();
-    g.setLineDash([3, 2]);
+    if (!(o.room < o.to)) return;            // the other room draws nothing: one swing per doorway
+    g.strokeStyle = COL.swing; g.lineWidth = 0.9;
     g.beginPath();
-    if (o.h >= o.w) { g.moveTo(r[0] + r[2] / 2, r[1]); g.lineTo(r[0] + r[2] / 2, r[1] + r[3]); }
-    else { g.moveTo(r[0], r[1] + r[3] / 2); g.lineTo(r[0] + r[2], r[1] + r[3] / 2); }
+    if (side) {
+      const dir = o.x + o.w / 2 < RW / 2 ? 1 : -1;
+      const fx = dir > 0 ? r[0] + r[2] : r[0], y1 = r[1], y2 = r[1] + r[3], L = r[3] / 2;
+      leaf(g, fx, y1, fx + dir * L, y1, fx, y1 + L);
+      leaf(g, fx, y2, fx + dir * L, y2, fx, y2 - L);
+    } else {
+      const dir = o.y + o.h / 2 < RH / 2 ? 1 : -1;
+      const fy = dir > 0 ? r[1] + r[3] : r[1], x1 = r[0], x2 = r[0] + r[2], L = r[2] / 2;
+      leaf(g, x1, fy, x1, fy + dir * L, x1 + L, fy);
+      leaf(g, x2, fy, x2, fy + dir * L, x2 - L, fy);
+    }
     g.stroke();
-    g.setLineDash([]);
     g.lineWidth = 1;
+  }
+
+  // the keypad door: a shut brass leaf across the opening (HQ is never told whether it is open)
+  function keypadDoor(g, o) {
+    const r = rectOf(o);
+    g.fillStyle = COL.floor;
+    g.fillRect(r[0], r[1], r[2], r[3]);
+    g.fillStyle = 'rgba(212,168,90,0.16)';
+    g.strokeStyle = COL.keypad; g.lineWidth = 1;
+    if (o.h >= o.w) {
+      const cx = r[0] + r[2] / 2, t = Math.max(2, r[2] * 0.22);
+      g.fillRect(cx - t, r[1], t * 2, r[3]); g.strokeRect(cx - t + 0.5, r[1] + 0.5, t * 2 - 1, r[3] - 1);
+    } else {
+      const cy = r[1] + r[3] / 2, t = Math.max(2, r[3] * 0.22);
+      g.fillRect(r[0], cy - t, r[2], t * 2); g.strokeRect(r[0] + 0.5, cy - t + 0.5, r[2] - 1, t * 2 - 1);
+    }
   }
 
   function keypadGlyph(g, o) {
     const r = rectOf(o);
-    const s = 2.2 * k, x0 = r[0] + r[2] + 4 * k, y0 = r[1] + r[3] + 3 * k;
+    const cx = r[0] + r[2] / 2, ly = r[1] + r[3] + 8.5 * k;
+    const w = label(g, 'KEYPAD', cx, ly, 8 * k, COL.keypad);
+    const s = 1.8 * k, x0 = cx + w / 2 + 3.5 * k, y0 = ly - s * 2.2;   // 3 x 3 keys after the word
     g.fillStyle = COL.keypad;
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) g.fillRect(x0 + i * s * 1.6, y0 + j * s * 1.6, s, s);
-    label(g, 'KEYPAD', r[0] + r[2] / 2, r[1] + r[3] + 8 * k, 6.5 * k, COL.keypad);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) g.fillRect(x0 + i * s * 1.7, y0 + j * s * 1.7, s, s);
   }
 
   function exitMark(g, o) {
     const r = rectOf(o);
-    g.fillStyle = 'rgba(89,240,194,0.10)';
-    g.fillRect(r[0], r[1], r[2], r[3]);
-    g.strokeStyle = COL.exit; g.lineWidth = 1.5;
-    g.setLineDash([3, 2]);
-    g.strokeRect(r[0] + 0.75, r[1] + 0.75, r[2] - 1.5, r[3] - 1.5);
+    g.strokeStyle = COL.exit; g.lineWidth = 1;
+    g.setLineDash([2.5, 2.5]);
+    g.strokeRect(r[0] + 0.5, r[1] + 0.5, r[2] - 1, r[3] - 1);
     g.setLineDash([]);
-    const cx = r[0] + r[2] / 2, ty = r[1] - 7 * k;
-    label(g, 'EXIT', cx, ty, 7.5 * k, COL.exit);
-    g.fillStyle = COL.exit;                   // arrow out of the house
+    const cx = r[0] + r[2] / 2;
+    label(g, 'EXIT', cx, r[1] - 6.5 * k, 8.5 * k, COL.exit);
+    g.lineWidth = 1.3;                        // chevron out of the house
     g.beginPath();
-    g.moveTo(cx - 4 * k, r[1] + r[3] * 0.3); g.lineTo(cx + 4 * k, r[1] + r[3] * 0.3); g.lineTo(cx, r[1] + r[3] * 0.85);
-    g.closePath(); g.fill();
+    g.moveTo(cx - 4 * k, r[1] + r[3] * 0.32); g.lineTo(cx, r[1] + r[3] * 0.32 + 4 * k); g.lineTo(cx + 4 * k, r[1] + r[3] * 0.32);
+    g.moveTo(cx, r[1] + r[3] * 0.15); g.lineTo(cx, r[1] + r[3] * 0.32 + 4 * k);
+    g.stroke();
     g.lineWidth = 1;
   }
 
-  // storage <-> vault: a short passage between the two keypad doors (the label strip sits between them)
+  // storage <-> vault: a short passage between the two keypad doors (the caption strip sits between them)
   function keypadPassage(g) {
     let a = null, b = null;
     for (const d of MAP.doors) if (d.kind === 'keypad_door' && d.room === 'storage' && d.to === 'vault') a = d;
@@ -386,7 +460,7 @@
     if (yBot <= yTop) return;
     g.fillStyle = COL.floor;
     g.fillRect(x1, yTop, x2 - x1, yBot - yTop);
-    g.strokeStyle = COL.wall; g.lineWidth = 1;
+    g.strokeStyle = COL.wallEdge; g.lineWidth = 1;
     g.beginPath();
     g.moveTo(x1 + 0.5, yTop); g.lineTo(x1 + 0.5, yBot);
     g.moveTo(x2 - 0.5, yTop); g.lineTo(x2 - 0.5, yBot);
@@ -396,8 +470,8 @@
   function patrolRoute(g) {
     const P = MAP.patrol, n = P.length;
     if (n < 2) return;
-    g.strokeStyle = COL.route; g.lineWidth = 1.5;
-    g.setLineDash([5, 4]);
+    g.strokeStyle = COL.route; g.lineWidth = 1.2;
+    g.setLineDash([4, 4]);
     g.beginPath();
     for (let i = 0; i < n; i++) {
       const a = P[i], b = P[(i + 1) % n];
@@ -418,12 +492,14 @@
   }
 
   function patrolPoint(g, p) {
-    const x = X(p.room, p.x), y = Y(p.room, p.y), r = 5.5 * k;
+    const x = X(p.room, p.x), y = Y(p.room, p.y), r = 5.6 * k;
     g.fillStyle = COL.floor;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = COL.patrol; g.lineWidth = 1.2; g.stroke();
-    label(g, String(p.order || ''), x, y + 0.5, 7 * k, COL.patrol);
-    g.lineWidth = 1;
+    g.strokeStyle = COL.patrol; g.lineWidth = 1; g.stroke();
+    g.font = '500 ' + (7.5 * k).toFixed(1) + 'px ' + MONO;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = COL.patrol;
+    g.fillText(String(p.order || ''), x, y + 0.5);
   }
 
   // ------------------------------------------------------------------ live state
@@ -652,14 +728,14 @@
     if (mode === 'join') {
       setText(el.join2, t < joinBusyUntil ? 'JOINING...' : 'JOIN AS HQ');
       setCls(el.join2, 'busy', t < joinBusyUntil);
-      setText(el.joinNote, s.link === 3 ? 'HQ SIGNAL LOST - TAKE OVER THE RADIO' : 'NO HQ ON THE RADIO - THE GUARD IS ON HIS OWN');
+      setText(el.joinNote, s.link === 3 ? 'HQ SIGNAL LOST \u00b7 TAKE OVER THE RADIO' : 'NO HQ ON THE RADIO \u00b7 THE GUARD IS ON HIS OWN');
     }
     let hint = '', warn = false;
     if (mode === 'hq') {
-      if (ph === 'PLAYING') hint = 'TAP A ROOM TO SEND THE GUARD THERE';
+      if (ph === 'PLAYING') hint = 'Tap a room to send the guard there.';
       else if (ph === 'ESCAPE') { hint = 'THE THIEF IS RUNNING FOR THE EXIT'; warn = true; }
-      else if (ph === 'READY') hint = 'STAND BY';
-    } else if (mode === 'spect') hint = 'WATCHING ONLY';
+      else if (ph === 'READY') hint = 'Stand by.';
+    } else if (mode === 'spect') hint = 'Watching only.';
     setText(el.hint, hint);
     setCls(el.hint, 'warn', warn);
 
@@ -692,7 +768,7 @@
         logKey = lk;
         let html = '';
         for (let i = 0; i < orders.length && i < 5; i++) html += '<li>' + esc_(String(orders[i])) + '</li>';
-        el.log.innerHTML = html || '<li class="none">no orders yet</li>';
+        el.log.innerHTML = html || '<li class="none">No orders yet.</li>';
       }
     }
 
@@ -723,7 +799,7 @@
       let jcls = 'ctl', jsub = jc + ' PWR', jf = 0;
       if (jl > 0) { jcls += ' active'; jsub = 'JAMMING ' + secs(jl); jf = jl / jamMax; }
       else if (cd > 0) { jcls += ' cool'; jsub = 'READY IN ' + secs(cd); jf = cd / cdMax; }
-      else if (power < jc) { jcls += ' poor'; jsub = jc + ' PWR - LOW'; }
+      else if (power < jc) { jcls += ' poor'; jsub = jc + ' PWR \u00b7 LOW'; }
       setClassName(el.jam, jcls);
       setText(el.jamSub, jsub);
       setWidth(el.jamFill, jf);
@@ -731,7 +807,7 @@
       const g = s.guard || {};
       const hot = (+g.icon === 1) && !g.ordered && (g.state === 'INVESTIGATE' || g.state === 'LOOK');
       setClassName(el.ign, 'ctl' + (power < ic ? ' poor' : hot ? ' hot' : ''));
-      setText(el.ignSub, power < ic ? ic + ' PWR - LOW' : hot ? 'NOISE CHECK - ' + ic + ' PWR' : ic + ' PWR');
+      setText(el.ignSub, power < ic ? ic + ' PWR \u00b7 LOW' : hot ? 'NOISE CHECK \u00b7 ' + ic + ' PWR' : ic + ' PWR');
     }
 
     // toast
@@ -751,15 +827,21 @@
 
   function esc_(v) { return v.replace(/[&<>"]/g, function (c) { return c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'; }); }
 
+  // what each order costs, laid out like the board's lobby card (brass diamonds, costs in mono)
   function helpList() {
     const c = (S && S.cost) || {};
-    return '<ul class="help">' +
-      '<li><b>TAP A ROOM</b> - the guard goes there and looks around (' + (c.order || 20) + ' power, double if you repeat the same room soon).</li>' +
-      '<li><b>JAM</b> - scrambles the vibration on the thief\'s safe for a few seconds (' + (c.jam || 35) + ').</li>' +
-      '<li><b>IGNORE</b> - calls the guard back when he walks off to check a noise (' + (c.ignore || 10) + ').</li>' +
-      '<li><b>POWER</b> only refills while the guard patrols from room to room.</li>' +
-      '<li>You never see the thief - only noises, and moments when the guard spots them.</li></ul>';
+    const cost = function (v) { return '<em>' + v + '<small>PWR</small></em>'; };
+    return '<ul class="rate">' +
+      '<li><i></i><b>TAP A ROOM</b>' + cost(c.order || 20) +
+        '<span>The guard goes there and looks around. Twice the cost if you send him to the same room again soon.</span></li>' +
+      '<li><i></i><b>JAM</b>' + cost(c.jam || 35) + '<span>Scrambles the vibration on the thief\'s safe for a few seconds.</span></li>' +
+      '<li><i></i><b>IGNORE</b>' + cost(c.ignore || 10) + '<span>Calls the guard back when he walks off to check a noise.</span></li>' +
+      '<li><i></i><b>POWER</b><span>Refills only while the guard patrols from room to room.</span></li></ul>' +
+      '<p class="fog">You never see the thief: only noises, and the moments the guard spots them.</p>';
   }
+
+  const ORN = '<div class="orn"></div>';
+  const DIAL = '<div class="dial"><i></i></div>';
 
   function setOverlay(key) {
     if (key === ovKey) return;
@@ -769,48 +851,59 @@
     const parts = key.split(':');
     switch (parts[0]) {
       case 'connect':
-        html = '<div class="spin"></div><h1>CONNECTING</h1><p>Looking for the board...</p>';
+        html = DIAL + '<h1>Connecting</h1>' + ORN + '<p class="lead">Looking for the board...</p>';
         break;
       case 'noboard':
-        html = '<div class="spin"></div><h1>NO BOARD</h1><p>Can\'t reach the board. Is this phone on the same Wi-Fi as the board?</p>' +
-          '<p class="small">Open the address shown on the board\'s VERSUS screen.</p>';
+        html = DIAL + '<div class="kicker red">NO SIGNAL</div><h1>No board</h1>' + ORN +
+          '<p class="lead">Can\'t reach the board. Is this phone on the same Wi-Fi as the board?</p>' +
+          '<p class="small">OPEN THE ADDRESS SHOWN ON THE BOARD\'S VERSUS SCREEN</p>';
         break;
       case 'title':
-        html = '<div class="kicker">SECURITY HQ</div><h1>STANDBY</h1><p>Waiting for the thief to start VERSUS.</p>' +
-          '<p class="small">On the board: TITLE &gt; VERSUS</p>';
+        html = DIAL + '<div class="kicker">SECURITY HQ</div><h1>Standby</h1>' + ORN +
+          '<p class="lead">Waiting for the thief to start VERSUS.</p>' +
+          '<p class="small">ON THE BOARD: TITLE<i class="dia"></i>VERSUS</p>';
         break;
-      case 'join':
-        html = '<div class="kicker">SILENT DIAL - VERSUS</div><h1>SECURITY HQ</h1>' +
-          '<p>A thief is about to break into the mansion. You run the security radio.</p>' + helpList() +
+      case 'join': {
+        const min = S && +S.timeLimit > 0 ? Math.round(S.timeLimit / 60000) : 0;
+        html = '<div class="kicker">VERSUS</div><h1>Security HQ</h1>' + ORN +
+          '<p class="meta">THIEF ON THE BOARD<i>&middot;</i>HQ ON THIS PHONE' + (min ? '<i>&middot;</i>' + min + ' MIN' : '') + '</p>' +
+          '<p class="lead">A thief is about to break into the mansion. You run the security radio.</p>' + helpList() +
           '<button class="bigbtn" type="button" data-act="join">JOIN AS HQ</button>';
         break;
+      }
       case 'joining':
-        html = '<div class="spin"></div><h1>JOINING</h1><p>Calling the board...</p>';
+        html = DIAL + '<h1>Joining</h1>' + ORN + '<p class="lead">Calling the board...</p>';
         break;
       case 'lobbyHq':
-        html = '<div class="kicker">CONNECTED</div><h1>YOU ARE HQ</h1><p>Waiting for the thief to press START on the board.</p>' + helpList() +
+        html = '<div class="kicker">VERSUS</div><h1>You are HQ</h1>' + ORN +
+          '<p class="status"><i></i>CONNECTED</p>' +
+          '<p class="lead">Waiting for the thief to press START on the board.</p>' + helpList() +
           '<button class="linkbtn" type="button" data-act="leave">LEAVE</button>';
         break;
       case 'lobbyTaken':
-        html = '<div class="kicker">LOBBY</div><h1>HQ IS TAKEN</h1><p>Another phone is on the HQ radio. You can watch the game from here.</p>';
+        html = '<div class="kicker">LOBBY</div><h1>HQ is taken</h1>' + ORN +
+          '<p class="lead">Another phone is on the HQ radio. You can watch the game from here.</p>';
         break;
       case 'ready':
         cls += ' soft'; soft = true;
-        html = '<h1>GET READY</h1><p>The thief is entering the mansion.</p>';
+        html = '<div class="kicker">GET READY</div><p class="lead">The thief is entering the mansion.</p>';
         break;
       case 'paused':
         cls += ' soft'; soft = true;
-        html = '<h1>PAUSED</h1><p>The thief paused the game.</p>';
+        html = '<h1>Paused</h1><p class="lead">The thief paused the game.</p>';
         break;
       case 'result': {
         const o = parts[1];
         const hqWin = o === 'CAUGHT' || o === 'TIMEOUT';
         const head = o === 'CLEAR' ? 'THIEF WINS' : hqWin ? 'HQ WINS' : 'GAME OVER';
-        const sub = o === 'CAUGHT' ? 'The thief was caught.' : o === 'TIMEOUT' ? 'The thief ran out of time.' :
-          o === 'CLEAR' ? 'The thief got away with it.' : 'The round is over.';
+        const tag = o === 'CLEAR' ? 'CLEAR' : o === 'CAUGHT' ? 'CAUGHT' : o === 'TIMEOUT' ? 'OUT OF TIME' : '';
+        const sub = o === 'CAUGHT' ? 'The guard caught the thief.' : o === 'TIMEOUT' ? 'Dawn came. The thief ran out of time.' :
+          o === 'CLEAR' ? 'The thief got away with the ledger.' : 'The round is over.';
         cls += o === 'CLEAR' ? ' lose' : hqWin ? ' win' : '';
-        html = '<div class="kicker">' + (parts[2] === 'RESULT' ? 'RESULT' : 'ROUND OVER') + '</div><h1>' + head + '</h1><p>' + sub + '</p>' +
-          '<p class="small">The next round starts from the board.</p>';
+        html = '<div class="kicker">' + (parts[2] === 'RESULT' ? 'RESULT' : 'ROUND OVER') + '</div>' +
+          '<h1 class="res">' + head + '</h1>' + (tag ? '<div class="tag">' + tag + '</div>' : '') + ORN +
+          '<p class="line">' + sub + '</p>' +
+          '<p class="small">THE NEXT ROUND STARTS FROM THE BOARD</p>';
         break;
       }
       default:
@@ -828,14 +921,15 @@
     ctx.clip();
   }
 
-  function pill(text, x, y, fg, bg) {
-    ctx.font = '700 ' + (7.5 * k).toFixed(1) + 'px ' + FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const w = ctx.measureText(text).width + 6 * k, h = 11 * k;
-    ctx.fillStyle = bg;
+  // a small tag on the plan: dark plate, coloured hairline, spaced capitals
+  function pill(text, x, y, fg, line) {
+    const px = 8.6 * k, track = 0.14;
+    const w = spacedWidth(ctx, text, px, track) + 9 * k, h = 13 * k;
+    ctx.fillStyle = COL.plate;
     ctx.fillRect(x - w / 2, y - h / 2, w, h);
-    ctx.fillStyle = fg;
-    ctx.fillText(text, x, y + 0.5);
+    ctx.strokeStyle = line || fg; ctx.lineWidth = 1;
+    ctx.strokeRect(x - w / 2 + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
+    spaced(ctx, text, x, y + 0.5, px, fg, 'center', track);
   }
 
   function draw(t) {
@@ -846,22 +940,31 @@
     if (!s || !MAP || !GAME[s.phase] || s.phase === 'LOBBY') return;
     const run = !!RUNNING[s.phase];
 
+    // the thief is running: the way out flashes red
+    if (s.phase === 'ESCAPE' && MAP.exit) {
+      const r = rectOf(MAP.exit), p = (t % 1000) / 1000;
+      ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.cos(p * Math.PI));
+      ctx.strokeStyle = COL.alert; ctx.lineWidth = 2;
+      ctx.strokeRect(r[0] + 1, r[1] + 1, r[2] - 2, r[3] - 2);
+      ctx.globalAlpha = 1;
+    }
+
     // heard noises, kept faintly for a while
     for (let i = echoes.length - 1; i >= 0; i--) {
       const e = echoes[i], age = (t - e.t) / ECHO_MS;
       if (age >= 1) { echoes.splice(i, 1); continue; }
       const x = X(e.room, e.x), y = Y(e.room, e.y);
-      ctx.globalAlpha = (1 - age) * 0.7;
+      ctx.globalAlpha = (1 - age) * 0.6;
       ctx.strokeStyle = COL.noise; ctx.lineWidth = 1;
       ctx.setLineDash([2, 3]);
       ctx.beginPath(); ctx.arc(x, y, 80 * sc, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = COL.noise;
-      ctx.beginPath(); ctx.arc(x, y, 2 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 1.8 * k, 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // noise rings
+    // noise rings: ripples spreading from where it was heard
     const list = s.noises || [];
     for (const n of list) {
       if (!CELL[n.room]) continue;
@@ -871,13 +974,13 @@
       ctx.save();
       clipRoom(n.room);
       ctx.globalAlpha = 1 - a;
-      ctx.fillStyle = 'rgba(255,106,213,0.10)';
+      ctx.fillStyle = 'rgba(234,228,214,0.07)';
       ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = COL.noise;
       const e1 = 1 - (1 - a) * (1 - a);
-      ctx.lineWidth = 2.2 * k;
+      ctx.lineWidth = 1.8 * k;
       ctx.beginPath(); ctx.arc(x, y, R * (0.2 + 0.8 * e1), 0, Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 1.2 * k;
+      ctx.lineWidth = 1 * k;
       ctx.beginPath(); ctx.arc(x, y, R * (0.1 + 0.6 * e1), 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
@@ -886,15 +989,15 @@
     // last thief sighting
     if (!T.has && t - ghost.t < GHOST_MS && CELL[ghost.room]) {
       const f = 1 - (t - ghost.t) / GHOST_MS;
-      const x = X(ghost.room, ghost.x), y = Y(ghost.room, ghost.y), r = 6 * k;
-      ctx.globalAlpha = f * 0.8;
+      const x = X(ghost.room, ghost.x), y = Y(ghost.room, ghost.y), r = 5.5 * k;
+      ctx.globalAlpha = f * 0.85;
       ctx.strokeStyle = COL.thief; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke();
-      pill('LAST SEEN', x, y - 13 * k, '#ffd0d0', 'rgba(60,8,12,0.85)');
+      pill('LAST SEEN', x, y - 14 * k, '#f1b5a8', COL.thief);
       ctx.globalAlpha = 1;
     }
 
-    // guard
+    // guard: a brass figure with his flashlight beam
     const gs = s.guard;
     if (G.has && gs) {
       G.at(t);
@@ -909,15 +1012,20 @@
       ctx.moveTo(x, y);
       ctx.arc(x, y, dist, (G.d - half) * D2R, (G.d + half) * D2R);
       ctx.closePath();
-      ctx.fillStyle = icon === 2 ? 'rgba(255,77,77,0.20)' : icon === 1 ? 'rgba(255,197,49,0.22)' : 'rgba(255,197,49,0.13)';
+      const beam = ctx.createRadialGradient(x, y, 0, x, y, dist);
+      const c0 = icon === 2 ? '224,83,60' : icon === 1 ? '212,168,90' : '240,224,186';
+      beam.addColorStop(0, 'rgba(' + c0 + ',' + (icon ? 0.5 : 0.4) + ')');
+      beam.addColorStop(0.7, 'rgba(' + c0 + ',' + (icon ? 0.2 : 0.14) + ')');
+      beam.addColorStop(1, 'rgba(' + c0 + ',0.03)');
+      ctx.fillStyle = beam;
       ctx.fill();
-      ctx.strokeStyle = icon === 2 ? 'rgba(255,77,77,0.6)' : 'rgba(255,197,49,0.5)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(' + c0 + ',0.45)';
+      ctx.lineWidth = 0.8;
       ctx.stroke();
       ctx.restore();
 
-      if (gs.ordered) {                       // following an HQ order: rotating radio ring
-        ctx.strokeStyle = COL.order; ctx.lineWidth = 1.6;
+      if (gs.ordered) {                       // following an HQ order: a turning radio ring
+        ctx.strokeStyle = COL.order; ctx.lineWidth = 1.5;
         ctx.setLineDash([3 * k, 2.5 * k]);
         ctx.lineDashOffset = -t / 50;
         ctx.beginPath(); ctx.arc(x, y, 10.5 * k, 0, Math.PI * 2); ctx.stroke();
@@ -933,44 +1041,58 @@
       ctx.closePath(); ctx.fill();
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = COL.bg; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = COL.bg;                 // a dark cap so he reads as a figure, not a dot
+      ctx.beginPath(); ctx.arc(x, y, r * 0.38, 0, Math.PI * 2); ctx.fill();
       // ? / ! bubble
       if (icon === 1 || icon === 2) {
         const by = y - 17 * k, br = 6.5 * k;
         ctx.fillStyle = icon === 2 ? COL.alert : COL.guard;
         ctx.beginPath(); ctx.arc(x, by, br, 0, Math.PI * 2); ctx.fill();
-        ctx.font = '800 ' + (10 * k).toFixed(1) + 'px ' + FONT;
+        ctx.strokeStyle = COL.bg; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.font = '600 ' + (11 * k).toFixed(1) + 'px ' + COND;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#140d00';
+        ctx.fillStyle = COL.dark;
         ctx.fillText(icon === 2 ? '!' : '?', x, by + 0.5);
       }
       // what he is doing
       const st = gs.ordered ? 'ON ORDER' : gs.state && gs.state !== 'PATROL' ? String(gs.state) : '';
-      if (st) pill(st, x, y + 15 * k, gs.ordered ? '#03121e' : '#140d00', gs.ordered ? COL.order : (icon === 2 ? COL.alert : COL.guard));
+      if (st) pill(st, x, y + 16 * k, gs.ordered ? COL.order : tone);
     }
 
-    // thief (only while revealed)
+    // thief (only while revealed): the board's diamond, in red
     if (T.has && s.thief) {
       T.at(t);
       const x = X(T.room, T.x), y = Y(T.room, T.y), r = 6 * k;
       const p = (t % 900) / 900;
-      ctx.strokeStyle = COL.thief; ctx.lineWidth = 2;
+      ctx.strokeStyle = COL.thief; ctx.lineWidth = 1.5;
       ctx.globalAlpha = 1 - p;
       ctx.beginPath(); ctx.arc(x, y, r + p * 16 * k, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.fillStyle = COL.thief;
       ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
-      pill('THIEF ' + String(s.thief.why || ''), x, y - 15 * k, '#fff', COL.thief);
+      ctx.strokeStyle = COL.text; ctx.lineWidth = 1; ctx.stroke();
+      let py = y - 16 * k;                    // keep the tag clear of the guard's ? / ! bubble
+      if (G.has && G.room === T.room) {
+        const gx = X(G.room, G.x), gy = Y(G.room, G.y);
+        if (Math.abs(gx - x) < 34 * k && Math.abs(gy - 17 * k - py) < 13 * k) py = Math.min(py, gy - 33 * k);
+      }
+      pill('THIEF \u00b7 ' + String(s.thief.why || ''), x, py, '#ffd9d0', COL.thief);
     }
   }
 
   // ------------------------------------------------------------------ main loop
+  let drawnGen = -1, drewLive = false;
   function frame() {
     requestAnimationFrame(frame);
     const t = now();
     if (layoutDirty) layout();
     if (uiDirty || t - lastUi > 100) { uiDirty = false; lastUi = t; renderUI(t); }
-    draw(t);
+    // redraw the plan only while something on it moves (or once after it changed); not under a full card
+    if (el.overlay.className === '') drawnGen = -1;
+    else {
+      const live = !!(S && MAP && GAME[S.phase] && S.phase !== 'LOBBY');
+      if (live || drewLive || drawnGen !== staticGen) { draw(t); drawnGen = staticGen; drewLive = live; }
+    }
   }
 
   window.addEventListener('resize', function () { layoutDirty = true; });
@@ -979,6 +1101,14 @@
     if (document.visibilityState === 'visible' && now() - net.lastStream > 2000) { openStream(); poll(); }
   });
   window.addEventListener('pageshow', function (e) { if (e.persisted) { openStream(); poll(); } });
+
+  // canvas text does not wait for web fonts: draw the plan again once the board's fonts are in
+  if (document.fonts && document.fonts.load) {
+    const again = function () { layoutDirty = true; };
+    document.fonts.load('600 10px "Barlow Condensed"').then(again, function () { /* fallback font stays */ });
+    document.fonts.load('500 10px "IBM Plex Mono"').then(again, function () { /* fallback font stays */ });
+    if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', again);
+  }
 
   makeRoomButtons();
   loadMap();

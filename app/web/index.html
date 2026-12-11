@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#050d16">
+<meta name="theme-color" content="#0b0a09">
 <meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Silent Dial - Security HQ</title>
@@ -13,7 +13,7 @@
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand"><b>SILENT DIAL</b><span>SECURITY HQ</span></div>
+    <div class="brand"><span>SILENT DIAL</span><b>Security HQ</b></div>
     <div class="status">
       <span id="role" class="hidden"></span>
       <span id="link" class="off"><i></i><span id="linkTxt">OFFLINE</span></span>
@@ -23,28 +23,31 @@
   <main id="stage">
     <div id="mapBox">
       <canvas id="map"></canvas>
+      <!-- the plan's title block, in the empty corner left of the vault -->
       <div id="panel">
         <div class="row">
           <div class="blk time">
             <div class="lbl" id="timeLbl">TIME LEFT</div>
             <div class="big" id="timeVal">--:--</div>
           </div>
-          <div class="blk sus">
-            <div class="lbl">SUSPICION <b id="susVal">0</b></div>
-            <div class="bar"><i id="susBar"></i></div>
+          <div class="gauges">
+            <div class="blk sus">
+              <div class="lbl">SUSPICION <b id="susVal">0</b></div>
+              <div class="bar"><i id="susBar"></i></div>
+            </div>
+            <div class="blk pow">
+              <div class="lbl">POWER <b id="powVal">-</b></div>
+              <div class="bar" id="powBarBox"><i id="powBar"></i></div>
+            </div>
           </div>
-        </div>
-        <div class="blk pow">
-          <div class="lbl">POWER <b id="powVal">-</b></div>
-          <div class="bar" id="powBarBox"><i id="powBar"></i></div>
         </div>
         <div class="blk log">
           <div class="lbl">RADIO LOG</div>
-          <ol id="log"><li class="none">no orders yet</li></ol>
+          <ol id="log"><li class="none">No orders yet.</li></ol>
         </div>
       </div>
       <!-- room buttons are added by app.js -->
-      <div id="banner" class="hidden">SIGNAL LOST - RECONNECTING</div>
+      <div id="banner" class="hidden">SIGNAL LOST <i></i> RECONNECTING</div>
     </div>
   </main>
 
@@ -63,14 +66,15 @@
       <div class="sub">Another phone is on the HQ radio.</div>
     </div>
     <div class="box nonebox">
-      <div class="sub">SECURITY CONSOLE IDLE</div>
+      <div class="sub">The security console is idle.</div>
     </div>
-    <div id="hint">TAP A ROOM TO SEND THE GUARD THERE</div>
+    <div id="hint">Tap a room to send the guard there.</div>
   </section>
 
   <!-- shown only when there is room below the controls -->
   <section id="legend" class="hidden">
-    <span><i class="lg lg-guard"></i>GUARD + VIEW</span>
+    <h2>KEY</h2>
+    <span><i class="lg lg-guard"></i>GUARD AND HIS LIGHT</span>
     <span><i class="lg lg-ord"></i>ON YOUR ORDER</span>
     <span><i class="lg lg-q">?</i>HEARD A NOISE</span>
     <span><i class="lg lg-x">!</i>SEES THE THIEF</span>

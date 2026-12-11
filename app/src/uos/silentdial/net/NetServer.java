@@ -61,6 +61,7 @@ public final class NetServer {
     private static final String PREFLIGHT = "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
             + "Access-Control-Allow-Headers: Content-Type\r\nAccess-Control-Max-Age: 600\r\n";
     private static final String ALLOW = "Allow: GET, HEAD, POST, OPTIONS\r\n";
+    private static final String CACHE_LONG = "Cache-Control: max-age=2592000\r\n", CACHE_DAY = "Cache-Control: max-age=86400\r\n";
     /** assets/web/ 에서 내보내는 파일 종류 (§5.2). */
     private static final String[] WEB_EXT = { "html", "js", "css", "png", "svg", "json" };
 
@@ -72,20 +73,33 @@ public final class NetServer {
     private volatile int port, ip;
     private volatile Thread netThread, pushThread;
 
+    /** 프로세스에 서버는 하나만. 새 서버가 시작하면 앞의 것을 멈추고 포트를 넘겨받는다 (액티비티가 둘 생겨 8081에 둘째 서버가 뜨던 문제, 12/11). */
+    private static NetServer current;
+    private NetServer previous;                               // start()가 정하고 NetThread가 포트를 열기 전에 끝나길 기다림
+    private static final int REPLACE_WAIT_MS = 2000;
+
     public NetServer(Hub hub, AssetManager assets) {
         this.hub = hub;
         this.assets = assets;
     }
 
-    /** 스레드를 띄운다 (포트 열기는 NetThread에서: UI 스레드에서 소켓을 만지지 않음). */
+    /** 스레드를 띄운다 (포트 열기는 NetThread에서: UI 스레드에서 소켓을 만지지 않음). 다른 서버가 돌고 있으면 그것을 멈춘다. */
     public void start() {
         if (running) return;
+        NetServer prev;
+        synchronized (NetServer.class) {
+            prev = current != this ? current : null;
+            current = this;
+        }
+        if (prev != null) prev.stop();
+        previous = prev;
         running = true;
         netThread = spawn("NetThread", new Runnable() { public void run() { netMain(); } });
     }
 
     /** 멈춤 (UI 스레드, onDestroy). 연결은 각 스레드가 끝나면서 닫고, 듣는 포트는 바로 놓아 준다. */
     public void stop() {
+        synchronized (NetServer.class) { if (current == this) current = null; }
         running = false;
         closeQuietly(server);
         Selector sel = selector;
@@ -148,6 +162,13 @@ public final class NetServer {
         lowPriority();
         boolean linked = false;
         try {
+            NetServer prev = previous;
+            previous = null;
+            if (prev != null) {   // 앞 서버의 NetThread가 끝나 포트를 놓을 때까지 (같은 VS_PORT를 쓰려고)
+                Log.i(TAG, "versus: replacing the previous server on port " + prev.port);
+                Thread t = prev.netThread;
+                if (t != null) try { t.join(REPLACE_WAIT_MS); } catch (InterruptedException e) { return; }
+            }
             int p = open();
             int a = p != 0 ? detectIp() : 0;
             port = p; ip = a;
@@ -367,7 +388,10 @@ public final class NetServer {
         String asset = assetFor(path);
         byte[] data = asset == null ? null : load(asset);
         if (data == null) { error(k, c, 404, now); return; }
-        respond(k, c, 200, mime(asset), data, false, head, null, now);
+        // 글꼴(약 2MB)과 그림은 폰이 보관하게: 핫스팟에서 페이지를 열 때마다 다시 받지 않음 (12/11). html·js·css는 그대로 매번 확인
+        String ext = ext(asset);
+        String cache = ext.equals("ttf") ? CACHE_LONG : ext.equals("png") ? CACHE_DAY : null;
+        respond(k, c, 200, mime(asset), data, false, head, cache, now);
     }
 
     /** POST /api/cmd 본문 {"id":N,"op":"join|order|jam|ignore|leave","room":"..."} → 엔진 큐. 204 또는 오류 코드. */
@@ -427,7 +451,8 @@ public final class NetServer {
         if (type != null) h.append("Content-Type: ").append(type).append("\r\n");
         if (status != 204) h.append("Content-Length: ").append(body == null ? 0 : body.length).append("\r\n");
         h.append("Access-Control-Allow-Origin: *\r\n");
-        h.append(api ? "Cache-Control: no-store\r\n" : "Cache-Control: no-cache\r\n");   // 파일도 매번 확인 (새 apk의 페이지가 바로 보이게)
+        if (extra == null || !extra.startsWith("Cache-Control"))
+            h.append(api ? "Cache-Control: no-store\r\n" : "Cache-Control: no-cache\r\n");   // 파일도 매번 확인 (새 apk의 페이지가 바로 보이게)
         if (extra != null) h.append(extra);
         h.append("Connection: close\r\n\r\n");
         ByteBuffer hb = ByteBuffer.wrap(ascii(h));
@@ -474,6 +499,8 @@ public final class NetServer {
         String p = path.substring(1);
         if (!safeName(p)) return null;
         String ext = ext(p);
+        // 게임 글꼴 (assets/font/*.ttf, build.sh가 app/fonts에서 복사): 폰 화면도 보드와 같은 글꼴로 (12/11)
+        if (p.startsWith("font/") && p.indexOf('/', 5) < 0 && ext.equals("ttf")) return p;
         for (String e : WEB_EXT) if (e.equals(ext)) return "web/" + p;
         return null;
     }
@@ -504,6 +531,7 @@ public final class NetServer {
         if (e.equals("svg")) return "image/svg+xml; charset=utf-8";
         if (e.equals("json")) return JSON;
         if (e.equals("csv")) return "text/csv; charset=utf-8";
+        if (e.equals("ttf")) return "font/ttf";
         return "application/octet-stream";
     }
 
