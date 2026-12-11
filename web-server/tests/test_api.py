@@ -98,7 +98,11 @@ class Rules(unittest.TestCase):
         self.reject(record(score=65535), "SCORE")
         self.reject(record(rules=2), "RULES")
         self.reject(dict(record(), cat="SAFE"), "FORMAT")
-        self.reject(record(opened=2), "RANGE")
+        self.reject(record(opened=1), "RANGE")   # 키패드·메인 금고 없이는 나갈 수 없음 (작은 금고는 건너뛸 수 있어 2는 받음)
+        # 작은 금고를 건너뛴 탈출 (DEMO는 늘 이렇게): 2를 받고 점수는 그만큼 낮음
+        two = record(cat="DEMO", opened=2, time_left=480, escape_left=60)
+        two["score"] = rules.score(2, True, 480, 60, True, 38, 1, 0, 2)
+        self.assertEqual(rules.check(two)["opened"], 2)
         self.reject(record(escaped=False), "RANGE")
         self.reject(record(timeLeft=421), "RANGE")
         self.reject(record(escapeLeft=41), "RANGE")

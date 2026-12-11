@@ -7,17 +7,20 @@
   var CATS = {
     normal: { api: "EASY", label: "Normal", note: "Seven minutes on the clock. One guard on patrol." },
     high: { api: "HARD", label: "High", note: "Nine minutes, two guards, and the vault fights back." },
-    versus: { api: "VERSUS", label: "Versus", note: "The thief against a live security HQ. Only thieves who escaped are listed." },
+    versus: { api: "VERSUS", label: "Versus", note: "You against a live security HQ on a phone. Only escapes are listed." },
     demo: { api: "DEMO", label: "Demo", note: "The guided presentation run. Fixed codes, so scores run high." }
   };
   var LABEL = { EASY: "Normal", HARD: "High", VERSUS: "Versus", DEMO: "Demo" };
   var ROMAN = ["I", "II", "III"];
   var REFRESH_MS = 30000;
+  var CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   var state = { cat: "normal", view: "best", nick: null };
   var seen = null;          // run ids already shown, to mark new arrivals
   var timer = null;
   var lastOk = 0;
+  var boardLoaded = false;   // this tab/view has been painted from the server at least once
+  var retryTimer = null;
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -34,6 +37,23 @@
     return m + ":" + (s < 10 ? "0" : "") + s;
   }
   function num(n) { return n == null ? "—" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  // numbers roll up like a counter (from what is shown now to the new value)
+  function countTo(node, value, ms) {
+    var from = parseInt((node.textContent || "").replace(/,/g, ""), 10);
+    if (isNaN(from)) from = 0;
+    if (CALM || from === value) { node.textContent = num(value); return; }
+    var t0 = performance.now(), dur = ms || 900;
+    (function step(t) {
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = num(Math.round(from + (value - from) * e));
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+  function reveal(node, i) {
+    if (CALM) return;
+    node.classList.add("reveal");
+    node.style.setProperty("--i", i);
+  }
   function ago(ts, now) {
     var d = Math.max(0, now - ts);
     if (d < 60) return "just now";
@@ -50,10 +70,18 @@
     return a;
   }
 
-  function api(path) {
+  // A deploy restarts the API for about a second (Caddy answers 502 meanwhile), so network errors and 5xx are
+  // tried again twice, 1.5 s apart, before the page gives up on this round.
+  function api(path, tries) {
+    tries = tries == null ? 2 : tries;
     return fetch(path, { headers: { Accept: "application/json" }, cache: "no-cache" }).then(function (r) {
       if (!r.ok) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
       return r.json();
+    }).catch(function (e) {
+      if (tries > 0 && !(e.status >= 400 && e.status < 500)) {
+        return new Promise(function (res) { setTimeout(res, 1500); }).then(function () { return api(path, tries - 1); });
+      }
+      throw e;
     });
   }
 
@@ -70,7 +98,7 @@
     var changed = r.nick !== state.nick || r.cat !== state.cat || r.view !== state.view;
     state.nick = r.nick || null;
     if (!r.nick) { state.cat = r.cat; state.view = r.view; }
-    if (changed) seen = null;
+    if (changed) { seen = null; boardLoaded = false; }
     $("board-view").classList.toggle("hidden", !!state.nick);
     $("player-view").classList.toggle("hidden", !state.nick);
     paintControls();
@@ -100,9 +128,9 @@
 
   // ---------------------------------------------------------------- painting
   function paintStats(s) {
-    $("st-runs").textContent = num(s.runs);
-    $("st-players").textContent = num(s.players);
-    $("st-today").textContent = num(s.today);
+    countTo($("st-runs"), s.runs);
+    countTo($("st-players"), s.players);
+    countTo($("st-today"), s.today);
   }
 
   function markFresh(node, id) {
@@ -114,6 +142,7 @@
     clear(podium); clear(rows);
     var list = d.rows || [];
     var best = d.view !== "all";
+    var first = !seen;   // first paint of this board: rise in, scores roll up
     list.forEach(function (r, i) {
       if (i < 3) {
         var li = el("li", "p" + (i + 1));
@@ -123,12 +152,15 @@
         if (best && r.runs > 1) who.appendChild(el("span", "times", "×" + r.runs));
         li.appendChild(who);
         var line = el("div", "line");
-        line.appendChild(el("span", "pts", num(r.score)));
+        var pts = el("span", "pts", first ? "0" : num(r.score));
+        line.appendChild(pts);
+        if (first) countTo(pts, r.score, 1100 + i * 150);
         var meta = el("span", "meta", mmss(r.playSec) + "  ·  " + r.hints + (r.hints === 1 ? " hint" : " hints") + "  ·  " + ago(r.playedAt, now));
         meta.title = exact(r.playedAt);
         line.appendChild(meta);
         li.appendChild(line);
         markFresh(li, r.id);
+        if (first) reveal(li, i);
         podium.appendChild(li);
         return;
       }
@@ -146,20 +178,27 @@
       when.title = exact(r.playedAt);
       tr.appendChild(when);
       markFresh(tr, r.id);
+      if (first) reveal(tr, Math.min(i, 20));
       rows.appendChild(tr);
     });
+    boardLoaded = true;
     var empty = list.length === 0;
     $("empty").classList.toggle("hidden", !empty);
+    $("empty").classList.remove("error");
+    $("empty-title").textContent = "No one has signed the ledger yet.";
     $("empty-sub").textContent = d.view === "today"
       ? "No escapes yet today. The vault is waiting."
-      : "Crack the vault, slip past the guard, and your name goes here.";
+      : "Feel the dial, take the ledger, get out before dawn — and your name goes here.";
     var ids = {};
     list.forEach(function (r) { ids[r.id] = 1; });
     seen = seen ? Object.assign(seen, ids) : ids;
   }
 
+  var recentShown = false;
   function paintRecent(d) {
     var ul = $("recent");
+    var first = !recentShown;
+    recentShown = true;
     clear(ul);
     if (!d.rows.length) { ul.appendChild(el("li", "none", "The ledger is still blank.")); return; }
     d.rows.forEach(function (r) {
@@ -170,6 +209,7 @@
       var w = el("span", "when", ago(r.playedAt, d.now));
       w.title = exact(r.playedAt);
       li.appendChild(w);
+      if (first) reveal(li, ul.children.length);
       ul.appendChild(li);
     });
   }
@@ -219,7 +259,7 @@
       n.textContent = "live every 30 s";
       n.classList.remove("off");
     } else {
-      n.textContent = lastOk ? "offline — showing the last copy" : "can't reach the ledger";
+      n.textContent = (state.nick || boardLoaded) && lastOk ? "offline — showing the last copy" : "can't reach the ledger";
       n.classList.add("off");
       if (!lastOk) $("updated").textContent = "Not loaded";
     }
@@ -239,12 +279,101 @@
       jobs.push(api("/api/v1/leaderboard?cat=" + c + "&view=" + state.view + "&limit=50").then(paintBoard));
       jobs.push(api("/api/v1/recent?limit=10").then(paintRecent));
     }
-    return Promise.all(jobs).then(function () { setNet(true); }, function () { setNet(false); });
+    return Promise.all(jobs).then(function () { setNet(true); }, function () {
+      setNet(false);
+      if (!state.nick && !boardLoaded) boardError();
+      // try again soon instead of waiting for the 30 s round
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(function () { if (!document.hidden) refresh(); }, 5000);
+    });
+  }
+
+  // Never show "no one has signed" when the truth is "couldn't ask": say so, keep trying.
+  function boardError() {
+    clear($("podium")); clear($("rows"));
+    $("empty").classList.remove("hidden");
+    $("empty").classList.add("error");
+    $("empty-title").textContent = "The ledger can't be reached right now.";
+    $("empty-sub").textContent = "Trying again in a moment…";
   }
 
   function schedule() {
     clearInterval(timer);
     timer = setInterval(function () { if (!document.hidden) refresh(); }, REFRESH_MS);
+  }
+
+  // ---------------------------------------------------------------- background: brass dust and the visitor's torch
+  function dust() {
+    var c = $("dust");
+    if (!c || CALM || !c.getContext) return;
+    var g = c.getContext("2d"), dpr = 0.5;   // soft specks: half resolution, CSS scales it up (4x fewer pixels)
+    var W = 0, H = 0, motes = [], last = 0;
+    // one pre-drawn soft speck, stamped with drawImage (much cheaper than arc+fill per mote)
+    var sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 32;
+    var sg = sprite.getContext("2d"), grad = sg.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grad.addColorStop(0, "rgba(248, 230, 189, 1)");
+    grad.addColorStop(0.35, "rgba(240, 207, 142, 0.55)");
+    grad.addColorStop(1, "rgba(240, 207, 142, 0)");
+    sg.fillStyle = grad;
+    sg.fillRect(0, 0, 32, 32);
+    function size() {
+      W = window.innerWidth; H = window.innerHeight;
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var n = Math.min(34, Math.round(W * H / 38000));
+      while (motes.length < n) motes.push(mote(true));
+      motes.length = n;
+    }
+    function mote(anywhere) {
+      var big = Math.random() < 0.12;
+      return {
+        x: Math.random() * W, y: anywhere ? Math.random() * H : H + 10,
+        r: big ? 2.5 + Math.random() * 3.5 : 0.5 + Math.random() * 1.3,
+        a: big ? 0.05 + Math.random() * 0.07 : 0.18 + Math.random() * 0.4,
+        vx: (Math.random() - 0.5) * 6, vy: -(3 + Math.random() * 9),
+        ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 1.6
+      };
+    }
+    function frame(t) {
+      requestAnimationFrame(frame);
+      if (document.hidden || t - last < 41) return;   // about 24 fps is plenty for slow dust
+      var dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      g.clearRect(0, 0, W, H);
+      for (var i = 0; i < motes.length; i++) {
+        var m = motes[i];
+        m.x += (m.vx + Math.sin(t / 2400 + m.ph) * 4) * dt;
+        m.y += m.vy * dt;
+        if (m.y < -12 || m.x < -12 || m.x > W + 12) { motes[i] = mote(false); continue; }
+        var tw = 0.55 + 0.45 * Math.sin(t / 1000 * m.sp + m.ph);
+        var d = m.r * 4;
+        g.globalAlpha = m.a * tw;
+        g.drawImage(sprite, m.x - d / 2, m.y - d / 2, d, d);
+      }
+      g.globalAlpha = 1;
+    }
+    size();
+    window.addEventListener("resize", size);
+    requestAnimationFrame(frame);
+  }
+
+  function torch() {
+    var t = document.querySelector(".torch");
+    if (!t || CALM) return;
+    var x = 0, y = 0, queued = false;
+    window.addEventListener("pointermove", function (e) {
+      if (e.pointerType !== "mouse") return;
+      x = e.clientX; y = e.clientY;
+      document.body.classList.add("has-torch");
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        t.style.transform = "translate3d(" + x + "px," + y + "px,0)";   // transform only: no repaint
+      });
+    }, { passive: true });
+    document.addEventListener("mouseleave", function () { document.body.classList.remove("has-torch"); });
   }
 
   // ---------------------------------------------------------------- wiring
@@ -269,5 +398,7 @@
     window.addEventListener("hashchange", route);
     route();
     schedule();
+    dust();
+    torch();
   });
 })();
