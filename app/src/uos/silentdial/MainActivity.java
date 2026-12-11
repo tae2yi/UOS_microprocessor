@@ -25,6 +25,7 @@ import uos.silentdial.gfx.SceneRenderer;
 import uos.silentdial.hw.Hub;
 import uos.silentdial.hw.Native;
 import uos.silentdial.net.NetServer;
+import uos.silentdial.net.RecordSync;
 import uos.silentdial.sfx.GameAudio;
 
 /**
@@ -39,7 +40,9 @@ import uos.silentdial.sfx.GameAudio;
 public class MainActivity extends Activity implements SceneRenderer.Source, GameAudio.Source {
     private Hub hub;
     private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조와 따로)
-    private MapData mapData;           // 화면 캡처 방송(capture)이 방 이름을 찾을 때
+    private MapData mapData;
+    private RecordSync records;
+    private android.app.AlertDialog nameDialog;           // 화면 캡처 방송(capture)이 방 이름을 찾을 때
     private NetServer net;             // 관제실 대전 웹서버 (맵 데이터가 있을 때만, docs/multiplayer.md §5)
     private GLSurfaceView view;        // OpenGL ES 2.0 (보드 Mali-T628)
     private SceneRenderer renderer;
@@ -59,7 +62,13 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
 
         MapData map = loadMap();
         mapData = map;
-        hub = new Hub(map);
+        // 온라인 기록판 (web-server/PLAN.md §5): 닉네임 금칙어는 서버와 같은 파일 (빌드가 assets/blocklist.txt로 복사)
+        uos.silentdial.core.Names.load(readAsset("blocklist.txt"));
+        records = new RecordSync(this);
+        hub = new Hub(map, records);
+        hub.setUi(new Hub.Ui() { public void askNickname(final String prefill) {
+            runOnUiThread(new Runnable() { public void run() { showNameDialog(prefill); } });
+        } });
         if (es2Available()) {
             renderer = new SceneRenderer(getAssets(), this, map);
             view = new GLSurfaceView(this);
@@ -176,6 +185,87 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         if (view != null) { resumed = false; android.view.Choreographer.getInstance().removeFrameCallback(vsyncTick); view.onPause(); }
         audio.pause();   // [소리] 모두 끄고 반복 소리는 멈춰 둠
         super.onPause();
+    }
+
+    /**
+     * 닉네임 창 (web-server/PLAN.md §5.2): 화면 키보드로 A-Z·0-9만 2~10자 (소문자는 대문자로), 지난번 이름을 미리 채움.
+     * 금칙어·예약어면 TRY ANOTHER NAME으로 확인 버튼이 꺼짐. 결과(취소 = null)는 엔진으로 (GameEvent.nickname).
+     */
+    private void showNameDialog(String prefill) {
+        if (nameDialog != null && nameDialog.isShowing()) return;
+        final boolean[] sent = { false };
+        final android.widget.EditText edit = new android.widget.EditText(this);
+        edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        edit.setFilters(new android.text.InputFilter[] {
+                new android.text.InputFilter() {
+                    public CharSequence filter(CharSequence src, int start, int end, android.text.Spanned dst, int ds, int de) {
+                        StringBuilder b = new StringBuilder();
+                        for (int i = start; i < end; i++) {
+                            char ch = Character.toUpperCase(src.charAt(i));
+                            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')) b.append(ch);
+                        }
+                        return b.length() == end - start && b.toString().equals(src.subSequence(start, end).toString()) ? null : b;
+                    }
+                },
+                new android.text.InputFilter.LengthFilter(uos.silentdial.core.Names.MAX) });
+        edit.setSingleLine(true);
+        edit.setTextSize(28);
+        edit.setTypeface(android.graphics.Typeface.MONOSPACE);
+        if (prefill != null) { edit.setText(prefill); edit.setSelection(edit.getText().length()); }
+        final android.widget.TextView note = new android.widget.TextView(this);
+        note.setTextSize(16);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(edit);
+        box.addView(note);
+        final android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Your name for the ledger")
+                .setView(box)
+                .setPositiveButton("POST", new android.content.DialogInterface.OnClickListener() {
+                    public void onClick(android.content.DialogInterface di, int w) {
+                        if (!sent[0]) { sent[0] = true; hub.post(GameEvent.nickname(Hub.now(), edit.getText().toString())); }
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface di) {
+                if (!sent[0]) { sent[0] = true; hub.post(GameEvent.nickname(Hub.now(), null)); }
+                nameDialog = null;
+            }
+        });
+        d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        nameDialog = d;
+        d.show();
+        final android.widget.Button ok = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        final Runnable check = new Runnable() { public void run() {
+            String name = edit.getText().toString();
+            String bad = uos.silentdial.core.Names.problem(name);
+            ok.setEnabled(bad == null);
+            note.setText(name.length() < uos.silentdial.core.Names.MIN ? "A-Z and 0-9, 2 to 10 letters"
+                    : bad != null ? "TRY ANOTHER NAME" : "Shown on leaderboard.example.com");
+        } };
+        edit.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int n) {}
+            public void onTextChanged(CharSequence c, int a, int b, int n) {}
+            public void afterTextChanged(android.text.Editable e) { check.run(); }
+        });
+        check.run();
+        edit.requestFocus();
+    }
+
+    private String readAsset(String name) {
+        try {
+            java.io.InputStream in = getAssets().open(name);
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+            in.close();
+            return b.toString("UTF-8");
+        } catch (java.io.IOException e) { return null; }
     }
 
     @Override protected void onDestroy() {

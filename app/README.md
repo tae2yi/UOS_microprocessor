@@ -14,7 +14,7 @@ HOW TO PLAY 그림을 다시 찍을 때: 에뮬레이터(`sh build.sh emu`)에�
 
 **정답은 화면에 나오지 않습니다.** 안내 글에는 메인 금고 숫자도, 돌릴 방향도, 키패드 순서도 없고, 다이얼이 정답 위에 있어도 글이 바뀌지 않습니다. 금고 화면·LCD·FND는 보통 판과 같습니다 (LCD `M __ 25-34`, 진동). 발표자용: 메인 금고 30, 무전 95.2 MHz (다이얼 72), 키패드 위 → 오른쪽 → 가운데 (`GameConfig.DEMO_MAIN_CODE` / `DEMO_RADIO_TARGET` / `DEMO_KEYPAD_CODE`). 키패드 순서는 메모를 읽은 뒤 맵 화면의 LCD에도 `K U>R>C`로 돌아가며 나옵니다.
 
-EEPROM만 데모 안에서 쓰지 않습니다 (데모 기록은 랭킹에 안 넣음). 켤 때 EEPROM에서 읽은 랭킹은 타이틀 RECORDS에서 보이고, 쓰기는 보통 판에서 랭킹에 들어 이니셜을 넣을 때 합니다. 기존 피에조 드라이버(500ms 고정) 보드에서는 무전 대신 순찰 일지 조사가 됩니다.
+EEPROM은 12/11부터 쓰지 않습니다. 기록은 온라인 기록판(아래 "온라인 기록판")에 올리고, 데모 기록은 DEMO 종류로 따로 쌓입니다.
 
 데모 화면에는 아래 버튼 안내 줄이 없고 조작은 DEMO 안내 상자에만 나옵니다 (12/09). 봐주는 것: 제한 시간 10분, 탈출 90초에 경비원이 느림, 입김이 감지되지 않아도 8초 보고 있으면 먼지가 걷힘, 키패드 화면은 30초 동안 안 눌러야 닫힘, 틀려도 다시 하면 됨, 랭킹에 안 들어감. 값은 `core/GameConfig.java`의 `DEMO_*`. 의심도와 경비원은 보통 판과 같음 (12/09: 의심도 100이면 붙잡힘 엔딩, 경비원은 소음·손전등에 반응. 조용히 안내대로 하면 순찰·정답·힌트 자리가 고정이라 매번 같은 판).
 
@@ -58,6 +58,16 @@ adb shell input keyevent KEYCODE_DPAD_DOWN   # 타이틀에서 한 번 → MULTI
 ```
 
 스트림 없이 `join`만 하면 3초 뒤 `link 3` (LOST)이 됩니다 (관제사 신호 = 명령 또는 열린 스트림). 보드: 폰 핫스팟(WPA2, 2.4GHz)에 보드를 붙이고 LOBBY 주소를 폰에서 엽니다. 보드에 와이파이가 없으면 USB로 `adb forward tcp:18080 tcp:8080` + `py tools/lan_bridge.py`, 폰은 노트북 주소로 (LOBBY에는 `NO NETWORK`와 USB 안내가 뜨지만 서버는 돕니다).
+
+## 온라인 기록판
+
+12/11 사용자 결정: 탈출한 판을 닉네임과 함께 **https://leaderboard.example.com** 에 올립니다 (EEPROM 랭킹은 없앰). 서버는 `web-server/` ([web-server/README.md](../web-server/README.md), [PLAN.md](../web-server/PLAN.md)), 규칙은 [game-schema §6](../docs/game-schema.md).
+
+- **빌드할 때 키가 있어야 올라갑니다.** `leaderboard.properties.example`을 `leaderboard.properties`로 복사하고 `key=`를 채웁니다 (git에 안 넣음, `.gitignore`). 키는 서버에서 받습니다 (예시 파일 주석의 ssh 명령). `build.sh`가 키를 빌드마다 새 무작위 mask와 XOR해 자바 클래스(`build/gen`)와 `assets/lbm.bin`으로 나눠 넣으므로 apk에 키가 그대로 들어가지 않습니다. 파일이 없으면 경고 한 줄과 함께 기록판 없이 빌드됩니다 (판은 그대로, 기록은 보드 큐에만).
+- **보드 파일** (`/sdcard/silentdial/`, 앱을 다시 깔아도 남음): `board.id`(보드 id), `pending.json`(못 보낸 기록), `top.json`(기록판 캐시), `names.txt`(최근 이름 3개).
+- **흐름:** 판 시작 때 티켓을 받고(못 받으면 그 판은 오프라인 판), 탈출하면 결과 화면에서 `POST TO THE LEDGER?` (가운데 = 예, 왼쪽 = 아니오) → 화면 키보드로 이름 → 보내고 순위를 보여 줍니다. 연결이 안 되면 큐에 두었다가 다시 보냅니다.
+- **시험할 때 주의:** 기록판에는 지우는 기능이 없습니다. 실제 서버로 시험 기록을 보내지 마세요 (이름 창까지 보고 CANCEL). 로그는 `adb logcat -s SilentDialNet`.
+- 끄려면 `GameConfig.LEADERBOARD_ENABLED = false`.
 
 ## 진동 조정
 
@@ -124,13 +134,14 @@ src/uos/silentdial/
     MapGuard             맵 경비원: 순찰·소리 조사·둘러보기·복귀·추격, 시야 원뿔
     MapHints             판마다 힌트 만들기 (RANGE·DIGIT·RELATION·EXCLUDE·ORDER·SMUDGE·DECOY)
     Sensors              다이얼 필터, CDS 가림 판정, 입김 판정
-    Ranking              EEPROM 64바이트 랭킹 (CRC32)
+    Record·Leaderboard   온라인 기록 한 건 (서버로 보내는 JSON) · 받아 온 기록판 (12/11, EEPROM 랭킹을 대신함)
+    Names·Sign           닉네임 규칙(서버와 같은 금칙어) · HMAC 서명 (web-server/api와 같은 형식)
     VibTuning            진동 수치 전부 (다이얼 프로필, 드릴·철사·유리·열림 패턴). 글 파일로 덮어씀 (위 "진동 조정")
     EndingScript         엔딩 컷 장면표 (영상 구간, 편지 글)
     GameConfig, Types, VibProfile, GameEvent, OutputCmd, RenderSnapshot
   hw/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
-    Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
+    Hub                  스레드: Engine, Output(+LCD·피에조·스텝 작업자, 온라인 기록은 net/RecordSync로), Dial, Cds, Climate, Button
   net/
     NetServer            관제실 대전 웹서버 (NetThread: 요청, NetPushThread: SSE·ALIVE·IP). 명령은 GameEvent.netCmd로 엔진에
   gfx/

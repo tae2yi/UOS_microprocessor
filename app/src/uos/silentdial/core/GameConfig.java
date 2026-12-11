@@ -59,6 +59,11 @@ public final class GameConfig {
             MAIN_OPEN_LEDGER_MS = 6000, MAIN_OPEN_ALARM_MS = 8000, MAIN_OPENING_MS = 9000;
     public static final float DRILL_BLUR_FROM = 0.75f;    // 천공 진행 게이지가 흐려지기 시작하는 진행도 (잠정)
     public static final boolean ENDING_ENABLED = true;    // false: 판이 끝나면 엔딩 컷 없이 바로 결과 화면
+    /**
+     * 온라인 기록판 (12/11 사용자 결정, web-server/PLAN.md §5): 탈출한 판을 닉네임과 함께 leaderboard.example.com에 올림. EEPROM 랭킹은 없앰.
+     * false: 묻지 않고 결과 화면에서 끝 (발표 직전 문제가 생길 때). 키 파일 없이 빌드하면 net/RecordSync가 보내지 못해 큐에만 쌓임.
+     */
+    public static final boolean LEADERBOARD_ENABLED = true;
     public static final int MAIN_OPEN_SKIP_MS = 1500;     // 메인 금고 열림 연출: 이 뒤부터 CENTER로 건너뜀
     public static final int MAIN_OPEN_STEP_MS = 20;       // 문이 열리는 박자(MAIN_OPEN_DOOR_MS)에 스텝모터 한 바퀴, 스텝 간격 (50스텝 = 1초)
     public static final int ENDING_INPUT_GUARD_MS = 800;  // 엔딩 컷이 시작된 직후의 버튼은 무시 (탈출하며 누르던 버튼이 장면을 넘기지 않게)

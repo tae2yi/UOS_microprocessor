@@ -18,11 +18,11 @@ import uos.silentdial.core.GameEngine;
 import uos.silentdial.core.GameEvent;
 import uos.silentdial.core.MapData;
 import uos.silentdial.core.OutputCmd;
-import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Sensors;
 import uos.silentdial.core.Types;
 import uos.silentdial.core.VibTuning;
+import uos.silentdial.net.RecordSync;
 
 /**
  * 스레드 묶음 (project-overview.md 스레드 표, game-schema.md §4).
@@ -32,7 +32,7 @@ import uos.silentdial.core.VibTuning;
  *                                            ├─ LcdWorker   (글자당 4ms, 최신 것만)
  *                                            ├─ PiezoWorker (기존 드라이버는 소리마다 500ms 블록)
  *                                            ├─ StepWorker  (스텝마다 5ms)
- *                                            └─ EepromWorker(64바이트 약 0.2초)
+ *                                            └─ net/RecordSync (온라인 기록: 티켓·보내기·목록, 낮은 우선순위, 12/11 EEPROM 랭킹을 대신함)
  *  EngineThread ──RenderSnapshot(volatile)──▶ 렌더 스레드
  *  EngineThread ──OutputTap(소리 나는 명령 + 직전·직후 스냅샷)──▶ 게임 소리 (sfx.GameAudio, 스피커)
  *
@@ -130,20 +130,30 @@ public final class Hub implements GameEngine.Host {
         }
     }
 
-    public Hub(MapData map) {
+    /** 닉네임 입력 창 (화면 키보드, UI 스레드). 결과는 post(GameEvent.nickname). */
+    public interface Ui { void askNickname(String prefill); }
+
+    private final RecordSync sync;      // null이면 온라인 기록 없이
+    private volatile Ui ui;
+
+    public void setUi(Ui u) { ui = u; }
+
+    public Hub(MapData map) { this(map, null); }
+
+    public Hub(MapData map, RecordSync sync) {
+        this.sync = sync;
         devices = Native.LOADED ? Native.open(GameConfig.VR_CHANNEL, GameConfig.CDS_CHANNEL, true) : 0;
         Log.i(TAG, "devices: " + Native.describe(devices));
         String vib = readVibFile();   // 없으면 아무 일도 없음 (core/VibTuning의 기본값)
         if (vib != null) applyVib(vib);
-        Ranking ranking = new Ranking();
-        if (has(Native.D_EEPROM)) ranking = Ranking.decode(Native.eepromRead(0, Ranking.SIZE));
         engine = new GameEngine(new OutputCmd.Sink() {
             public void send(OutputCmd c) {
                 outputs.offer(c);
                 // [소리] handle()이 끝난 뒤 tap으로 (엔진 스레드 안에서만 불림)
                 if (tap != null && (c.type == OutputCmd.Type.PIEZO || c.type == OutputCmd.Type.PIEZO_TONE || c.type == OutputCmd.Type.VIB_TICK)) tapped.add(c);
             }
-        }, this, System.nanoTime(), ranking, map);
+        }, this, System.nanoTime(), sync != null ? sync.cached() : null, map);
+        if (sync != null) engine.setLastNickname(sync.lastName());
         // 기존 피에조 드라이버(500ms 고정)면 무전 삑을 낼 수 없어 순찰 일지로 (§5.12). 장치가 없으면(에뮬레이터) 화면으로 진행.
         if (has(Native.D_PIEZO) && Native.piezoKernel() != 1) engine.setRadioEnabled(false);
     }
@@ -170,10 +180,12 @@ public final class Hub implements GameEngine.Host {
         if (has(Native.D_BTN)) spawn("ButtonThread", new Runnable() { public void run() { buttonLoop(); } });
         // 진동 장치가 있을 때만: 앱을 켠 채로 조정 파일을 다시 넣으면(adb push) 1초 안에 반영
         if (has(Native.D_VIB)) spawn("VibTuneThread", new Runnable() { public void run() { vibTuneLoop(); } });
+        if (sync != null) sync.start(new RecordSync.Events() { public void post(GameEvent e) { Hub.this.post(e); } });
     }
 
     public void stop() {
         running = false;
+        if (sync != null) sync.stop();
         for (Thread t : threads) t.interrupt();
         // ButtonThread는 read()에서 블록 중이라 close()가 fd를 닫아야 풀린다.
         if (Native.LOADED && devices != 0) {
@@ -286,9 +298,6 @@ public final class Hub implements GameEngine.Host {
         private final Worker step = new Worker("StepWorker", false) {
             void exec(OutputCmd c) { Native.stepMove(c.a, c.b); }
         };
-        private final Worker eeprom = new Worker("EepromWorker", false) {
-            void exec(OutputCmd c) { Log.i(TAG, "EEPROM save: " + Native.eepromWrite(0, c.data)); }
-        };
 
         public void run() {
             boolean hw = devices != 0;
@@ -296,11 +305,18 @@ public final class Hub implements GameEngine.Host {
                 if (has(Native.D_LCD)) lcd.start();
                 if (has(Native.D_PIEZO)) { Sounds.init(); piezo.start(); }
                 if (has(Native.D_STEP)) step.start();
-                if (has(Native.D_EEPROM)) eeprom.start();
             }
             while (running) {
                 OutputCmd c;
                 try { c = outputs.take(); } catch (InterruptedException e) { break; }
+                // 온라인 기록·닉네임 창: 장치가 아니라 보드가 없어도 (에뮬레이터) 처리
+                switch (c.type) {
+                    case TICKET_FETCH: if (sync != null) sync.ticket(c.s1, c.a); continue;
+                    case RECORD_SUBMIT: if (sync != null) sync.submit(c.record); continue;
+                    case RECORDS_FETCH: if (sync != null) sync.fetchTop(); continue;
+                    case NAME_PROMPT: { Ui u = ui; if (u != null) u.askNickname(c.s1); else post(GameEvent.nickname(now(), null)); continue; }
+                    default: break;
+                }
                 if (!hw) continue;
                 switch (c.type) {
                     case VIB_LEVEL: if (has(Native.D_VIB)) Native.vibDuty(c.a); break;
@@ -315,10 +331,10 @@ public final class Hub implements GameEngine.Host {
                     // 연속 회전(드릴)은 작업자 큐를 거치지 않고 바로: 속도 변화·정지가 밀리면 안 됨
                     case STEP_RUN: if (has(Native.D_STEP)) Native.stepRun(c.a * 1000, c.b); break;
                     case STEP_STOP: if (has(Native.D_STEP)) Native.stepStop(); break;
-                    case EEPROM_SAVE: if (has(Native.D_EEPROM)) eeprom.offer(c); break;
+                    default: break;
                 }
             }
-            lcd.interrupt(); piezo.interrupt(); step.interrupt(); eeprom.interrupt();
+            lcd.interrupt(); piezo.interrupt(); step.interrupt();
         }
     }
 

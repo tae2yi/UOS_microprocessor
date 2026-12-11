@@ -259,14 +259,14 @@ final class GameEvent {
 | `PIEZO_TONE` | `note`(0..23), `ms` | piezo (기존 드라이버는 길이 500ms 고정, §8.2) |
 | `PIEZO_SEQ` | `SoundId` (TICK, CLICK, WARN, SIREN, OPEN, CLEAR, FAIL) | piezo |
 | `STEP_MOVE` | `steps`, `dir`, `intervalUs` | step |
-| `EEPROM_SAVE` | `Ranking` | eeprom (§6) |
+| `TICKET_FETCH` · `RECORD_SUBMIT` · `RECORDS_FETCH` · `NAME_PROMPT` | 기록 종류·판 번호 / `Record` / — / 미리 채울 이름 | 온라인 기록판 (§6, `net/RecordSync`·닉네임 창). 12/11에 `EEPROM_SAVE`를 대신함 |
 
 ### 4.3 화면 출력 (GameEngine → 렌더 스레드 / UI)
 
 | 통로 | 내용 | 용도 |
 |---|---|---|
 | `RenderSnapshot` (volatile 참조, 매 틱) | phase, mode, 방, 플레이어·경비원 위치와 방향, 손전등, 경비원 상태(`?`/`!`), 소음 원, 조사 아이콘, 다이얼 값, 금고 화면 효과 세기, 탈출 시간, 보드 출력 미러(발표 모드) | 모든 게임 화면 |
-| `MSG_RANK_INPUT` (Handler) | `score` | 이니셜 입력 (화면은 GL로 그리고 입력은 다이얼·버튼) |
+| `GameEvent.NICKNAME` · `NET_TICKET` · `NET_RECORD` · `NET_TOP` | 이름 / 티켓 / 보낸 결과 / 기록판 | 온라인 기록판 (§6). 닉네임은 화면 키보드 창 (12/11, 이니셜 입력을 대신함) |
 | `MSG_ERROR` (Handler) | `String` | 장치 열기 실패 등, 안드로이드 기본 대화상자 |
 
 ---
@@ -284,7 +284,7 @@ final class GameEvent {
            │   CLEAR   : 금고만 버전 3개 열림 / 맵 버전 출구 도착 (ESCAPE 꺼짐이면 메인 금고 열림)
            │   CAUGHT  : 의심도 100 / 탈출 중 경비원에게 닿음
            │   TIMEOUT : timeLeft 0 / escapeLeft 0
-           └────────── RESULT (점수, 랭킹 진입 시 이니셜 입력) ◀───────────────────────────────┘
+           └────────── RESULT (점수, 탈출이면 기록판에 올릴지 묻기 → 닉네임) ◀───────────────────┘
 
  PLAYING·ESCAPE 에서 가운데 버튼 길게(LONG_PRESS_MS): 금고·살펴보기·무전·키패드 화면이면 맵으로, 맵이면 ─▶ PAUSED  (가운데: 재개 / 아래: 재시작 / 왼쪽: 타이틀로)
 ```
@@ -413,7 +413,7 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 - 12/06 사용자 결정: 난이도는 셋. 예전 EXTREME이 HARD가 되었고, 예전 HARD(P2 / P3 / P3, 300초)는 없앴습니다. EASY·NORMAL은 그대로입니다.
 
 - 금고당 숫자는 **최대 2개**로 고정 결정(12/04)입니다. 위 배분과 제한 시간은 잠정이며 밸런스 조정 대상입니다.
-- 난이도는 랭킹에 같이 저장합니다(§6 `flags` bit3~4).
+- 온라인 기록판은 난이도별로 따로입니다 (§6, 기록 종류 EASY·HARD·VERSUS·DEMO).
 
 
 ### 5.7 맵 이동과 충돌 (맵 버전)
@@ -596,7 +596,7 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 | 텍스트 LCD | 타이틀·인트로·준비, 힌트 메모 돌려 보기, 무전 주파수·신호, 입김 안내, 키패드 입력, 금고 입력·힌트, 경보, 결과 |
 | 피에조 | 2 발소리, 6 무전 삑 (음 0~23)과 수신음, 힌트 얻음, 17 키 소리, 18·22 열림, 23 경보, 25 성공 |
 | 스텝모터 | 18 안쪽 문 (25스텝 갔다 옴), 22 메인 금고 (50스텝) |
-| EEPROM | **데모 안에서는 쓰지 않음.** 데모 기록은 랭킹에 넣지 않기 때문 (쓰기는 랭킹에 든 판의 이니셜 입력 뒤에만). 앱을 켤 때 EEPROM에서 읽은 랭킹은 타이틀 `RECORDS`에서 보입니다 |
+| EEPROM | **12/11부터 쓰지 않음** (기록은 온라인 기록판 §6, 데모는 DEMO 종류로 따로). 아래는 옛 기록: 앱을 켤 때 EEPROM에서 읽은 랭킹은 타이틀 `RECORDS`에서 보입니다 |
 
 - 기존 피에조 드라이버(500ms 고정)인 보드에서는 무전을 쓸 수 없어 (§5.12) 5~6단계가 "책상의 순찰 일지 조사 → 돌아오기"로 바뀝니다. 이때는 6단계에서 다이얼·무전 삑을 쓰지 않습니다.
 - 작은 금고(작업실)는 대본에 넣지 않았습니다: 장치를 새로 쓰는 곳이 아니고, 경비원이 서 있는 방이라 대본이 길어집니다. 작업실에 들어가면 문 옆의 경비원에게 바로 보여 의심도가 오르고 (12/09부터 데모도 100이면 잡힘) 안내는 복도로 돌아가라고 합니다.
@@ -622,7 +622,19 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 
 ---
 
-## 6. 저장 데이터 형식 (EEPROM 랭킹)
+## 6. 기록 (12/11: 온라인 기록판, EEPROM 랭킹은 없앰)
+
+**12/11 사용자 결정:** 기록은 보드 EEPROM이 아니라 온라인 기록판 **https://leaderboard.example.com** 에 닉네임과 함께 올립니다. 서버·API·검증·보드 쪽 설계는 [web-server/PLAN.md](../web-server/PLAN.md) (§4 API, §5 보드 앱)가 기준이고, 서버 코드는 `web-server/` 입니다.
+
+- **올리는 판:** 탈출(CLEAR)한 맵 판만 (싱글 NORMAL·HIGH, DEMO, 대전의 도둑 승. 기록 종류 `EASY`·`HARD`·`DEMO`·`VERSUS`는 서로 섞지 않음). 금고만 버전은 올리지 않습니다. 잡힘·시간 초과는 묻지 않습니다.
+- **티켓:** 판이 시작될 때(READY) `TICKET_FETCH` → `net/RecordSync`가 서버에서 티켓을 받아 `NET_TICKET`. 판이 끝날 때까지 못 받으면 그 판은 **오프라인 판** (결과 화면 `OFFLINE RUN · NOT RECORDED`, 묻지 않음). 서버는 티켓을 준 뒤 실제로 흐른 시간을 보고 너무 빠른 기록을 거릅니다.
+- **결과 화면 (`RenderSnapshot.post`, `GameEngine.POST_*`):** 묻기 `POST TO THE LEDGER?` (가운데 = 예, 왼쪽 = 아니오) → 예면 `NAME_PROMPT`로 화면 키보드 창 (A-Z·0-9, 2~10자, 금칙어·예약어 막음 `core/Names`, 지난 이름을 미리 채움) → `NICKNAME` → `RECORD_SUBMIT(Record)` → 보내는 중 → `NET_RECORD`: 순위(`RANK 3 OF 41`) / 나중에 보냄 / 거절. 창을 닫으면 다시 묻기, 이름 창이 떠 있는 동안 왼쪽 = 다시 묻기.
+- **보내기:** `RecordSync` 스레드 하나 (낮은 우선순위). 평문 HTTP + HMAC-SHA256 서명 (`core/Sign`, Android 4.4 TLS·보드 시계 문제 때문). 못 보낸 기록은 `/sdcard/silentdial/pending.json` 큐에 남아 15초 → … 5분 간격으로 다시 보냄 (같은 `rid`는 서버가 한 번만 저장). 키는 git에 없는 `app/leaderboard.properties`에서 빌드가 나눠 넣음 (`app/README.md` "온라인 기록판").
+- **점수 요소:** `Record`에 `GameEngine.score()`의 입력을 그대로 넣고 서버가 다시 계산해 맞춰 봅니다. 점수식을 바꾸면 `Record.RULES`와 서버 `rules.py`를 같이 올립니다. 잠금 수는 2~3 (키패드 문·메인 금고는 열어야 탈출, 작은 금고는 건너뛸 수 있고 DEMO는 대본에서 건너뜀).
+- **RECORDS 화면:** `The Ledger`, 탭 NORMAL · HIGH · VERSUS · DEMO (왼쪽·오른쪽), 상위 10명 (닉네임별 최고). 들어갈 때 `RECORDS_FETCH`로 다시 받고, 앱을 켤 때는 캐시(`/sdcard/silentdial/top.json`)를 먼저 보여 줌. 아래에 주소·서버 갱신 시각, 오프라인이면 `OFFLINE · CACHED`, 못 보낸 기록 수. LCD `RECORDS  NORMAL` / `1 VIZ       5181`.
+- 스위치 `GameConfig.LEADERBOARD_ENABLED` (끄면 묻지 않음).
+
+### 6.1 옛 EEPROM 랭킹 형식 (12/11까지, 기록으로 남김)
 
 EEPROM 시작 주소 `0x000`부터 64바이트 사용. 리틀 엔디언.
 
@@ -755,7 +767,7 @@ struct piezo_tone {
 | `void ledSet(int mask)` / `fndShow(String)` / `lcdShow(String, String)` | |
 | `int piezoKernel()` / `void piezoTone(int note, int ms)` | §7.3.2 |
 | `void stepMove(int steps, int intervalMs)` | 기존 드라이버 write 방식 (스텝마다 블록, StepWorker 스레드에서) |
-| `byte[] eepromRead(int addr, int len)` / `void eepromWrite(int addr, byte[])` | |
+| ~~`eepromRead` / `eepromWrite`~~ | 12/11에 없앰 (온라인 기록판, §6) |
 
 ---
 
@@ -766,16 +778,16 @@ struct piezo_tone {
 12/05 결정: 맵에서는 네 방향 버튼이 모두 걷기라서 **일시정지는 가운데 길게**, 재시작은 일시정지 메뉴 안으로 옮겼습니다.
 12/11 결정 (사용자): **가운데 길게 = 한 화면 뒤로** (기기의 뒤로 가기처럼). 금고·살펴보기·무전·키패드에서는 맵으로 돌아가고, 맵에서는 갈 곳이 없으니 일시정지입니다. 방향키는 누르고 있는 동안만 걷습니다 (뗀 순간 멈춤).
 
-| 버튼 | 메뉴 (TITLE·DIFFICULTY) | MAP | INSPECT | SAFE | KEYPAD | PAUSED | RESULT (이니셜) |
+| 버튼 | 메뉴 (TITLE·DIFFICULTY) | MAP | INSPECT | SAFE | KEYPAD | PAUSED | RESULT (기록판, §6) |
 |---|---|---|---|---|---|---|---|
-| B1 가운데 (`Center`) | 확정 | 조사·열기 / 길게: 일시정지 | 돌아가기 / 길게: 맵으로 | 숫자 확정 / 길게: 맵으로 | 키 C / 길게: 맵으로 | 재개 | 글자 확정 |
+| B1 가운데 (`Center`) | 확정 | 조사·열기 / 길게: 일시정지 | 돌아가기 / 길게: 맵으로 | 숫자 확정 / 길게: 맵으로 | 키 C / 길게: 맵으로 | 재개 | 올리기 (묻는 중) / 타이틀 |
 | B2 위 (`Up`) | 위 항목 | 위로 걷기 | — | 청진기 | 키 U | — | — |
 | B3 오른쪽 (`Right`) | — | 오른쪽으로 걷기 | — | — | 키 R | — | — |
-| B4 아래 (`Down`) | 아래 항목 | 아래로 걷기 | — | 금고에서 나가기 (맵 버전) | 키 D | 재시작 | 건너뛰기 |
-| B5 왼쪽 (`Left`) | — | 왼쪽으로 걷기 | — | 직전 확정 취소 (의심도 +5, 잠정) | 키 L | 타이틀로 | 이전 글자 |
+| B4 아래 (`Down`) | 아래 항목 | 아래로 걷기 | — | 금고에서 나가기 (맵 버전) | 키 D | 재시작 | — |
+| B5 왼쪽 (`Left`) | — | 왼쪽으로 걷기 | — | 직전 확정 취소 (의심도 +5, 잠정) | 키 L | 타이틀로 | 안 올림 (묻는 중) / 이름 창 그만둠 |
 
 - RADIO(무전 도청, §5.12): 다이얼로 주파수를 맞추고, 가운데 = 맵으로 돌아가기, 가운데 길게도 맵으로 (12/11). 다른 버튼은 쓰지 않습니다.
-- 이니셜 글자는 다이얼(VR)을 돌려 A~Z 중에서 고릅니다.
+- 닉네임은 화면 키보드 창으로 받습니다 (12/11, 예전 이니셜은 다이얼로 A~Z). RECORDS 화면은 왼쪽·오른쪽 = 기록 종류 탭, 가운데 = 타이틀.
 - "길게"와 "짧게"를 구분하려면 뗌 이벤트가 필요합니다 (버튼 드라이버 수정, §7.2). 수정 전에는 화면 구석 터치로 일시정지합니다.
 - 드라이버 문자열과 실제 위치가 일치함을 확인했습니다 (12/04). 수정 드라이버의 `id`는 B번호와 같게 맞춥니다.
 

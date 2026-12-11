@@ -35,10 +35,15 @@ public final class RenderSnapshot {
     // 결과·랭킹
     public Types.Outcome outcome;
     public int score;
-    public boolean rankEntry;          // 이니셜 입력 중
-    public String initials;            // 확정한 글자들
-    public char currentLetter;         // 다이얼이 가리키는 글자
-    public List<Ranking.Entry> ranking;
+    // 온라인 기록 (web-server/PLAN.md §5, 12/11 EEPROM 랭킹을 대신함)
+    public int post;                   // GameEngine.POST_*: 묻기 / 이름 입력 / 보내는 중 / 저장됨 / 나중에 보냄 / 거절 / 오프라인 판 / 안 올림
+    public int postRank, postTotal;    // 저장됨: 그 종류에서 몇 등 / 몇 명
+    public String nickname;            // 올린 이름 (없으면 지난번 이름)
+    public Leaderboard board;          // 서버 기록판 (캐시)
+    public int recordsTab;             // RECORDS 화면 탭 (Leaderboard.CATS 칸)
+    public String recordCat;           // 이 판의 기록 종류 (Leaderboard.CATS), 올리지 않는 판이면 null
+    public int pendingCount;           // 아직 못 보낸 기록 수
+    public boolean boardFresh;         // 기록판을 방금 서버에서 받음 (false = 캐시·오프라인)
 
     // 맵 버전 (game-schema §5.7~§5.12). map=false면 아래는 비어 있음
     public boolean map;                // 이 판(또는 고른 메뉴)이 맵 버전
