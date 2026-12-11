@@ -27,7 +27,7 @@ public final class GameConfig {
 
     // 스레드 주기 (ms)
     public static final int DIAL_POLL_MS = 20, CDS_POLL_MS = 50, CLIMATE_POLL_MS = 500;
-    public static final int ENGINE_TICK_MS = 50;
+    public static final int ENGINE_TICK_MS = 25;          // 12/11: 50 → 25. 걷기가 틱마다라 방향키 반응·움직임이 늦고 끊겨 보였음 (화면 35~40fps)
 
     // 의심도
     public static final float NOISE_SPEED = 40f;          // 칸/초 (잠정)
@@ -194,6 +194,7 @@ public final class GameConfig {
     public static final boolean GFX_AMBIENT_HALF = true;  // 밤 빛 그림(_a)을 절반 해상도로 올림 (방마다 약 1.9MB)
     public static final boolean GFX_GRAIN = true;         // 필름 잡음
     public static final boolean GFX_AUTO_FALLBACK = true; // 맵 프레임의 70%가 GFX_SLOW_FRAME_MS보다 느리면 그림자를 예전 식으로
+    public static final int GFX_PLAY_SWAP_INTERVAL = 2;   // 판 중 vsync 몇 번에 한 장 (MainActivity.vsyncTick) (2 = 고른 30fps, 12/11 사용자 결정: 발열·끊김). 1이면 제한 없음
     public static final int GFX_SLOW_FRAME_MS = 34;       // 30fps 아래. 보드(Mali-T628)에서 맵은 약 25ms라 평소엔 안 낮춤 (그림자 패스는 그중 약 2ms)
     // 손전등을 껐을 때: 발 둘레 이 반지름(m) 안만 밤 빛이 보이고 (가장자리로 부드럽게), 그 밖은 밤 빛의 GFX_DARK_FAR배만 남김
     public static final float GFX_DARK_RADIUS_M = 1.4f;

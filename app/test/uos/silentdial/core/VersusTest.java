@@ -55,7 +55,7 @@ final class VersusTest {
         void toLobby() {
             if (s().phase == Phase.BOOT) r.tick();
             eq(Phase.TITLE, s().phase, "title");
-            while (!"VERSUS".equals(s().titleMenu[s().menuIndex])) r.press(BTN_DOWN);
+            while (!"MULTI PLAY".equals(s().titleMenu[s().menuIndex])) r.press(BTN_DOWN);
             r.press(BTN_CENTER);
             eq(Phase.LOBBY, s().phase, "lobby");
         }
@@ -91,7 +91,7 @@ final class VersusTest {
         r.tick();
         eq(Phase.TITLE, v.s().phase, "title");
         eq(null, v.s().vs, "no vs state before the server opens");
-        eq("VERSUS", v.s().titleMenu[2], "VERSUS is the third item");
+        eq("MULTI PLAY", v.s().titleMenu[1], "MULTI PLAY is the second item");
         // HARD를 골라 둔 뒤 대전 → EASY 고정, 나가면 HARD로 돌아옴 (데모와 같음)
         r.press(BTN_CENTER); r.press(BTN_DOWN); r.press(BTN_CENTER);
         r.press(BTN_LEFT); r.press(BTN_LEFT);

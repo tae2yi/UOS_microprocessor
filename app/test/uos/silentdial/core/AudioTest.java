@@ -91,7 +91,7 @@ final class AudioTest {
             eq(Phase.TITLE, s().phase, "title");
             for (int i = 0; i < item; i++) press(BTN_DOWN);
             press(BTN_CENTER);
-            while (Difficulty.values()[s().menuIndex] != d) press(BTN_DOWN);
+            while (!GameEngine.levelName(d).equals(GameEngine.singleMenu(s().map)[s().menuIndex])) press(BTN_DOWN);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
             press(BTN_DOWN);
@@ -111,8 +111,8 @@ final class AudioTest {
         /** 타이틀 → DEMO (난이도 없이 인트로, 건너뜀) → PLAYING. */
         void startDemo() {
             run(100);
-            press(BTN_DOWN);
-            eq("DEMO", s().titleMenu[s().menuIndex], "DEMO item");
+            press(BTN_CENTER);   // SINGLE PLAY
+            while (!"DEMO".equals(GameEngine.singleMenu(true)[s().menuIndex])) press(BTN_UP);
             press(BTN_CENTER);
             eq(Phase.INTRO, s().phase, "intro");
             press(BTN_DOWN);
@@ -476,7 +476,7 @@ final class AudioTest {
     static void audioDemo() throws Exception {
         Bench b = new Bench(3, true, true);
         b.run(100);
-        b.press(BTN_DOWN);
+        b.press(BTN_CENTER); b.press(BTN_UP);   // SINGLE PLAY → DEMO
         b.press(BTN_CENTER);
         eq(Phase.INTRO, b.s().phase, "demo plays the intro first");
         b.press(BTN_DOWN);
@@ -852,7 +852,7 @@ final class AudioTest {
         b.run(200);
         eq(Phase.TITLE, b.s().phase, "title");
         b.handle(GameEvent.netLink(b.t, VersusTest.IP, 8080));   // 서버 열림
-        while (!"VERSUS".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
+        while (!"MULTI PLAY".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
         b.rec.clear();
         b.press(BTN_CENTER);
         eq(Phase.LOBBY, b.s().phase, "lobby");
@@ -885,7 +885,7 @@ final class AudioTest {
         // 이미 붙어 있는 관제사와 LOBBY에 들어감: 들어가는 확인음 하나만 (첫 스냅샷의 연결은 소리 없음)
         b.handle(GameEvent.netCmd(b.t, GameEvent.NET_JOIN, 0, VersusTest.HQ));
         b.run(200);
-        while (!"VERSUS".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
+        while (!"MULTI PLAY".equals(b.s().titleMenu[b.s().menuIndex])) b.press(BTN_DOWN);
         b.rec.clear();
         b.press(BTN_CENTER);
         eq(Phase.LOBBY, b.s().phase, "lobby again");

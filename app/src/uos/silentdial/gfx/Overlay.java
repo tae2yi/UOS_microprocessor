@@ -12,6 +12,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 
+import uos.silentdial.core.GameEngine;
 import uos.silentdial.core.Ranking;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types.Difficulty;
@@ -75,24 +76,10 @@ final class Overlay {
     void setLogo(Bitmap b) { logo = b; key = Long.MIN_VALUE; }
 
     /** 랭킹 flags bit3~4 → 이름. 3은 예전 EXTREME 기록 (12/06에 HARD로 합침). */
-    private static final String[] LEVEL_NAME = { "EASY", "NORMAL", "HARD", "HARD" };
-    /** 난이도 이름을 제목 꼴로 (EASY → Easy). 난이도 화면의 줄은 Difficulty.values() 순서 그대로. */
-    private static String levelTitle(Difficulty d) { String n = d.name(); return n.charAt(0) + n.substring(1).toLowerCase(java.util.Locale.US); }
-    /** 방법 화면: {제목, 줄...} 묶음. */
-    private static final String[][] HOW_MAP = {
-            { "MOVE", "Arrows walk. CENTER near something: look or open." },
-            { "FLASHLIGHT", "Cover the light sensor to switch it off.", "A lit flashlight is seen from far away." },
-            { "CLUES", "Breathe on dusty things to read his marks.", "Clues stay on the LCD. LEDs = the guard is near." },
-            { "SAFES", "Turn the dial, feel the vibration, CENTER to confirm.", "DOWN steps away from the safe." },
-            { "KEYPAD & RADIO", "Fingerprints show the keys.", "Tune the guard's radio and hold on the signal." },
-            { "ESCAPE", "The main safe sets off an alarm. Run to the exit." },
-    };
-    private static final String[][] HOW_SAFE = {
-            { "THE DIAL", "Turn the dial. The vibration changes near the code.", "Press CENTER when you think it is right." },
-            { "THE GUARD", "Turning fast makes noise. The guard comes sooner.", "All LEDs lit = he is watching:", "cover the light sensor and stop the dial." },
-            { "TOOLS", "Breathe on the safe to see the tens digit.", "LEFT undoes the last number." },
-    };
-
+    /** 기록의 난이도 칸(0 EASY, 2 HARD) → 보이는 이름 (12/11: EASY = NORMAL, HARD = HIGH). */
+    private static final String[] LEVEL_NAME = { "NORMAL", "NORMAL", "HIGH", "HIGH" };
+    /** 메뉴 이름을 제목 꼴로 (NORMAL → Normal). */
+    private static String titleCase(String n) { return n.charAt(0) + n.substring(1).toLowerCase(java.util.Locale.US); }
     /** 다시 그렸으면 true. now는 렌더 쪽 시계, st는 화면 전환 시각. */
     boolean update(RenderSnapshot s, long now, Stage st) {
         this.now = now; this.stage = st;
@@ -367,35 +354,61 @@ final class Overlay {
         return new String[] { first, "dial numbers " + nums + "   ·   " + feel };
     }
 
+    /** SINGLE PLAY 메뉴 (12/11): 맵 버전 DEMO · NORMAL · HIGH, 금고만 버전 NORMAL · HIGH. NORMAL·HIGH의 두 줄은 Types.Difficulty 값에서. */
     private void drawDifficulty(RenderSnapshot s) {
-        header("Choose the Night", s.map ? "DIFFICULTY" : "DIFFICULTY  ·  SAFES ONLY", 250);
-        Difficulty[] ds = Difficulty.values();
+        header("Choose the Night", s.map ? "SINGLE PLAY" : "SINGLE PLAY  ·  SAFES ONLY", 250);
+        String[] items = GameEngine.singleMenu(s.map);
         glow(hiY + 22, 150);
-        for (int i = 0; i < ds.length; i++) {
+        for (int i = 0; i < items.length; i++) {
             float y = difficultyY(i);
             boolean sel = i == s.menuIndex;
-            float w = text(levelTitle(ds[i]), 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
+            float w = text(titleCase(items[i]), 400, y, serif, 60, sel ? INK : 0x80eae4d6, Paint.Align.CENTER, 1, sel);
             if (sel && Math.abs(hiY - y) < 1) { diamond(400 - w / 2 - 30, y - 18, 7, BRASS); diamond(400 + w / 2 + 30, y - 18, 7, BRASS); }
-            String[] lines = difficultyLines(ds[i], s.map);
+            String[] lines = items[i].equals("DEMO") ? new String[] { "A guided night with hints", "fixed safes  ·  not on the records" }
+                    : difficultyLines(items[i].equals("HIGH") ? Difficulty.HARD : Difficulty.EASY, s.map);
             text(lines[0].toUpperCase(), 400, y + 44, cond, 24, sel ? BRASS : 0x998e8a82, Paint.Align.CENTER, 3, false);
             text(lines[1].toUpperCase(), 400, y + 78, cond, 22, sel ? 0xddeae4d6 : 0x808e8a82, Paint.Align.CENTER, 2, false);
         }
         footer(1200, "updown", "SELECT", "center", "OK", "left", "BACK");
     }
 
+    /**
+     * HOW TO PLAY 한 쪽 (12/11): 그림은 Stage가 HowTo 칸에 그리고, 여기서는 테두리·전후 표시·제목·설명·버튼 줄·쪽 점.
+     * 쪽 넘기기는 GameEngine (오른쪽·아래·가운데 = 다음, 왼쪽·위 = 앞, 끝에서는 타이틀).
+     */
     private void drawHowTo(RenderSnapshot s) {
-        header("How to Play", "THE BASICS", 230);
-        boolean map = s.titleMenu != null && s.titleMenu.length > 3;
-        String[][] sec = map ? HOW_MAP : HOW_SAFE;
-        float y = map ? 360 : 400;
-        for (String[] g : sec) {
-            text(g[0], 80, y, condSemi, 22, BRASS, Paint.Align.LEFT, 5, false);
-            y += 40;
-            for (int i = 1; i < g.length; i++) { text(g[i], 80, y, cond, 29, INK, Paint.Align.LEFT, 0.5f, false); y += 37; }
-            y += map ? 22 : 34;
+        HowTo.Page[] pages = HowTo.pages(s);
+        int i = HowTo.index(s, pages);
+        HowTo.Page pg = pages[i];
+        header(pg.title, "HOW TO PLAY  ·  " + (i + 1) + " / " + pages.length, 150);
+        float x0 = HowTo.X, y0 = HowTo.Y, x1 = HowTo.X + HowTo.W, y1 = HowTo.Y + HowTo.H;
+        stroke.setStrokeWidth(2f); stroke.setColor(0x80d4a85a);
+        c.drawRoundRect(new RectF(x0 - 1, y0 - 1, x1 + 1, y1 + 1), 6, 6, stroke);
+        if (pg.after != null) {   // 전·후 비교: 가운데 금색 줄, 위에 이름표
+            fill.setColor(0xccd4a85a);
+            c.drawRect(400 - 1.5f, y0, 400 + 1.5f, y1, fill);
+            tag(pg.beforeLabel, x0 + 16, y0 + 16, false);
+            tag(pg.afterLabel, x1 - 16, y0 + 16, true);
         }
-        text("Hold CENTER to pause.", 400, Math.max(y + 10, 1110), serifIt, 28, DIM, Paint.Align.CENTER, 0, false);
-        footer(1200, "center", "BACK");
+        float y = y1 + 62;
+        for (String line : pg.lines) { text(line, 400, y, cond, 29, INK, Paint.Align.CENTER, 0.5f, false); y += 40; }
+        keys(1150, BRASS, pg.keys);
+        for (int k = 0; k < pages.length; k++) {   // 쪽 점
+            float cx = 400 + (k - (pages.length - 1) / 2f) * 26;
+            diamond(cx, 1196, k == i ? 6 : 3.5f, k == i ? BRASS : 0x80b7b1a5);
+        }
+        if (i == 0) footer(1250, "left", "TITLE", "right", "NEXT");
+        else if (i == pages.length - 1) footer(1250, "left", "BACK", "center", "DONE");
+        else footer(1250, "left", "BACK", "right", "NEXT");
+    }
+
+    /** 그림 위 작은 이름표 (전·후 비교). right면 x가 오른쪽 끝. */
+    private void tag(String t, float x, float y, boolean right) {
+        float w = label(t) + 24;
+        float l = right ? x - w : x;
+        fill.setColor(0xcc0b0c0f);
+        c.drawRoundRect(new RectF(l, y, l + w, y + 36), 6, 6, fill);
+        text(t, l + w / 2, y + 26, condMed, 22, BRASS, Paint.Align.CENTER, 3, false);
     }
 
     /** 랭킹 줄들 (첫 줄 밑선 top, 줄 간격 76). mark = 방금 올린 기록의 줄 (결과 화면에서 금색으로 강조), 없으면 -1. */
@@ -767,7 +780,7 @@ final class Overlay {
 
     /** 점수 아래 한 줄: 난이도 · 찾은 단서 (맵 버전) 또는 SAFES ONLY. */
     private static String resultDetail(RenderSnapshot s) {
-        String lv = s.demo ? "DEMO" : s.versus ? "VERSUS" : s.difficulty != null ? s.difficulty.name() : "";
+        String lv = s.demo ? "DEMO" : s.versus ? "VERSUS" : s.difficulty != null ? GameEngine.levelName(s.difficulty) : "";
         String more = !s.map ? "SAFES ONLY" : s.hintsTotal > 0 ? "CLUES " + s.hintsUsed + " / " + s.hintsTotal : "";
         return lv.isEmpty() || more.isEmpty() ? lv + more : lv + "  ·  " + more;
     }
@@ -889,6 +902,11 @@ final class Overlay {
     /** 아래 안내: (버튼, 글) 쌍을 가운데 정렬해 한 줄로. 버튼: center, up, down, left, right, updown, dial. */
     private void footer(float y, String... pairs) {
         if (noFooter) return;
+        keys(y, 0xffb7b1a5, pairs);
+    }
+
+    /** 버튼 모양 + 설명 쌍들을 가운데 맞춰 한 줄로 (아래쪽 안내 줄, HOW TO PLAY의 버튼 줄). */
+    private void keys(float y, int color, String... pairs) {
         tp.setTypeface(condMed); tp.setTextSize(24);
         float total = 0;
         for (int i = 0; i < pairs.length; i += 2) total += capW(pairs[i]) + 10 + label(pairs[i + 1]) + (i + 2 < pairs.length ? 34 : 0);
@@ -897,7 +915,7 @@ final class Overlay {
             float w = capW(pairs[i]);
             keycap(x + w / 2, y - 8, pairs[i]);
             x += w + 10;
-            text(pairs[i + 1], x, y, condMed, 24, 0xffb7b1a5, Paint.Align.LEFT, 3, false);
+            text(pairs[i + 1], x, y, condMed, 24, color, Paint.Align.LEFT, 3, false);
             x += label(pairs[i + 1]) + 34;
         }
     }
@@ -909,7 +927,7 @@ final class Overlay {
         return w + 3 * (t.length() - 1);
     }
 
-    private static float capW(String k) { return k.equals("updown") ? 50 : 30; }
+    private static float capW(String k) { return k.equals("updown") || k.equals("arrows") ? 50 : k.equals("light") || k.equals("breath") ? 36 : 30; }
 
     /** 버튼 모양: 둥근 테두리 안에 화살표·점 (글꼴에 기호가 없어도 되게 직접 그림). 가운데 (cx, cy). */
     private void keycap(float cx, float cy, String k) {
@@ -927,6 +945,29 @@ final class Overlay {
             case "dial":
                 stroke.setColor(0xffd9d3c6); c.drawCircle(cx, cy, 8, stroke);
                 c.drawLine(cx, cy, cx, cy - 8, stroke);
+                break;
+            case "arrows": {   // 네 방향 (작은 삼각형 넷)
+                c.save(); c.translate(cx, cy); c.scale(0.7f, 0.7f);
+                tri(0, -10, 0); tri(0, 10, 180); tri(-17, 0, 270); tri(17, 0, 90);
+                c.restore();
+                break;
+            }
+            case "light":   // 빛 센서: 동그라미 + 빛살
+                c.drawCircle(cx, cy, 4, fill);
+                stroke.setColor(0xffd9d3c6);
+                for (int a = 0; a < 8; a++) {
+                    double r = a * Math.PI / 4;
+                    c.drawLine(cx + 7 * (float) Math.cos(r), cy + 7 * (float) Math.sin(r), cx + 11 * (float) Math.cos(r), cy + 11 * (float) Math.sin(r), stroke);
+                }
+                break;
+            case "breath":   // 입김: 물결 세 줄
+                stroke.setColor(0xffd9d3c6);
+                for (int a = -1; a <= 1; a++) {
+                    path.reset();
+                    float yy = cy + a * 7;
+                    path.moveTo(cx - 11, yy); path.quadTo(cx - 5.5f, yy - 4, cx, yy); path.quadTo(cx + 5.5f, yy + 4, cx + 11, yy);
+                    c.drawPath(path, stroke);
+                }
                 break;
             default: break;
         }

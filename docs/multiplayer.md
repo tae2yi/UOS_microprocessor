@@ -34,7 +34,7 @@ TITLE ─VERSUS─▶ LOBBY ─(관제사 접속 + 가운데)─▶ READY(3초, 
           ◀─왼쪽──┘
 ```
 
-- 타이틀 항목: `START, DEMO, VERSUS, HOW TO PLAY, RECORDS` (맵 데이터가 있을 때만 VERSUS).
+- 타이틀 항목 (12/11): `SINGLE PLAY, MULTI PLAY, HOW TO PLAY, RECORDS`. 대전은 **MULTI PLAY** (맵 데이터가 있을 때만). 화면·LCD의 대전 글자(`VERSUS`)는 그대로.
 - **LOBBY (새 Phase):** 보드 화면에 접속 주소 `http://<IP>:<port>`와 관제사 상태(WAITING / CONNECTED / LOST)를 크게. LCD 1줄 `VERSUS  :8080`, 2줄 IP (`192.168.43.23`), 와이파이 주소가 없으면(`ip=0`, USB 포워딩으로는 됨) `NO WI-FI  USB OK`. 네트워크가 없으면(`link=0`) `NO NETWORK`.
   - 가운데: 관제사가 접속해 있으면(`link` 2) 시작. 아니면 아무 일 없음.
   - 왼쪽: 타이틀.

@@ -46,6 +46,10 @@
 enum { D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND = 64,
        D_LCD = 128, D_PIEZO = 256, D_STEP = 512, D_EEPROM = 1024 };
 
+/* 보드 피에조는 쓰지 않는다 (12/11): 원본 드라이버로 판 끝 경보를 울리던 중, 수정 드라이버로 바꾸던 중에 보드가 두 번 꺼졌다.
+ * 게임 소리는 스피커(sfx.GameAudio)가 같은 PIEZO 명령으로 내므로 빠지는 소리는 없다. 다시 쓰려면 1로. */
+#define USE_BOARD_PIEZO 0
+
 static int adc_fd[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 static int sht_fd = -1, btn_fd = -1, vib_fd = -1, led_fd = -1, fnd_fd = -1, lcd_fd = -1,
            piezo_fd = -1, step_fd = -1, ee_fd = -1;
@@ -462,7 +466,7 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
         ok |= D_LCD;
         ioctl(lcd_fd, LCD_DISPLAY_ON, 0); ioctl(lcd_fd, LCD_CURSOR_OFF, 0); ioctl(lcd_fd, LCD_CLEAR, 0);
     }
-    if ((piezo_fd = open("/dev/sm9s5422_piezo", O_WRONLY)) >= 0) ok |= D_PIEZO;
+    if (USE_BOARD_PIEZO && (piezo_fd = open("/dev/sm9s5422_piezo", O_WRONLY)) >= 0) ok |= D_PIEZO;
     if ((step_fd = open("/dev/sm9s5422_step", O_WRONLY)) >= 0) {
         ok |= D_STEP;
         step_run_us = 0;

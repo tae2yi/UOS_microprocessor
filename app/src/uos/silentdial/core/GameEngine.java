@@ -31,12 +31,23 @@ public final class GameEngine {
     public interface Host { void calibrateLight(boolean begin); }
 
     public static final long PRESENTATION_SEED = 20261205L;
-    public static final String[] TITLE_SAFE = { "START", "HOW TO PLAY", "RECORDS" };
+    public static final String[] TITLE_SAFE = { "SINGLE PLAY", "HOW TO PLAY", "RECORDS" };
     /**
-     * 맵 버전 타이틀. DEMO = 발표용 고정 시나리오 (§5.14, 난이도 화면 없이 인트로 → 시작). 예전 SAFES ONLY 자리 (12/06).
-     * VERSUS = 관제실 대전 (docs/multiplayer.md): 보드 = 도둑, 폰 브라우저 = 관제사. LOBBY에서 관제사를 기다림.
+     * 맵 버전 타이틀 (12/11 사용자 결정). SINGLE PLAY = 난이도 화면(DIFFICULTY)이 그 안의 메뉴: DEMO · NORMAL · HIGH.
+     * MULTI PLAY = 관제실 대전 (docs/multiplayer.md): 보드 = 도둑, 폰 브라우저 = 관제사. LOBBY에서 관제사를 기다림.
      */
-    public static final String[] TITLE_MAP = { "START", "DEMO", "VERSUS", "HOW TO PLAY", "RECORDS" };
+    public static final String[] TITLE_MAP = { "SINGLE PLAY", "MULTI PLAY", "HOW TO PLAY", "RECORDS" };
+    /**
+     * SINGLE PLAY 안의 항목. DEMO = 발표용 고정 시나리오 (§5.14, 인트로 → 시작), NORMAL = Difficulty.EASY, HIGH = Difficulty.HARD.
+     * 금고만 버전(맵 데이터 없음)에는 DEMO가 없다.
+     */
+    public static final String[] SINGLE_MAP = { "DEMO", "NORMAL", "HIGH" };
+    public static final String[] SINGLE_SAFE = { "NORMAL", "HIGH" };
+    public static String[] singleMenu(boolean map) { return map ? SINGLE_MAP : SINGLE_SAFE; }
+    /** 화면·LCD에 보이는 난이도 이름 (안에서는 EASY·HARD 그대로). */
+    public static String levelName(Difficulty d) { return d == Difficulty.HARD ? "HIGH" : "NORMAL"; }
+    /** HOW TO PLAY 쪽 수 (게임 화면 그림 + 짧은 글, 12/11, 그림·글은 gfx/HowTo). menuIndex가 쪽. */
+    public static final int HOW_PAGES_MAP = 7, HOW_PAGES_SAFE = 3;   // gfx/HowTo.MAP·SAFE 길이와 같게
     /** 금고만 버전 타이틀 항목 수 (맵 데이터가 없을 때). */
     public static final int TITLE_ITEMS = TITLE_SAFE.length;
     /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
@@ -127,6 +138,7 @@ public final class GameEngine {
     private int facing = 3;
     private boolean moving;
     private long walkUntilMs;
+    private long walkFromMs;                  // 방향키를 처음 누른 시각 (수정 드라이버). 그 전 틱 시간만큼 더 걷지 않게
     private final boolean[] held = new boolean[6];
     private long lastBumpMs = -1000000, lastDialNoiseMs = -1000000;
     private boolean toolsOwned, keypadOpen;   // toolsOwned: 작은 금고에서 할아버지의 연장 주머니(드릴·철사)를 얻음 (12/09, 청진기 대신)
@@ -250,6 +262,7 @@ public final class GameEngine {
             case TOUCH: onTouch(e.a); break;
             case NET_LINK: onNetLink(e.a, e.b); break;
             case NET_CMD: onNetCmd(e.a, e.b, e.c); break;
+            case DEBUG_PLACE: debugPlace(e); break;
         }
         if (netSeen) vsLinkCheck();
         if (mapMode && inPlay()) lightReveal();
@@ -279,7 +292,7 @@ public final class GameEngine {
                 break;
             case PLAYING:
             case ESCAPE:
-                if (centerDownMs >= 0 && now - centerDownMs >= LONG_PRESS_MS) { centerDownMs = -1; pause(); break; }
+                if (centerDownMs >= 0 && now - centerDownMs >= LONG_PRESS_MS) { centerDownMs = -1; centerLong(); break; }
                 if (mapMode) mapTick(dt); else playTick(dt);
                 break;
             case ENDING:   // 장면 길이만큼 지나면 다음 장면, 마지막 장면이 끝나면 결과 화면
@@ -298,49 +311,59 @@ public final class GameEngine {
                 else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
                 else if (id == BTN_CENTER) {
                     String item = titleMenu()[menuIndex];
-                    if (item.equals("START")) {
+                    if (item.equals("SINGLE PLAY")) {
                         demo = false;
                         mapMode = map != null;   // 맵 좌표표가 없으면 금고만 버전
-                        enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal();
-                    } else if (item.equals("DEMO")) {
-                        // 난이도 화면 없이 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
-                        demo = true; mapMode = true;
-                        difficultyBeforeDemo = difficulty;
-                        difficulty = Difficulty.EASY;
-                        enter(Phase.INTRO);
-                    } else if (item.equals("VERSUS")) {
+                        enter(Phase.DIFFICULTY); menuIndex = singleIndex(difficulty);
+                    } else if (item.equals("MULTI PLAY")) {
                         // 관제실 대전 대기 화면: EASY 고정 (데모처럼 타이틀로 돌아오면 고르던 난이도로), 경비원 1명, 인트로 없음
                         demo = false; versus = true; mapMode = true;
                         difficultyBeforeVs = difficulty;
                         difficulty = Difficulty.EASY;
                         vsResetGame();
                         enter(Phase.LOBBY);
-                    } else enter(item.equals("HOW TO PLAY") ? Phase.HOW_TO : Phase.RANKING);
+                    } else if (item.equals("HOW TO PLAY")) { enter(Phase.HOW_TO); menuIndex = 0; }
+                    else enter(Phase.RANKING);
                 }
                 break;
             }
             case LOBBY:   // 가운데: 관제사가 접속해 있으면 시작 (인트로 없이 READY), 왼쪽: 타이틀
                 if (id == BTN_CENTER && vsLink == VsState.LINK_CONNECTED) newGame();
-                else if (id == BTN_LEFT) enterTitle();
+                else if (id == BTN_LEFT) enterTitle("MULTI PLAY");
                 break;
-            case HOW_TO:
+            case HOW_TO: {   // 쪽 넘기기: 오른쪽·아래·가운데 = 다음 (마지막 쪽이면 타이틀), 왼쪽·위 = 앞 (첫 쪽이면 타이틀)
+                int last = (map != null ? HOW_PAGES_MAP : HOW_PAGES_SAFE) - 1;
+                if (id == BTN_RIGHT || id == BTN_DOWN || id == BTN_CENTER) { if (menuIndex < last) menuIndex++; else enterTitle("HOW TO PLAY"); }
+                else if (id == BTN_LEFT || id == BTN_UP) { if (menuIndex > 0) menuIndex--; else enterTitle("HOW TO PLAY"); }
+                break;
+            }
             case RANKING:
-                if (id == BTN_CENTER || id == BTN_LEFT) enterTitle();
+                if (id == BTN_CENTER || id == BTN_LEFT) enterTitle("RECORDS");
                 break;
-            case DIFFICULTY: {
-                int n = Difficulty.values().length;
+            case DIFFICULTY: {   // SINGLE PLAY 메뉴
+                String[] m = singleMenu(map != null);
+                int n = m.length;
                 if (id == BTN_UP) menuIndex = (menuIndex + n - 1) % n;
                 else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
-                else if (id == BTN_LEFT) enterTitle();
-                else if (id == BTN_CENTER) { difficulty = Difficulty.values()[menuIndex]; enter(Phase.INTRO); }
+                else if (id == BTN_LEFT) enterTitle("SINGLE PLAY");
+                else if (id == BTN_CENTER) {
+                    String item = m[Math.min(menuIndex, n - 1)];
+                    if (item.equals("DEMO")) {
+                        // 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
+                        demo = true; mapMode = true;
+                        difficultyBeforeDemo = difficulty;
+                        difficulty = Difficulty.EASY;
+                        enter(Phase.INTRO);
+                    } else { difficulty = item.equals("HIGH") ? Difficulty.HARD : Difficulty.EASY; enter(Phase.INTRO); }
+                }
                 break;
             }
             case INTRO:
                 if (id == BTN_CENTER) nextShot();
                 else if (id == BTN_DOWN) newGame();          // 건너뛰기
-                else if (id == BTN_LEFT) {
-                    if (demo) enterTitle();   // 데모는 난이도 화면이 없음
-                    else { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                else if (id == BTN_LEFT) {   // SINGLE PLAY 메뉴로 (데모면 고르던 난이도로 되돌리고 DEMO에)
+                    if (demo) { demo = false; if (difficultyBeforeDemo != null) difficulty = difficultyBeforeDemo; enter(Phase.DIFFICULTY); menuIndex = 0; }
+                    else { enter(Phase.DIFFICULTY); menuIndex = singleIndex(difficulty); }
                 }
                 break;
             case PLAYING:
@@ -372,8 +395,27 @@ public final class GameEngine {
         if (kernelButtons) centerDownMs = now; else centerShort();
     }
 
+    /** 가운데 길게 = 한 화면 뒤로 (12/11, 기기의 뒤로 가기처럼): 금고·살펴보기·무전·키패드 → 맵. 맵(과 금고만 버전)에서는 일시정지. */
+    private void centerLong() {
+        if (mapMode && (mode == Mode.INSPECT || mode == Mode.RADIO || mode == Mode.SAFE || mode == Mode.KEYPAD)) leaveToMap();
+        else pause();
+    }
+
+    private static boolean isDirection(int id) { return id == BTN_UP || id == BTN_RIGHT || id == BTN_DOWN || id == BTN_LEFT; }
+
+    /** 수정 드라이버 맵 걷기에서 방향키를 누르거나 뗀 순간: 다음 틱을 기다리지 않고 방향·걷는 모습을 바로 바꾼다. */
+    private void walkPose() {
+        int dx = (held[BTN_RIGHT] ? 1 : 0) - (held[BTN_LEFT] ? 1 : 0);
+        int dy = (held[BTN_DOWN] ? 1 : 0) - (held[BTN_UP] ? 1 : 0);
+        moving = dx != 0 || dy != 0;
+        if (moving) face(dx, dy);
+    }
+
+    private boolean heldWalk() { return mapMode && inPlay() && mode == Mode.MAP && kernelButtons; }
+
     private void onRelease(int id) {
         if (id > 0 && id < held.length) held[id] = false;
+        if (isDirection(id) && heldWalk()) walkPose();   // 떼면 바로 멈춤 (다음 틱까지 걷는 모습이 남지 않게)
         if (id == BTN_CENTER && drillOn) { drillRelease(); return; }   // 드릴: 떼면 바로 뺌 (수정 버튼 드라이버)
         if (id != BTN_CENTER || centerDownMs < 0) return;
         long heldMs = now - centerDownMs;
@@ -880,6 +922,10 @@ public final class GameEngine {
             case MAP:
                 if (id == BTN_CENTER) centerDown();
                 else if (!kernelButtons) stepMove(id);   // 기존 드라이버: 누를 때마다 STEP_PX
+                else if (isDirection(id)) {               // 수정 드라이버: 누르고 있는 동안만 걷기 (moveHeld). 방향은 바로 바꿈
+                    if (!moving) walkFromMs = now;
+                    walkPose();
+                }
                 break;
             case INSPECT:
             case RADIO:
@@ -981,6 +1027,7 @@ public final class GameEngine {
         int dy = (held[BTN_DOWN] ? 1 : 0) - (held[BTN_UP] ? 1 : 0);
         moving = dx != 0 || dy != 0;
         if (!moving) return;
+        s = Math.min(s, Math.max(0, now - walkFromMs) / 1000f);   // 누르기 전의 틱 시간만큼은 걷지 않음
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         face(dx, dy);
         movePlayer(dx / len * PLAYER_SPEED * s, dy / len * PLAYER_SPEED * VERTICAL_SCALE * s);
@@ -1261,6 +1308,16 @@ public final class GameEngine {
         if (p == Phase.INTRO) { introShot = 0; shotStartMs = now; }
         if (p != Phase.PLAYING && p != Phase.ESCAPE) { centerDownMs = -1; drillOn = false; }
         updateVib();
+    }
+
+    /** SINGLE PLAY 메뉴에서 그 난이도의 칸 (맵 버전은 0번이 DEMO). */
+    private int singleIndex(Difficulty d) { return (map != null ? 1 : 0) + d.ordinal(); }
+
+    /** 타이틀로 돌아오며 그 항목을 가리킴 (하위 화면에서 왼쪽으로 나왔을 때 제자리). */
+    private void enterTitle(String item) {
+        enterTitle();
+        String[] m = titleMenu();
+        for (int i = 0; i < m.length; i++) if (m[i].equals(item)) menuIndex = i;
     }
 
     private void enterTitle() {
@@ -1732,13 +1789,13 @@ public final class GameEngine {
         switch (phase) {
             case BOOT:
             case TITLE: return new String[] { "  SILENT  DIAL", "> " + titleMenu()[Math.min(menuIndex, titleMenu().length - 1)] };
-            case HOW_TO: return new String[] { "HOW TO PLAY", "SEE THE SCREEN" };
+            case HOW_TO: return new String[] { "HOW TO PLAY", "PAGE " + (menuIndex + 1) + "/" + (map != null ? HOW_PAGES_MAP : HOW_PAGES_SAFE) };
             case RANKING: {
                 if (ranking.entries().isEmpty()) return new String[] { "RANKING TOP 5", "NO RECORD" };
                 Ranking.Entry e = ranking.entries().get(0);
                 return new String[] { "RANKING TOP 5", "1 " + e.initials + "  " + e.score };
             }
-            case DIFFICULTY: return new String[] { "SELECT LEVEL", "> " + Difficulty.values()[menuIndex].name() };
+            case DIFFICULTY: { String[] m = singleMenu(map != null); return new String[] { "SINGLE PLAY", "> " + m[Math.min(menuIndex, m.length - 1)] }; }
             case INTRO: return new String[] { (mapMode ? "THE WORKSHOP " : "THE VAULT ") + (introShot + 1) + "/" + IntroScript.of(mapMode).length,
                     "C:NEXT  D:SKIP" };
             case READY: return new String[] { "GET READY  " + Math.max(1, (READY_MS - (now - phaseStartMs) + 999) / 1000), "DON'T COVER CDS" };
@@ -2306,6 +2363,17 @@ public final class GameEngine {
     float[] playerForTest() { return new float[] { px, py }; }
     String roomForTest() { return room; }
     void placeForTest(String r, float x, float y) { room = r; px = x; py = y; }
+
+    /** GameEvent.debugPlace: 맵 판에서만 (화면 캡처용). */
+    private void debugPlace(GameEvent e) {
+        if (map == null || !mapMode || !inPlay()) return;
+        if (e.c == 2) { if (phase == Phase.PLAYING && mode == Mode.MAP) startEscape(); return; }   // 경보·탈출 장면
+        if (e.a < 0 || e.a >= map.rooms.size()) return;
+        String r = map.rooms.get(e.a);
+        float x = e.b >> 16, y = e.b & 0xffff;
+        if (e.c == 0) { if (mode == Mode.MAP) placeForTest(r, x, y); }
+        else guards[0].placeForTest(r, x, y, e.f);
+    }
     float suspicionForTest() { return suspicion; }
     void noiseForTest(String r, float x, float y, int radius) { noise(r, x, y, radius); }
     void openKeypadForTest() { openKeypad(); }
