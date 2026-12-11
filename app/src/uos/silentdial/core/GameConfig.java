@@ -182,6 +182,9 @@ public final class GameConfig {
     public static final float DEMO_VISIT_SPEED = 170f;
 
     // 관제실 대전 (타이틀 VERSUS, docs/multiplayer.md §4.1). 보드 = 도둑, 폰 = 관제사. 모두 (잠정)
+    /** Text LCD를 바꾸는 최소 간격 (ms). 밀린 것은 마지막 것만 (Hub LcdWorker). 기존 드라이버는 글자마다 커널 로그가 콘솔로 나가 CPU를
+     *  약 5ms 묶으므로, 의심도 % 처럼 계속 바뀌는 글을 그대로 따라 쓰면 보드가 느려지다 멈췄음 (12/11). 초당 4번이면 눈으로는 같음. */
+    public static final int LCD_MIN_INTERVAL_MS = 250;
     public static final int VS_PORT = 8080;               // 웹서버 포트 (쓰는 중이면 8081..8089, net이 고름)
     public static final int VS_TIME_SEC = 300;            // 대전 제한 시간
     public static final int VS_POWER_START = 40, VS_POWER_MAX = 100;   // 관제사 전력

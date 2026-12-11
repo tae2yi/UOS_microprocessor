@@ -27,7 +27,8 @@ public final class BootView extends View {
     private static final int BRASS = 0xffd4a85a, INK = 0xffeae4d6, DIM = 0xff8f897d;
     private static final int FADE_MS = 450;
 
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint image = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);   // 로고 (fill의 색·투명도를 물려받지 않게)
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Bitmap logo;
     private final Typeface label, mono, serifIt;
@@ -84,7 +85,7 @@ public final class BootView extends View {
 
         if (logo != null) {
             float lw = 600, lh = lw * logo.getHeight() / logo.getWidth();
-            c.drawBitmap(logo, new Rect(0, 0, logo.getWidth(), logo.getHeight()), new RectF(400 - lw / 2, 470 - lh / 2, 400 + lw / 2, 470 + lh / 2), fill);
+            c.drawBitmap(logo, new Rect(0, 0, logo.getWidth(), logo.getHeight()), new RectF(400 - lw / 2, 470 - lh / 2, 400 + lw / 2, 470 + lh / 2), image);
         } else {
             text(c, "SILENT DIAL", 400, 480, label, 72, INK, Paint.Align.CENTER, 0.12f);
         }
