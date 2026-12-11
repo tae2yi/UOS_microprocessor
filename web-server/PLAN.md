@@ -19,7 +19,7 @@
 | 조작 방지 | HMAC 서명(키는 나눠 섞어 넣음) + 서버 점수·시간 검사 + **판 시작 티켓** (§4.6) |
 | 오프라인 | **오프라인으로 시작한 판은 기록하지 않음** (티켓 필수, 12/11 결정). 티켓을 받은 뒤 판 도중 끊긴 기록만 `/sdcard/silentdial/` 큐에 쌓였다가 보냄. 게임은 절대 기다리지 않음 |
 | 보드 RECORDS | 서버 상위 10개를 받아 캐시. 오프라인이면 캐시 + "보낼 기록 n개" |
-| 웹 기록판 | 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 BEST PER THIEF / ALL RUNS / TODAY. 영어 |
+| 웹 기록판 | 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 BEST PER NAME / ALL RUNS / TODAY. 영어. 주인공은 도둑이 아니므로 "thief"라는 말은 쓰지 않음 (12/11) |
 | DNS | Cloudflare A 레코드, **프록시 켬 (주황 구름)** (12/11 사용자가 등록, §7) |
 | 방화벽 | VM iptables와 OCI 보안 목록 둘 다 80/443이 막혀 있음. 둘 다 열어야 함 (§8) |
 
@@ -582,7 +582,7 @@ CLEAR ─▶ (ENDING) ─▶ RESULT ─▶ "POST TO THE LEDGER?" ─ NO ─▶ �
 | 항목 | 정한 것 |
 |---|---|
 | 성격 | **보기 전용** (숨김·삭제·관리 화면 없음). 그만큼 **공들여 꾸밈**: 게임의 저택·금고 분위기를 그대로, 발표 때 화면에 띄워도 보기 좋게 |
-| 첫 화면 | 제목 `SILENT DIAL`, 부제 `The Ledger` (게임의 "마스터 장부"). 종류 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 전환 `BEST PER THIEF`(기본) / `ALL RUNS` / `TODAY` |
+| 첫 화면 | 제목 `SILENT DIAL`, 부제 `The Ledger` (게임의 "마스터 장부"). 종류 탭 NORMAL · HIGH · VERSUS · DEMO, 보기 전환 `BEST PER NAME`(기본) / `ALL RUNS` / `TODAY` |
 | 표 | 순위 · 닉네임 · 점수 · 걸린 시간 m:ss · 남긴 시간 · 힌트 수 · 언제 (브라우저 현지 시각, "2시간 전" 식) |
 | 그 밖 | 머리에 통계 (기록 수, 사람 수, 오늘 기록 수), 아래에 최근 기록 10개 (종류 표시), 닉네임을 누르면 개인 화면 `#/p/VIZ` (종류별 최고, 최근 20판) |
 | 꾸밈 | 장부 종이 질감 대신 어두운 바탕에 황동 선, 1~3위 황동 마름모와 살짝 빛남, 새 기록이 들어오면 그 줄이 한 번 금빛으로 번짐, 숫자는 금고 다이얼처럼 고정폭. 움직임은 `prefers-reduced-motion`이면 끔. P4에서 폰·PC 화면 캡처로 모양 확인 |
