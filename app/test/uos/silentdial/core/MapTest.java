@@ -1591,15 +1591,41 @@ final class MapTest {
         for (int i = 0; i < 400 && !r.s().drillThrough; i++) r.tick();
         check(r.s().drillThrough, "through");
         r.up(BTN_CENTER); r.tick();
+        // 경비원 방문 (12/11): 드릴 소리에 경비원이 안쪽 방으로 온다 → 물러나서 손전등 끄고 기둥 뒤에 숨기 → 나가면 금고로
+        eq(23, r.s().tutStep, "step 23: footsteps, step away");
+        r.ticks(pauseMs);
+        r.press(BTN_DOWN); r.tick();
+        eq(Mode.MAP, r.s().mode, "stepped away from the safe");
+        eq(24, r.s().tutStep, "step 24: flashlight off");
+        r.ticks(pauseMs);
+        r.cover(true); r.tick();
+        eq(25, r.s().tutStep, "step 25: hide behind the pillar");
+        r.walkTo(720, 410); r.walkTo(720, 800); r.tick();
+        int maxLed = 0;
+        boolean entered = false;
+        for (int i = 0; i < 60000 / GameConfig.ENGINE_TICK_MS && r.s().tutStep == 25; i++) {
+            r.tick();
+            maxLed = Math.max(maxLed, r.s().guardLevel);
+            entered |= "vault".equals(r.s().room) && r.s().gx > 0 && r.eng.mapGuardForTest().room.equals("vault");
+        }
+        check(entered, "the guard came into the vault");
+        check(maxLed >= 3, "LEDs climbed as he came close: " + maxLed);
+        eq(Phase.PLAYING, r.s().phase, "not caught behind the pillar, light off");
+        eq(26, r.s().tutStep, "step 26: he is gone");
+        r.ticks(pauseMs);
+        r.cover(false); r.tick();
+        r.walkTo(720, 410); r.walkTo(400, 410); r.walkTo(400, 390); r.tick();
+        r.press(BTN_CENTER); r.tick();
+        eq(Mode.SAFE, r.s().mode, "back at the safe");
         // 2) 쇳가루: 입김
         eq(SafeStage.BLOW, r.s().safeStage, "blow stage");
-        eq(23, r.s().tutStep, "step 23: blow the dust");
+        eq(27, r.s().tutStep, "step 27: blow the dust");
         r.ticks(Math.max(pauseMs, 300));
         r.breath();
         r.ticks(GameConfig.BLOW_CLEAR_MS + 100);
         // 3) 철사 2개: 한 번은 빗나갔다가 맞춤
         eq(SafeStage.PICK, r.s().safeStage, "pick stage");
-        eq(24, r.s().tutStep, "step 24: pick");
+        eq(28, r.s().tutStep, "step 28: pick");
         eq(GameConfig.DEMO_PICK_ANGLES.length, r.s().wireCount, "two wires");
         r.ticks(pauseMs);
         for (int i = 0; i < GameConfig.DEMO_PICK_ANGLES.length; i++) {
@@ -1612,37 +1638,37 @@ final class MapTest {
             eq(i + 1, r.s().wireIndex, "wire set");
             r.ticks(GameConfig.PICK_ATTEMPT_MS);
         }
-        eq(25, r.s().tutStep, "step 25: relocker open");
+        eq(29, r.s().tutStep, "step 29: relocker open");
         check(r.s().relockOpen, "relocker open");
         r.ticks(GameConfig.PICK_DONE_MS + 100);
         // 4) 다이얼: 안내는 정답도 방향도 말하지 않고, 정답 위에 있어도 글이 바뀌지 않는다
         eq(SafeStage.DIAL, r.s().safeStage, "dial stage");
-        eq(26, r.s().tutStep, "step 26: dial by the ticks");
+        eq(30, r.s().tutStep, "step 30: dial by the ticks");
         String dialText = r.s().tutorial;
         r.ticks(pauseMs);
         int from = r.s().dialValue, code = GameConfig.DEMO_MAIN_CODE, dir = code < from ? -1 : 1;
         for (int v = from + dir; v != code + 7 * dir; v += dir) {   // 정답을 지나쳤다가
             r.dial(v, 5); r.tick();
-            eq(26, r.s().tutStep, "still step 26 at " + v);
+            eq(30, r.s().tutStep, "still step 30 at " + v);
             eq(dialText, r.s().tutorial, "same text whatever the dial shows (" + v + ")");
         }
         for (int v = code + 5 * dir; v != code - dir; v -= dir) r.dial(v, 5);   // 틱이 가장 긴 곳으로 돌아옴
         r.tick();
-        eq(26, r.s().tutStep, "no separate 'you are on it' step");
+        eq(30, r.s().tutStep, "no separate 'you are on it' step");
         eq(dialText, r.s().tutorial, "same text on the answer");
         r.press(BTN_CENTER); r.tick();
         eq(Mode.OPENING, r.s().mode, "one number opens the safe");
-        eq(27, r.s().tutStep, "step 27: open");
+        eq(31, r.s().tutStep, "step 31: open");
         r.ticks(GameConfig.MAIN_OPENING_MS + 100);
         eq(Phase.ESCAPE, r.s().phase, "escape");
-        eq(28, r.s().tutStep, "step 28: run");
+        eq(32, r.s().tutStep, "step 32: run");
         r.ticks(pauseMs);
         r.walkTo(400, 1275); r.tick();
         eq("storage", r.s().room, "back in the storage room");
-        eq(29, r.s().tutStep, "step 29: to the corridor");
+        eq(33, r.s().tutStep, "step 33: to the corridor");
         r.walkTo(400, 680); r.walkTo(5, 680); r.tick();
         eq("corridor", r.s().room, "corridor");
-        eq(30, r.s().tutStep, "step 30: exit");
+        eq(34, r.s().tutStep, "step 34: exit");
         r.walkTo(400, 1275);
         eq(Phase.ENDING, r.s().phase, "ending cut");
         eq(Outcome.CLEAR, r.s().outcome, "clear");
@@ -1894,6 +1920,25 @@ final class MapTest {
     }
 
     /** 데모는 봐준다: 계속 틀려도, 유리를 깨도 유리 횟수로는 끝나지 않고, 입김 센서가 없어도 먼지가 걷힌다. 의심도는 보통 판과 같음. */
+    /** 데모 금고 방 방문 (12/11): 숨지 않고 손전등을 켠 채 금고 앞에 있으면 경비원이 알아챈다 (방문이 겉치레가 아님). */
+    static void demoVisitSpotsTheLight() throws Exception {
+        MapRig r = new MapRig(3);
+        r.startDemo();
+        r.eng.openKeypadForTest();   // 대본에서는 금고 방에 올 때 안쪽 문이 늘 열려 있음 (경비원도 그 문으로 옴)
+        r.eng.mapGuardForTest().placeForTest("workroom", 640, 680, 0);
+        r.place("vault", 400, 410);
+        r.press(BTN_CENTER);
+        r.drillUntilThrough(false);
+        r.up(BTN_CENTER); r.tick();
+        eq(SafeStage.BLOW, r.s().safeStage, "through: the guard sets off");
+        boolean noticed = false;
+        for (int i = 0; i < 40000 / GameConfig.ENGINE_TICK_MS && !noticed && r.s().phase == Phase.PLAYING; i++) {
+            r.tick();
+            noticed = r.s().suspicion > 0 || r.s().guardIcon > 0;
+        }
+        check(noticed || r.s().phase != Phase.PLAYING, "a lit flashlight at the safe gets noticed");
+    }
+
     static void demoIsForgiving() throws Exception {
         MapRig r = new MapRig(3);
         r.startDemo();

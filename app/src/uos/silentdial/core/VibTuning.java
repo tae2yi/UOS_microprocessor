@@ -68,14 +68,15 @@ public final class VibTuning {
         };
         int[][] z = { { 10, 3, 1 }, { 10, 3, 1 }, { 12, 5, 1 }, { 10, 3, 1 } };
         int[][] d = { { 25, 35, 45 }, { 25, 35, 35 }, { 25, 30, 30 }, { 0, 0, 0 } };
-        int[][] t = { { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 14, 18, 22 } };
+        // p4 틱: 12/11 보드 시험으로 간격 4 → 6ms (10,14,18,22 → 10,16,22,28). 데모 메인 금고가 p4
+        int[][] t = { { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 16, 22, 28 } };
         for (int p = 0; p < 4; p++) {
             ZONE[p] = item("p" + (p + 1) + ".zone", "zzz", p == 0 ? head : NONE, z[p]);
             DUTY[p] = item("p" + (p + 1) + ".duty", "ddd", NONE, d[p]);
             TICK[p] = item("p" + (p + 1) + ".tick", "tttt", NONE, t[p]);
         }
     }
-    private static final int[] TICK_DUTY = item("tick.duty", "d", new String[] { "# 다이얼 틱의 세기 %" }, 100);
+    private static final int[] TICK_DUTY = item("tick.duty", "d", new String[] { "# 다이얼 틱의 세기 % (12/11 보드 시험으로 100 → 85)" }, 85);
 
     // ---- 드릴: 방아쇠를 누르는 동안 반복되는 해머 타격 (켜는 ms, 끄는 ms, 세기 %) ----
     /** 드릴 패턴 번호 ({@link #drill}). */
