@@ -71,6 +71,75 @@ body {
     repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 3px),
     repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 4px);
 }
+
+/* ------------------------------------------------------------------ background scene (decorative, blurred) */
+.scene { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.scene > * { position: absolute; }
+
+/* the workshop plan (grandfather's workshop): faint brass blueprint, slow drift, a guard on patrol */
+.bg-plan {
+  left: 50%; top: 50%; width: max(1500px, 135vw); height: max(1000px, 90vw);
+  transform: translate(-50%, -46%) rotate(-7deg);
+  opacity: 0.16; filter: blur(1.6px);
+  -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
+  mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
+  animation: plan-drift 70s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes plan-drift {
+  from { transform: translate(-52%, -45%) rotate(-7deg) scale(1); }
+  to { transform: translate(-47%, -50%) rotate(-4deg) scale(1.06); }
+}
+.bg-plan .walls { opacity: 0.85; }
+.bg-plan .walls.thin { opacity: 0.45; }
+.bg-plan .labels { opacity: 0.7; }
+.bg-plan .safes { opacity: 0.9; }
+.bg-plan .guard { filter: blur(3px); }
+.bg-plan .noise circle { opacity: 0; transform-box: fill-box; transform-origin: center; animation: noise 9s ease-out infinite; }
+.bg-plan .noise .n2 { animation-delay: 3s; }
+.bg-plan .noise .n3 { animation-delay: 6.2s; }
+@keyframes noise {
+  0% { opacity: 0; transform: scale(0.4); }
+  6% { opacity: 0.9; }
+  40% { opacity: 0; transform: scale(9); }
+  100% { opacity: 0; transform: scale(9); }
+}
+
+/* a huge vault dial turning very slowly behind everything */
+.bg-dial {
+  width: 92vmax; height: 92vmax; right: -46vmax; top: 18vh;
+  opacity: 0.07; filter: blur(2.5px);
+  animation: dial-spin 160s linear infinite;
+  will-change: transform;
+}
+@keyframes dial-spin { to { transform: rotate(360deg); } }
+
+/* a flashlight sweeping across the room */
+.beam {
+  left: -30vmax; top: -20vmax; width: 80vmax; height: 80vmax; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(243, 215, 154, 0.11), rgba(243, 215, 154, 0.04) 55%, rgba(243, 215, 154, 0));
+  animation: beam-sweep 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes beam-sweep {
+  0% { transform: translate(0, 0); }
+  35% { transform: translate(70vw, 20vh); }
+  70% { transform: translate(20vw, 70vh); }
+  100% { transform: translate(85vw, 85vh); }
+}
+
+/* drifting brass dust (app.js) */
+#dust { inset: 0; width: 100%; height: 100%; filter: blur(0.6px); }
+
+/* desktop: the visitor's own torch follows the pointer */
+.torch {
+  inset: 0; opacity: 0; transition: opacity 0.6s;
+  background: radial-gradient(260px 260px at var(--mx, 50%) var(--my, 30%), rgba(243, 215, 154, 0.07), rgba(243, 215, 154, 0) 70%);
+}
+body.has-torch .torch { opacity: 1; }
+
+.vignette { inset: 0; background: radial-gradient(130% 90% at 50% 40%, rgba(11, 10, 9, 0) 45%, rgba(11, 10, 9, 0.85) 100%); }
+
 a { color: inherit; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .hidden { display: none !important; }
@@ -105,9 +174,26 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .kicker.small { font-size: 11px; justify-content: flex-start; padding-left: 0; }
 h1 {
   margin: 12px 0 6px; font: 600 clamp(46px, 11vw, 76px)/0.95 var(--serif); letter-spacing: 0.005em;
-  background: linear-gradient(180deg, #f4efe4 30%, #cfc5b0 100%);
+  background: linear-gradient(100deg, #cfc5b0 0%, #f4efe4 30%, #fff3d2 44%, #f0cf8e 50%, #fff3d2 56%, #f4efe4 70%, #cfc5b0 100%);
+  background-size: 260% 100%; background-position: 100% 0;
   -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 22px rgba(212, 168, 90, 0.18));
+  animation: sheen 10s ease-in-out 1.2s infinite;
 }
+@keyframes sheen { 0%, 55% { background-position: 100% 0; } 85%, 100% { background-position: 0% 0; } }
+.hero > * { animation: rise 0.9s cubic-bezier(.2, .8, .2, 1) both; }
+.hero > :nth-child(2) { animation-delay: 0.08s; }
+.hero > :nth-child(3) { animation-delay: 0.16s; }
+.hero > :nth-child(4) { animation-delay: 0.24s; }
+.hero > :nth-child(5) { animation-delay: 0.34s; }
+.hero > h1 { animation: rise 0.9s cubic-bezier(.2, .8, .2, 1) 0.16s both, sheen 10s ease-in-out 1.2s infinite; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.kicker .dia { animation: twinkle 3.2s ease-in-out infinite; }
+.kicker .dia + .dia, .kicker .dia:last-child { animation-delay: 1.6s; }
+@keyframes twinkle { 0%, 100% { box-shadow: 0 0 0 rgba(240, 207, 142, 0); } 50% { box-shadow: 0 0 10px rgba(240, 207, 142, 0.9); } }
+.dial { filter: drop-shadow(0 0 14px rgba(212, 168, 90, 0.25)); }
+.dial .ticks.major { animation: tickglow 4s ease-in-out infinite; }
+@keyframes tickglow { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.45; } }
 .lede { margin: 0 auto; max-width: 30em; font: italic 500 clamp(18px, 4.4vw, 22px)/1.3 var(--serif); color: var(--soft); }
 
 .stats {
@@ -126,8 +212,13 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
 .tabs {
   position: sticky; top: 0; z-index: 5; display: flex; justify-content: center;
   margin: 0 -16px; padding: 0 8px;
-  background: linear-gradient(180deg, rgba(11, 10, 9, 0.96) 70%, rgba(11, 10, 9, 0.85));
+}
+.tabs::before {                     /* backdrop with soft edges, so the bar melts into the scene */
+  content: ""; position: absolute; top: 0; bottom: 0; left: 0; right: 0; z-index: -1;
+  background: linear-gradient(180deg, rgba(11, 10, 9, 0.92), rgba(11, 10, 9, 0.78));
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
 }
 .tabs::after {
   content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1px;
@@ -163,6 +254,26 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
   align-items: center; padding: 16px 16px 14px; border: 1px solid var(--hair); border-radius: 3px;
   background: linear-gradient(160deg, rgba(212, 168, 90, 0.07), rgba(212, 168, 90, 0) 55%), var(--plate);
 }
+.podium li { overflow: hidden; isolation: isolate; }
+.podium li::after {                 /* a slow sheen crossing each card */
+  content: ""; position: absolute; top: -50%; bottom: -50%; left: -40%; width: 30%; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(240, 207, 142, 0), rgba(240, 207, 142, 0.09), rgba(240, 207, 142, 0));
+  transform: rotate(18deg) translateX(0); animation: card-sheen 7s ease-in-out infinite;
+}
+.podium li.p2::after { animation-delay: 1.2s; }
+.podium li.p3::after { animation-delay: 2.4s; }
+@keyframes card-sheen { 0%, 60% { transform: rotate(18deg) translateX(0); } 100% { transform: rotate(18deg) translateX(620%); } }
+@property --spin { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.podium li.p1::before {             /* first place: a brass light running round the border */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: conic-gradient(from var(--spin), rgba(240, 207, 142, 0) 0deg, rgba(240, 207, 142, 0.95) 40deg, rgba(240, 207, 142, 0) 90deg, rgba(240, 207, 142, 0) 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: spin-border 6s linear infinite;
+}
+@keyframes spin-border { to { --spin: 360deg; } }
+.podium li.p1 .numeral::before { animation: glint 3.6s ease-in-out infinite; }
+@keyframes glint { 0%, 100% { box-shadow: 0 0 14px rgba(212, 168, 90, 0.3); } 50% { box-shadow: 0 0 30px rgba(240, 207, 142, 0.75); } }
 .podium li.p1 {
   grid-column: 1 / -1; padding: 22px 20px 20px; border-color: var(--brass-h);
   background:
@@ -225,6 +336,15 @@ main { position: relative; z-index: 1; max-width: var(--w); margin: 0 auto; padd
 }
 .fresh, .podium li.fresh { animation: bloom 2.6s ease-out 1; }
 
+/* first paint of a board: cards and rows rise in one after another (app.js sets --i) */
+.reveal { animation: rise 0.6s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.ledger tbody tr.reveal { animation-name: row-in; }
+@keyframes row-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.ledger tbody tr { position: relative; }
+.ledger tbody tr:hover td:first-child { box-shadow: inset 2px 0 0 var(--brass); }
+.ledger tbody tr:hover td.c-score { color: var(--brass-hi); }
+.recent li.reveal { animation-name: row-in; }
+
 /* ------------------------------------------------------------------ empty */
 .empty { text-align: center; padding: 38px 10px 30px; border: 1px dashed var(--hair); border-radius: 3px; }
 .empty-title { margin: 0; font: italic 500 24px/1.2 var(--serif); color: var(--soft); }
@@ -285,6 +405,12 @@ h2, h3.rule { font-weight: 600; }
   .recent .when { grid-column: 2 / -1; text-align: left; margin-top: -2px; }
 }
 
+@media (max-width: 560px) {
+  .bg-plan { opacity: 0.13; width: 1300px; height: 870px; }
+  .bg-dial { width: 120vmax; height: 120vmax; right: -70vmax; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .bg-plan .guard, #dust, .beam, .torch { display: none; }
 }

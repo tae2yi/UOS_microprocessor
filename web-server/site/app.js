@@ -7,12 +7,13 @@
   var CATS = {
     normal: { api: "EASY", label: "Normal", note: "Seven minutes on the clock. One guard on patrol." },
     high: { api: "HARD", label: "High", note: "Nine minutes, two guards, and the vault fights back." },
-    versus: { api: "VERSUS", label: "Versus", note: "The thief against a live security HQ. Only thieves who escaped are listed." },
+    versus: { api: "VERSUS", label: "Versus", note: "You against a live security HQ on a phone. Only escapes are listed." },
     demo: { api: "DEMO", label: "Demo", note: "The guided presentation run. Fixed codes, so scores run high." }
   };
   var LABEL = { EASY: "Normal", HARD: "High", VERSUS: "Versus", DEMO: "Demo" };
   var ROMAN = ["I", "II", "III"];
   var REFRESH_MS = 30000;
+  var CALM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   var state = { cat: "normal", view: "best", nick: null };
   var seen = null;          // run ids already shown, to mark new arrivals
@@ -34,6 +35,23 @@
     return m + ":" + (s < 10 ? "0" : "") + s;
   }
   function num(n) { return n == null ? "—" : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  // numbers roll up like a counter (from what is shown now to the new value)
+  function countTo(node, value, ms) {
+    var from = parseInt((node.textContent || "").replace(/,/g, ""), 10);
+    if (isNaN(from)) from = 0;
+    if (CALM || from === value) { node.textContent = num(value); return; }
+    var t0 = performance.now(), dur = ms || 900;
+    (function step(t) {
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = num(Math.round(from + (value - from) * e));
+      if (k < 1) requestAnimationFrame(step);
+    })(t0);
+  }
+  function reveal(node, i) {
+    if (CALM) return;
+    node.classList.add("reveal");
+    node.style.setProperty("--i", i);
+  }
   function ago(ts, now) {
     var d = Math.max(0, now - ts);
     if (d < 60) return "just now";
@@ -100,9 +118,9 @@
 
   // ---------------------------------------------------------------- painting
   function paintStats(s) {
-    $("st-runs").textContent = num(s.runs);
-    $("st-players").textContent = num(s.players);
-    $("st-today").textContent = num(s.today);
+    countTo($("st-runs"), s.runs);
+    countTo($("st-players"), s.players);
+    countTo($("st-today"), s.today);
   }
 
   function markFresh(node, id) {
@@ -114,6 +132,7 @@
     clear(podium); clear(rows);
     var list = d.rows || [];
     var best = d.view !== "all";
+    var first = !seen;   // first paint of this board: rise in, scores roll up
     list.forEach(function (r, i) {
       if (i < 3) {
         var li = el("li", "p" + (i + 1));
@@ -123,12 +142,15 @@
         if (best && r.runs > 1) who.appendChild(el("span", "times", "×" + r.runs));
         li.appendChild(who);
         var line = el("div", "line");
-        line.appendChild(el("span", "pts", num(r.score)));
+        var pts = el("span", "pts", first ? "0" : num(r.score));
+        line.appendChild(pts);
+        if (first) countTo(pts, r.score, 1100 + i * 150);
         var meta = el("span", "meta", mmss(r.playSec) + "  ·  " + r.hints + (r.hints === 1 ? " hint" : " hints") + "  ·  " + ago(r.playedAt, now));
         meta.title = exact(r.playedAt);
         line.appendChild(meta);
         li.appendChild(line);
         markFresh(li, r.id);
+        if (first) reveal(li, i);
         podium.appendChild(li);
         return;
       }
@@ -146,20 +168,24 @@
       when.title = exact(r.playedAt);
       tr.appendChild(when);
       markFresh(tr, r.id);
+      if (first) reveal(tr, Math.min(i, 20));
       rows.appendChild(tr);
     });
     var empty = list.length === 0;
     $("empty").classList.toggle("hidden", !empty);
     $("empty-sub").textContent = d.view === "today"
       ? "No escapes yet today. The vault is waiting."
-      : "Crack the vault, slip past the guard, and your name goes here.";
+      : "Feel the dial, take the ledger, get out before dawn — and your name goes here.";
     var ids = {};
     list.forEach(function (r) { ids[r.id] = 1; });
     seen = seen ? Object.assign(seen, ids) : ids;
   }
 
+  var recentShown = false;
   function paintRecent(d) {
     var ul = $("recent");
+    var first = !recentShown;
+    recentShown = true;
     clear(ul);
     if (!d.rows.length) { ul.appendChild(el("li", "none", "The ledger is still blank.")); return; }
     d.rows.forEach(function (r) {
@@ -170,6 +196,7 @@
       var w = el("span", "when", ago(r.playedAt, d.now));
       w.title = exact(r.playedAt);
       li.appendChild(w);
+      if (first) reveal(li, ul.children.length);
       ul.appendChild(li);
     });
   }
@@ -247,6 +274,73 @@
     timer = setInterval(function () { if (!document.hidden) refresh(); }, REFRESH_MS);
   }
 
+  // ---------------------------------------------------------------- background: brass dust and the visitor's torch
+  function dust() {
+    var c = $("dust");
+    if (!c || CALM || !c.getContext) return;
+    var g = c.getContext("2d"), dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    var W = 0, H = 0, motes = [], last = 0;
+    function size() {
+      W = window.innerWidth; H = window.innerHeight;
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var n = Math.min(70, Math.round(W * H / 24000));
+      while (motes.length < n) motes.push(mote(true));
+      motes.length = n;
+    }
+    function mote(anywhere) {
+      var big = Math.random() < 0.12;
+      return {
+        x: Math.random() * W, y: anywhere ? Math.random() * H : H + 10,
+        r: big ? 2.5 + Math.random() * 3.5 : 0.5 + Math.random() * 1.3,
+        a: big ? 0.05 + Math.random() * 0.07 : 0.18 + Math.random() * 0.4,
+        vx: (Math.random() - 0.5) * 6, vy: -(3 + Math.random() * 9),
+        ph: Math.random() * 6.28, sp: 0.6 + Math.random() * 1.6
+      };
+    }
+    function frame(t) {
+      requestAnimationFrame(frame);
+      if (document.hidden || t - last < 33) return;   // about 30 fps
+      var dt = Math.min(0.1, (t - last) / 1000);
+      last = t;
+      g.clearRect(0, 0, W, H);
+      for (var i = 0; i < motes.length; i++) {
+        var m = motes[i];
+        m.x += (m.vx + Math.sin(t / 2400 + m.ph) * 4) * dt;
+        m.y += m.vy * dt;
+        if (m.y < -12 || m.x < -12 || m.x > W + 12) { motes[i] = mote(false); continue; }
+        var tw = 0.55 + 0.45 * Math.sin(t / 1000 * m.sp + m.ph);
+        g.globalAlpha = m.a * tw;
+        g.fillStyle = m.r > 2 ? "#f0cf8e" : "#f6e2b4";
+        g.beginPath();
+        g.arc(m.x, m.y, m.r, 0, 6.283);
+        g.fill();
+      }
+    }
+    size();
+    window.addEventListener("resize", size);
+    requestAnimationFrame(frame);
+  }
+
+  function torch() {
+    var t = document.querySelector(".torch");
+    if (!t || CALM) return;
+    var x = 0, y = 0, queued = false;
+    window.addEventListener("pointermove", function (e) {
+      if (e.pointerType !== "mouse") return;
+      x = e.clientX; y = e.clientY;
+      document.body.classList.add("has-torch");
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        t.style.setProperty("--mx", x + "px");
+        t.style.setProperty("--my", y + "px");
+      });
+    }, { passive: true });
+    document.addEventListener("mouseleave", function () { document.body.classList.remove("has-torch"); });
+  }
+
   // ---------------------------------------------------------------- wiring
   document.addEventListener("DOMContentLoaded", function () {
     Object.keys(CATS).forEach(function (c) {
@@ -269,5 +363,7 @@
     window.addEventListener("hashchange", route);
     route();
     schedule();
+    dust();
+    torch();
   });
 })();
