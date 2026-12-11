@@ -6,7 +6,7 @@ public final class Native {
 
     /** open() 결과 비트. */
     public static final int D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND = 64,
-            D_LCD = 128, D_PIEZO = 256, D_STEP = 512, D_EEPROM = 1024;
+            D_LCD = 128, D_PIEZO = 256, D_STEP = 512;   // EEPROM(1024)은 12/11에 없앰 (온라인 기록)
 
     /** 에뮬레이터·일반 폰에서는 라이브러리가 없을 수 있다. 그때는 장치 없이 화면만 돈다. */
     public static final boolean LOADED;
@@ -53,11 +53,8 @@ public final class Native {
     /** 연속 회전을 바로 멈추고 코일을 끈다. */
     public static native void stepStop();
 
-    public static native byte[] eepromRead(int addr, int len);
-    public static native boolean eepromWrite(int addr, byte[] data);
-
     public static String describe(int mask) {
-        String[] n = { "VR", "CDS", "SHT20", "BTN", "VIB", "LED", "FND", "LCD", "PIEZO", "STEP", "EEPROM" };
+        String[] n = { "VR", "CDS", "SHT20", "BTN", "VIB", "LED", "FND", "LCD", "PIEZO", "STEP" };
         StringBuilder ok = new StringBuilder(), miss = new StringBuilder();
         for (int i = 0; i < n.length; i++) ((mask & (1 << i)) != 0 ? ok : miss).append(n[i]).append(' ');
         return "ok: " + ok.toString().trim() + (miss.length() > 0 ? " / missing: " + miss.toString().trim() : "");

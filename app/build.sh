@@ -38,8 +38,34 @@ echo "[1/5] JNI (armeabi-v7a, API 19)"
     -o build/apk/root/lib/armeabi-v7a/libsilentdial.so jni/JNIDriver.c -llog
 
 echo "[2/5] Java → dex"
+# 온라인 기록판 키 (web-server/PLAN.md §5.5): leaderboard.properties(git에 안 넣음)의 키를 빌드마다 새 무작위 mask와 XOR해
+# 자바 클래스(build/gen, KeyPart.A)와 assets/lbm.bin에 나눠 넣는다. 키 원문은 apk 어디에도 그대로 들어가지 않는다.
+# 파일이 없으면 기록판이 꺼진 채 빌드 (기록은 큐에만 쌓임).
+rm -rf build/gen && mkdir -p build/gen/uos/silentdial/net
+if [ -f leaderboard.properties ]; then
+    "$PY" - leaderboard.properties build/gen/uos/silentdial/net/KeyPart.java build/apk/assets/lbm.bin build/apk/assets/leaderboard.properties <<'PYEOF'
+import os, sys
+props = {}
+for line in open(sys.argv[1], encoding="utf-8"):
+    line = line.strip()
+    if line and not line.startswith("#") and "=" in line:
+        k, v = line.split("=", 1); props[k.strip()] = v.strip()
+key = bytes.fromhex(props["key"])
+mask = os.urandom(len(key))
+part = bytes(a ^ b for a, b in zip(key, mask))
+vals = ", ".join(str(b - 256 if b > 127 else b) for b in part)
+open(sys.argv[2], "w").write("package uos.silentdial.net;\n/** 빌드가 만듦 (build.sh). 키 XOR mask의 한쪽. */\npublic final class KeyPart { public static final byte[] A = { " + vals + " }; }\n")
+open(sys.argv[3], "wb").write(mask)
+open(sys.argv[4], "w").write("url=" + props["url"] + "\nkid=" + props["kid"] + "\n")
+PYEOF
+    echo "    기록판 키: 넣음 ($(grep '^url=' leaderboard.properties | cut -d= -f2-))"
+else
+    echo "    경고: leaderboard.properties 가 없어 기록판 없이 빌드 (leaderboard.properties.example 참고)"
+fi
+# 닉네임 금칙어: 서버와 같은 파일
+[ -f ../web-server/api/blocklist.txt ] && cp ../web-server/api/blocklist.txt build/apk/assets/blocklist.txt
 "$JAVAC" -encoding UTF-8 -nowarn -source 8 -target 8 -Xlint:-options -bootclasspath "$JAR" \
-    -d build/apk/classes $(find src -name '*.java')
+    -d build/apk/classes $(find src build/gen -name '*.java')
 D8 --min-api 19 --lib "$JAR" --output build/apk/dex $(find build/apk/classes -name '*.class')
 
 echo "[3/5] 그림"

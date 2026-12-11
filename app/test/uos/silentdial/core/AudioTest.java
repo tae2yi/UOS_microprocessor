@@ -324,17 +324,8 @@ final class AudioTest {
         eq(3, d.rec.count("sfx_safe_unlock"), "three safes");
         check(!d.rec.has("sfx_caught") && !d.rec.has("sfx_timeout"), "one result sound");
 
-        // 이니셜 입력: 글자 고르기, 확정, 지우기
-        check(d.s().rankEntry, "rank entry");
-        d.rec.clear();
-        d.dial(40, 5); d.run(100);
-        eq(1, d.rec.count("sfx_ui_move"), "letter changed");
-        d.press(BTN_CENTER);
-        eq(1, d.rec.count("sfx_ui_ok"), "letter confirmed");
-        d.press(BTN_LEFT);
-        eq(1, d.rec.count("sfx_ui_back"), "letter erased");
-        d.press(BTN_DOWN);
-        eq(2, d.rec.count("sfx_ui_ok"), "skipped");
+        // 금고만 버전은 온라인 기록에 올리지 않음 (묻지 않음, 12/11 이니셜 입력 없앰)
+        eq(GameEngine.POST_NONE, d.s().post, "nothing to post");
         d.rec.clear();
         d.press(BTN_CENTER);
         eq(Phase.TITLE, d.s().phase, "title");

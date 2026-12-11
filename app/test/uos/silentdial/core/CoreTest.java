@@ -23,7 +23,7 @@ public final class CoreTest {
         run("lightDetector", CoreTest::lightDetector);
         run("breathDetector", CoreTest::breathDetector);
         run("cycleGuard", CoreTest::cycleGuard);
-        run("rankingCodec", CoreTest::rankingCodec);
+        run("recordRules", CoreTest::recordRules);
         run("vibProfile", CoreTest::vibProfile);
         run("menuToPlaying", CoreTest::menuToPlaying);
         run("clearAllSafes", CoreTest::clearAllSafes);
@@ -34,7 +34,7 @@ public final class CoreTest {
         run("longPressPause", CoreTest::longPressPause);
         run("timeout", CoreTest::timeout);
         run("caughtBySuspicion", CoreTest::caughtBySuspicion);
-        run("rankEntry", CoreTest::rankEntry);
+        run("safesOnlyNotPosted", CoreTest::safesOnlyNotPosted);
         run("deterministicSeed", CoreTest::deterministicSeed);
         run("mapData", MapTest::mapData);
         run("mapCamera", MapTest::mapCamera);
@@ -60,6 +60,9 @@ public final class CoreTest {
         run("hintsByDifficulty", MapTest::hintsByDifficulty);
         run("titleMenuHasDemo", MapTest::titleMenuHasDemo);
         run("howToPages", MapTest::howToPages);
+        run("leaderboardPost", MapTest::leaderboardPost);
+        run("leaderboardDeclineAndOffline", MapTest::leaderboardDeclineAndOffline);
+        run("recordsScreen", MapTest::recordsScreen);
         run("difficultyTable", MapTest::difficultyTable);
         run("twoGuardsOnHard", MapTest::twoGuardsOnHard);
         run("demoScenario", MapTest::demoScenario);
@@ -144,7 +147,7 @@ public final class CoreTest {
         long t = 1000;
         boolean kernel;
 
-        Rig(long seed, Ranking r) { eng = new GameEngine(this, this, seed, r); }
+        Rig(long seed, Leaderboard b) { eng = new GameEngine(this, this, seed, b); }
         Rig() { this(42, null); }
 
         public void send(OutputCmd c) { sent.add(c); }
@@ -295,26 +298,97 @@ public final class CoreTest {
         eq(GameConfig.CYCLE_GUARD_STEPS_MS[2], g.timeInCycle(), "no pull at level 3");
     }
 
-    static void rankingCodec() {
-        Ranking r = new Ranking();
-        r.add(new Ranking.Entry("AAA", 3, 120, 40, 8, 5000));
-        r.add(new Ranking.Entry("BBB", 1, 0xFFFF, 100, 0, 1200));
-        r.add(new Ranking.Entry("CCC", 2, 0xFFFF, 70, 3, 2400));
-        byte[] b = r.encode();
-        eq(64, b.length, "64 bytes");
-        Ranking d = Ranking.decode(b);
-        eq(3, d.entries().size(), "count");
-        eq("AAA", d.entries().get(0).initials, "sorted 1");
-        eq("CCC", d.entries().get(1).initials, "sorted 2");
-        eq(0xFFFF, d.entries().get(2).clearSec, "clearSec");
-        b[10] ^= 1;
-        eq(0, Ranking.decode(b).entries().size(), "bad CRC → empty");
-        byte[] junk = new byte[64]; junk[1] = 0x01; junk[12] = 0x0C; junk[25] = 0x19;
-        eq(0, Ranking.decode(junk).entries().size(), "old lab data → empty");
-        for (int i = 0; i < 4; i++) r.add(new Ranking.Entry("Z" + i + "Z", 0, 0xFFFF, 0, 0, 100 + i));
-        eq(5, r.entries().size(), "top 5 only");
-        check(!r.qualifies(50), "low score does not qualify");
-        check(r.qualifies(1500), "high score qualifies");
+    /**
+     * 온라인 기록 규칙 (web-server/PLAN.md §4): 서버 테스트와 같은 web-server/tests/vectors.json으로 점수식·닉네임·서명이 서버와 같은지,
+     * 그리고 Record.toJson이 서버가 읽는 필드를 다 넣는지.
+     */
+    static void recordRules() throws Exception {
+        java.io.File f = new java.io.File("../web-server/tests/vectors.json");
+        if (!f.isFile()) f = new java.io.File("web-server/tests/vectors.json");
+        check(f.isFile(), "vectors.json found");
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> v = (java.util.Map<String, Object>) MiniJson.parse(new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8"));
+        int n = 0;
+        for (Object o : (List<?>) v.get("score")) {
+            java.util.Map<?, ?> t = (java.util.Map<?, ?>) o, in = (java.util.Map<?, ?>) t.get("in");
+            int got = GameEngine.score(num(in, "opened"), (Boolean) in.get("clear"), num(in, "timeLeft"), num(in, "escapeLeft"),
+                    (Boolean) in.get("escaped"), num(in, "maxSuspicion"), num(in, "wrong"), num(in, "keypadWrong"), num(in, "hints"));
+            eq(num(t, "score"), got, "score vector " + n++);
+        }
+        java.util.Map<?, ?> h = (java.util.Map<?, ?>) v.get("hmac");
+        String kh = (String) h.get("keyHex");
+        byte[] key = new byte[kh.length() / 2];
+        for (int i = 0; i < key.length; i++) key[i] = (byte) Integer.parseInt(kh.substring(2 * i, 2 * i + 2), 16);
+        for (Object o : (List<?>) h.get("request")) {
+            java.util.Map<?, ?> t = (java.util.Map<?, ?>) o;
+            eq(t.get("sig"), Sign.request(key, (String) t.get("method"), (String) t.get("pathQuery"), ((String) t.get("body")).getBytes("UTF-8")),
+                    "request sig " + t.get("pathQuery"));
+        }
+        for (Object o : (List<?>) h.get("response")) {
+            java.util.Map<?, ?> t = (java.util.Map<?, ?>) o;
+            eq(t.get("sig"), Sign.response(key, (String) t.get("pathQuery"), ((String) t.get("body")).getBytes("UTF-8")), "response sig");
+        }
+        String block = new String(java.nio.file.Files.readAllBytes(new java.io.File(f.getParentFile().getParentFile(), "api/blocklist.txt").toPath()), "UTF-8");
+        Names.load(block);
+        java.util.Map<?, ?> names = (java.util.Map<?, ?>) v.get("names");
+        for (Object o : (List<?>) names.get("ok")) eq(null, Names.problem((String) o), "name ok: " + o);
+        for (Object o : (List<?>) names.get("bad")) check(Names.problem(Names.normalize((String) o)) != null, "name refused: " + o);
+        // 기록 JSON: 서버(rules.check)가 읽는 필드
+        Record r = new Record("9f1c2e7a5b3d4c60a1e2f3b4c5d6e7f8", "EASY", "3b0c9a1e5d7f4a2c8e6b1d0f9a3c5e7b", "VIZ", 5181, 3, true,
+                211, 17, 38, 1, 0, 2, 251, 8120394471L, 1000);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> j = (java.util.Map<String, Object>) MiniJson.parse(r.toJson("b6a03c1d9e8f7a6b5c4d3e2f1a0b9c8d", "0.1", 1357000000000L, 1357000360000L));
+        for (String k : new String[] { "v", "rid", "board", "app", "rules", "nickname", "cat", "outcome", "ticket", "score", "opened", "escaped",
+                "timeLeft", "escapeLeft", "maxSuspicion", "wrong", "keypadWrong", "hints", "playSec", "seed", "clientEndMs", "clientSendMs" })
+            check(j.containsKey(k), "record json has " + k);
+        eq(1L, j.get("rules"), "rules 1");
+        eq(Boolean.TRUE, j.get("escaped"), "escaped is a JSON boolean");
+        eq(8120394471L, j.get("seed"), "long seed");
+        eq("VIZ", j.get("nickname"), "nickname");
+        Names.load(null);
+    }
+
+    private static int num(java.util.Map<?, ?> m, String k) { return ((Long) m.get(k)).intValue(); }
+
+    /** 테스트용 아주 작은 JSON 읽기 (객체 → LinkedHashMap, 배열 → ArrayList, 정수 → Long, true/false/null). */
+    static final class MiniJson {
+        private final String s; private int i;
+        private MiniJson(String s) { this.s = s; }
+        static Object parse(String s) { MiniJson p = new MiniJson(s); Object v = p.value(); return v; }
+        private void ws() { while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++; }
+        private Object value() {
+            ws();
+            char c = s.charAt(i);
+            if (c == '{') {
+                java.util.Map<String, Object> m = new java.util.LinkedHashMap<String, Object>(); i++; ws();
+                if (s.charAt(i) == '}') { i++; return m; }
+                while (true) { ws(); String k = str(); ws(); i++; m.put(k, value()); ws(); if (s.charAt(i++) == '}') return m; }
+            }
+            if (c == '[') {
+                List<Object> l = new ArrayList<Object>(); i++; ws();
+                if (s.charAt(i) == ']') { i++; return l; }
+                while (true) { l.add(value()); ws(); if (s.charAt(i++) == ']') return l; }
+            }
+            if (c == '"') return str();
+            if (s.startsWith("true", i)) { i += 4; return Boolean.TRUE; }
+            if (s.startsWith("false", i)) { i += 5; return Boolean.FALSE; }
+            if (s.startsWith("null", i)) { i += 4; return null; }
+            int st = i;
+            while (i < s.length() && "-0123456789".indexOf(s.charAt(i)) >= 0) i++;
+            return Long.parseLong(s.substring(st, i));
+        }
+        private String str() {
+            StringBuilder b = new StringBuilder(); i++;
+            while (true) {
+                char c = s.charAt(i++);
+                if (c == '"') return b.toString();
+                if (c == '\\') {
+                    char e = s.charAt(i++);
+                    if (e == 'u') { b.append((char) Integer.parseInt(s.substring(i, i + 4), 16)); i += 4; }
+                    else b.append(e == 'n' ? '\n' : e == 't' ? '\t' : e);
+                } else b.append(c);
+            }
+        }
     }
 
     static void vibProfile() {
@@ -532,26 +606,17 @@ public final class CoreTest {
         check(r.sound(Types.Sound.SIREN), "siren");
     }
 
-    static void rankEntry() {
+    /** 금고만 버전(맵 좌표표 없음)은 온라인 기록에 올리지 않는다: 묻지 않고 티켓도 받지 않음 (web-server/PLAN.md §5.1). */
+    static void safesOnlyNotPosted() {
         Rig r = new Rig();
         r.startGame(Types.Difficulty.EASY);
         for (int lock = 0; lock < 3; lock++) { r.calmGuard(); r.solveDigit(); r.ticks(GameConfig.OPENING_MS + 100); }
         eq(Outcome.CLEAR, r.s().outcome, "clear");
-        check(r.s().rankEntry, "empty ranking → entry");
-        r.dialTo(0); r.press(BTN_CENTER);                 // A
-        r.dialTo(GameConfig.DIAL_MAX); r.press(BTN_CENTER); // Z
-        r.press(BTN_LEFT);                                // 지우기
-        r.dialTo(4); r.press(BTN_CENTER);                 // B
-        r.dialTo(8); r.press(BTN_CENTER);                 // C
-        check(!r.s().rankEntry, "entry finished");
-        eq(1, r.count(OutputCmd.Type.EEPROM_SAVE), "saved once");
-        OutputCmd save = null;
-        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.EEPROM_SAVE) save = c;
-        Ranking back = Ranking.decode(save.data);
-        eq("ABC", back.entries().get(0).initials, "initials saved");
-        eq(r.s().score, back.entries().get(0).score, "score saved");
+        eq(GameEngine.POST_NONE, r.s().post, "safes-only runs are not posted");
+        eq(0, r.count(OutputCmd.Type.TICKET_FETCH), "no ticket");
         r.press(BTN_CENTER);
-        eq(Phase.TITLE, r.s().phase, "back to title");
+        eq(Phase.TITLE, r.s().phase, "CENTER: back to title");
+        eq(0, r.count(OutputCmd.Type.RECORD_SUBMIT), "nothing sent");
     }
 
     static void deterministicSeed() {

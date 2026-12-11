@@ -91,7 +91,7 @@ public final class GameEngine {
     private final OutputCmd.Sink out;
     private final Host host;
     private final Random seeder;
-    private final Ranking ranking;
+    private Leaderboard board;          // 서버 기록판 (캐시, NET_TOP으로 바뀜)
     private final MapData map;          // null이면 금고만 버전만
 
     // ---- 상태 (§3.1) ----
@@ -115,8 +115,18 @@ public final class GameEngine {
     private Stats stats = new Stats();
     private Outcome outcome = Outcome.NONE;
     private int score;
-    private boolean rankEntry;
-    private final StringBuilder initials = new StringBuilder();
+    // 온라인 기록 (web-server/PLAN.md §5). post = POST_* (결과 화면의 기록판 칸)
+    public static final int POST_NONE = 0, POST_ASK = 1, POST_NAMING = 2, POST_SENDING = 3, POST_SAVED = 4, POST_QUEUED = 5,
+            POST_REJECTED = 6, POST_OFFLINE = 7, POST_DECLINED = 8;
+    private int round;                  // 판 번호 (늦게 온 티켓이 다음 판에 붙지 않게)
+    private String ticket;              // 이 판의 티켓 (판 시작 때 받음, 못 받으면 기록하지 않음)
+    private Record record;              // 탈출한 판의 기록 (닉네임은 입력 뒤에)
+    private int post = POST_NONE, postRank, postTotal;
+    private String lastName;            // 지난번 닉네임 (입력 창에 미리 채움)
+    private int recordsTab;             // RECORDS 화면의 탭 (Leaderboard.CATS 칸)
+    private int pendingCount;           // 아직 못 보낸 기록 수
+    private boolean boardFresh;         // 기록판을 방금 서버에서 받음 (false = 캐시·오프라인)
+    private static final java.security.SecureRandom RID = new java.security.SecureRandom();
     private String hintText;
     private long hintUntilMs;
 
@@ -226,18 +236,22 @@ public final class GameEngine {
 
     private volatile RenderSnapshot snapshot;
 
-    public GameEngine(OutputCmd.Sink out, Host host, long seed, Ranking ranking) { this(out, host, seed, ranking, null); }
+    public GameEngine(OutputCmd.Sink out, Host host, long seed, Leaderboard board) { this(out, host, seed, board, null); }
 
-    public GameEngine(OutputCmd.Sink out, Host host, long seed, Ranking ranking, MapData map) {
+    /** board = 켤 때 읽은 기록판 캐시 (없으면 null). */
+    public GameEngine(OutputCmd.Sink out, Host host, long seed, Leaderboard board, MapData map) {
         this.out = out; this.host = host;
         this.seeder = new Random(seed);
-        this.ranking = ranking != null ? ranking : new Ranking();
+        this.board = board != null ? board : Leaderboard.EMPTY;
         this.map = MAP_ENABLED ? map : null;
         if (this.map != null) for (int i = 0; i < MAX_GUARDS; i++) guards[i] = new MapGuard(this.map);
         snapshot = buildSnapshot();
     }
 
     public RenderSnapshot snapshot() { return snapshot; }
+
+    /** 지난번 닉네임 (Hub가 시작 전에 /sdcard/silentdial/names.txt에서). 입력 창에 미리 채운다. */
+    public void setLastNickname(String name) { lastName = name; }
 
     /** 기존 피에조 드라이버(500ms 고정)면 무전 대신 순찰 일지 (§5.12). EngineThread가 시작 전에 부른다. */
     public void setRadioEnabled(boolean on) { radioEnabled = RADIO_ENABLED && on; }
@@ -266,6 +280,18 @@ public final class GameEngine {
             case NET_LINK: onNetLink(e.a, e.b); break;
             case NET_CMD: onNetCmd(e.a, e.b, e.c); break;
             case DEBUG_PLACE: debugPlace(e); break;
+            case NICKNAME: onNickname(e.s); break;
+            case NET_TICKET: if (e.a == round && e.s != null) ticket = e.s; break;
+            case NET_RECORD:
+                if (record != null && record.rid.equals(e.s)) {
+                    post = e.a == GameEvent.REC_SAVED ? POST_SAVED : e.a == GameEvent.REC_QUEUED ? POST_QUEUED : POST_REJECTED;
+                    postRank = e.b; postTotal = e.c;
+                }
+                break;
+            case NET_TOP:
+                if (e.o instanceof Leaderboard) board = (Leaderboard) e.o;
+                pendingCount = e.a; boardFresh = e.b == 1;
+                break;
         }
         if (netSeen) vsLinkCheck();
         if (mapMode && inPlay()) lightReveal();
@@ -326,7 +352,7 @@ public final class GameEngine {
                         vsResetGame();
                         enter(Phase.LOBBY);
                     } else if (item.equals("HOW TO PLAY")) { enter(Phase.HOW_TO); menuIndex = 0; }
-                    else enter(Phase.RANKING);
+                    else enterRecords();
                 }
                 break;
             }
@@ -340,9 +366,13 @@ public final class GameEngine {
                 else if (id == BTN_LEFT || id == BTN_UP) { if (menuIndex > 0) menuIndex--; else enterTitle("HOW TO PLAY"); }
                 break;
             }
-            case RANKING:
-                if (id == BTN_CENTER || id == BTN_LEFT) enterTitle("RECORDS");
+            case RANKING: {   // 왼쪽·오른쪽(위·아래) = 기록 종류 탭, 가운데 = 타이틀
+                int n = Leaderboard.CATS.length;
+                if (id == BTN_RIGHT || id == BTN_DOWN) recordsTab = (recordsTab + 1) % n;
+                else if (id == BTN_LEFT || id == BTN_UP) recordsTab = (recordsTab + n - 1) % n;
+                else if (id == BTN_CENTER) enterTitle("RECORDS");
                 break;
+            }
             case DIFFICULTY: {   // SINGLE PLAY 메뉴
                 String[] m = singleMenu(map != null);
                 int n = m.length;
@@ -1366,10 +1396,13 @@ public final class GameEngine {
         }
         suspicion = 0;
         stats = new Stats();
-        outcome = Outcome.NONE; score = 0; rankEntry = false; initials.setLength(0);
+        outcome = Outcome.NONE; score = 0;
         hintText = null; hintUntilMs = 0; breathReadyAtMs = 0;
         java.util.Arrays.fill(held, false);
         enter(Phase.READY);
+        // 온라인 기록: 판마다 서버 티켓 (기다리지 않음. 판이 끝날 때까지 못 받으면 이 판은 기록하지 않음)
+        round++; ticket = null; record = null; post = POST_NONE; postRank = postTotal = 0;
+        if (uploads()) out.send(OutputCmd.ticketFetch(recordCat(), round));
         if (host != null) host.calibrateLight(true);   // READY 3초 동안 CDS 밝음 기준
     }
 
@@ -1727,8 +1760,20 @@ public final class GameEngine {
         boolean clear = o == Outcome.CLEAR;
         score = score(opened(), clear, (int) (timeLeftMs / 1000), mapMode ? (int) (escapeLeftMs / 1000) : 0, stats.escaped,
                 Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount);
-        rankEntry = !demo && !versus && ranking.qualifies(score);   // 데모·대전 기록은 랭킹에 넣지 않음
-        initials.setLength(0);
+        // 온라인 기록 (12/11): 탈출한 맵 판만 (싱글·데모·대전 모두, 기록 종류는 따로). 티켓이 없으면 오프라인 판
+        if (clear && uploads()) {
+            if (ticket == null) post = POST_OFFLINE;
+            else {
+                byte[] b = new byte[16];
+                RID.nextBytes(b);
+                StringBuilder rid = new StringBuilder(32);
+                for (byte x : b) rid.append(String.format("%02x", x & 0xff));
+                record = new Record(rid.toString(), recordCat(), ticket, null, score, opened(), stats.escaped, (int) (timeLeftMs / 1000),
+                        (int) (escapeLeftMs / 1000), Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount,
+                        (int) (stats.playMs / 1000), seed, now);
+                post = POST_ASK;
+            }
+        }
         // 맵 버전은 결과 화면 앞에 엔딩 컷 (EndingScript). 금고만 버전은 바로 결과
         boolean ending = mapMode && ENDING_ENABLED;
         if (ending) {
@@ -1757,28 +1802,43 @@ public final class GameEngine {
         }
     }
 
+    /**
+     * 결과 화면 버튼. 묻는 중: 가운데 = 올리기 (닉네임 창), 왼쪽 = 안 올림. 이름 입력 중에는 화면 키보드가 받고,
+     * 왼쪽은 입력을 그만둠 (창이 닫히지 않은 채 막히지 않게). 그 밖에는 가운데 = 타이틀.
+     */
     private void resultPress(int id) {
-        if (!rankEntry) { if (id == BTN_CENTER) enterTitle(); return; }
-        if (id == BTN_CENTER) {
-            initials.append(currentLetter());
-            if (initials.length() == 3) saveRank();
-        } else if (id == BTN_LEFT && initials.length() > 0) {
-            initials.setLength(initials.length() - 1);
-        } else if (id == BTN_DOWN) {
-            rankEntry = false;   // 건너뛰기
+        if (post == POST_ASK) {
+            if (id == BTN_CENTER) { post = POST_NAMING; out.send(OutputCmd.namePrompt(lastName)); }
+            else if (id == BTN_LEFT) post = POST_DECLINED;
+            return;
         }
+        if (post == POST_NAMING) { if (id == BTN_LEFT) post = POST_ASK; return; }
+        if (id == BTN_CENTER) enterTitle();
     }
 
-    private void saveRank() {
-        int flags = (stats.hintCount > 0 ? 1 : 0) | (difficulty.code << 3)   // bit1(예전 청진기)은 형식 호환으로 자리만 남기고 늘 0
-                | (mapMode ? 1 << 5 : 0) | (stats.escaped ? 1 << 6 : 0);
-        int clearSec = outcome == Outcome.CLEAR ? (int) Math.min(0xFFFE, stats.playMs / 1000) : 0xFFFF;
-        ranking.add(new Ranking.Entry(initials.toString(), opened(), clearSec, Math.round(stats.maxSuspicion), flags, score));
-        out.send(OutputCmd.eepromSave(ranking.encode()));
-        rankEntry = false;
+    /** 닉네임 창의 결과 (null = 취소 → 다시 묻는 화면). 규칙에 맞지 않으면 창이 이미 막지만 한 번 더 본다. */
+    private void onNickname(String raw) {
+        if (post != POST_NAMING || record == null) return;
+        String name = Names.normalize(raw);
+        if (raw == null || Names.problem(name) != null) { post = POST_ASK; return; }
+        lastName = name;
+        record = record.withNickname(name);
+        post = POST_SENDING;
+        out.send(OutputCmd.recordSubmit(record));
     }
 
-    private char currentLetter() { return (char) ('A' + Math.min(25, dialValue * 26 / (DIAL_MAX + 1))); }
+    /** RECORDS 화면: 고르던 난이도 탭부터, 서버 목록을 다시 받음 (캐시를 먼저 보여 줌). */
+    private void enterRecords() {
+        enter(Phase.RANKING);
+        recordsTab = difficulty == Difficulty.HARD ? 1 : 0;
+        if (LEADERBOARD_ENABLED) out.send(OutputCmd.recordsFetch());
+    }
+
+    /** 이 판을 온라인 기록 대상으로 보는지: 맵 판만 (금고만 버전은 안 보냄). */
+    private boolean uploads() { return LEADERBOARD_ENABLED && mapMode && map != null; }
+
+    /** 서버의 기록 종류 (Leaderboard.CATS). 싱글은 난이도 이름 그대로 (EASY = 화면의 NORMAL). */
+    private String recordCat() { return versus ? "VERSUS" : demo ? "DEMO" : difficulty.name(); }
 
     /** 점수 (§6, 잠정). 금고만 버전은 escapeLeftSec=0, escaped=false. */
     public static int score(int opened, boolean clear, int timeLeftSec, int escapeLeftSec, boolean escaped,
@@ -1849,9 +1909,15 @@ public final class GameEngine {
             case TITLE: return new String[] { "  SILENT  DIAL", "> " + titleMenu()[Math.min(menuIndex, titleMenu().length - 1)] };
             case HOW_TO: return new String[] { "HOW TO PLAY", "PAGE " + (menuIndex + 1) + "/" + (map != null ? HOW_PAGES_MAP : HOW_PAGES_SAFE) };
             case RANKING: {
-                if (ranking.entries().isEmpty()) return new String[] { "RANKING TOP 5", "NO RECORD" };
-                Ranking.Entry e = ranking.entries().get(0);
-                return new String[] { "RANKING TOP 5", "1 " + e.initials + "  " + e.score };
+                String cat = Leaderboard.CATS[recordsTab];
+                Leaderboard.Table t = board.table(cat);
+                String l1 = "RECORDS  " + Leaderboard.LABELS[recordsTab];
+                if (t == null || t.rows.isEmpty()) return new String[] { l1, boardFresh || t != null ? "NO RECORD" : "OFFLINE" };
+                Leaderboard.Row row = t.rows.get(0);
+                String a = "1 " + row.nickname, b = String.valueOf(row.score);
+                StringBuilder l2 = new StringBuilder(a);
+                while (l2.length() + b.length() < 16) l2.append(' ');
+                return new String[] { l1, l2.append(b).toString() };
             }
             case DIFFICULTY: { String[] m = singleMenu(map != null); return new String[] { "SINGLE PLAY", "> " + m[Math.min(menuIndex, m.length - 1)] }; }
             case INTRO: return new String[] { (mapMode ? "THE WORKSHOP " : "THE VAULT ") + (introShot + 1) + "/" + IntroScript.of(mapMode).length,
@@ -1879,7 +1945,10 @@ public final class GameEngine {
             case RESULT: {
                 // 대전은 랭킹이 없으므로 점수 대신 누가 이겼는지 (탈출 = 도둑, 붙잡힘·시간 초과 = 관제사)
                 if (versus) return new String[] { outcome == Outcome.CLEAR ? "THIEF WINS" : "HQ WINS", "CENTER: TITLE" };
-                String l2 = rankEntry ? "NAME: " + initials + currentLetter() : "CENTER: TITLE";
+                if (post == POST_ASK) return new String[] { "POST TO LEDGER?", "C:YES  L:NO" };
+                if (post == POST_NAMING) return new String[] { "ENTER NAME", "ON THE SCREEN" };
+                String l2 = post == POST_SAVED ? "RANK " + postRank + "/" + postTotal : post == POST_QUEUED ? "SENDS LATER"
+                        : post == POST_SENDING ? "SENDING..." : post == POST_OFFLINE ? "OFFLINE RUN" : "CENTER: TITLE";
                 return new String[] { outcome.name() + "  " + score, l2 };
             }
             default: return new String[] { "", "" };
@@ -2060,8 +2129,10 @@ public final class GameEngine {
             r.endNoHints = stats.hintCount == 0 && outcome == Outcome.CLEAR;
         }
         r.outcome = outcome; r.score = score;
-        r.rankEntry = rankEntry; r.initials = initials.toString(); r.currentLetter = currentLetter();
-        r.ranking = new ArrayList<Ranking.Entry>(ranking.entries());
+        r.post = post; r.postRank = postRank; r.postTotal = postTotal;
+        r.nickname = record != null && record.nickname != null ? record.nickname : lastName;
+        r.board = board; r.recordsTab = recordsTab; r.recordCat = uploads() || phase == Phase.RANKING ? recordCat() : null;
+        r.pendingCount = pendingCount; r.boardFresh = boardFresh;
         r.led = lastLed; r.fnd = lastFnd; r.lcd1 = lastL1; r.lcd2 = lastL2;
         r.hintsUsed = stats.hintCount; r.escaped = stats.escaped;
         r.breathWaitMs = inPlay() ? Math.max(0, breathReadyAtMs - now) : 0;
