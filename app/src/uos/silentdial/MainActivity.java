@@ -15,11 +15,13 @@ import javax.microedition.khronos.egl.EGL10;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.egl.EGLDisplay;
 
+import uos.silentdial.core.BootProgress;
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.GameEvent;
 import uos.silentdial.core.MapData;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Types;
+import uos.silentdial.gfx.BootView;
 import uos.silentdial.gfx.CanvasView;
 import uos.silentdial.gfx.SceneRenderer;
 import uos.silentdial.hw.Hub;
@@ -47,6 +49,10 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     private GLSurfaceView view;        // OpenGL ES 2.0 (보드 Mali-T628)
     private SceneRenderer renderer;
     private CanvasView canvas;         // GLES 2.0이 없을 때 (Android-x86 VM 등)
+    private android.widget.FrameLayout root;   // 게임 화면 + 그 위의 로딩 화면
+    private BootView boot;             // 켤 때 로딩 바 (다 불러오면 걷힘)
+    private volatile boolean ready;    // 불러오기(배경 스레드)가 끝나 hub·화면·소리가 있음. 그 전에는 입력을 버림
+    private boolean activityResumed, destroyed;
 
     private boolean simCovered;
     private int simDial = 50;
@@ -60,28 +66,61 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        MapData map = loadMap();
-        mapData = map;
+        // 12/11: 불러오기를 배경 스레드로 옮기고 첫 화면부터 로딩 바를 보여 준다 (예전에는 onCreate 안에서 다 해서 그동안 화면이 없었음:
+        // 장치 열기만 보드 온습도 센서 I2C가 막히면 24초). 끝나면 게임 화면을 로딩 화면 아래에 넣고, 그래픽·소리·타이틀 그림까지 되면 걷힌다.
+        BootProgress.reset(android.os.SystemClock.uptimeMillis());
+        root = new android.widget.FrameLayout(this);
+        boot = new BootView(this, new BootView.Done() { public void bootShown() {
+            if (boot != null) { root.removeView(boot); boot = null; }
+        } });
+        root.addView(boot, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        Thread t = new Thread(new Runnable() { public void run() { loadInBackground(); } }, "SilentDialBoot");
+        t.start();
+    }
+
+    /** 배경 스레드: 맵 좌표표, 금칙어, 기록판, 장치(Hub) → UI 스레드에서 화면·소리를 붙인다. */
+    private void loadInBackground() {
+        final MapData map = loadMap();
+        BootProgress.done(BootProgress.Step.MAP, android.os.SystemClock.uptimeMillis());
         // 온라인 기록판 (web-server/PLAN.md §5): 닉네임 금칙어는 서버와 같은 파일 (빌드가 assets/blocklist.txt로 복사)
         uos.silentdial.core.Names.load(readAsset("blocklist.txt"));
-        records = new RecordSync(this);
-        hub = new Hub(map, records);
+        final RecordSync rs = new RecordSync(this);
+        final Hub h = new Hub(map, rs);
+        BootProgress.done(BootProgress.Step.DEVICES, android.os.SystemClock.uptimeMillis());
+        final boolean es2 = es2Available();
+        runOnUiThread(new Runnable() { public void run() {
+            if (destroyed) { h.stop(); return; }
+            attach(map, rs, h, es2);
+        } });
+    }
+
+    /** UI 스레드: 불러온 것들로 게임 화면·소리·대전 서버를 붙인다. 화면은 로딩 화면 아래에 넣는다. */
+    private void attach(MapData map, RecordSync rs, Hub h, boolean es2) {
+        mapData = map;
+        records = rs;
+        hub = h;
         hub.setUi(new Hub.Ui() { public void askNickname(final String prefill) {
             runOnUiThread(new Runnable() { public void run() { showNameDialog(prefill); } });
         } });
-        if (es2Available()) {
+        android.widget.FrameLayout.LayoutParams full = new android.widget.FrameLayout.LayoutParams(-1, -1);
+        if (es2) {
             renderer = new SceneRenderer(getAssets(), this, map);
             view = new GLSurfaceView(this);
             view.setEGLContextClientVersion(2);
             view.setRenderer(renderer);
             view.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);   // 그릴 때를 vsync에 맞춰 직접 정함 (vsyncTick)
-            setContentView(view);
+            root.addView(view, 0, full);
         } else {
             canvas = new CanvasView(this, this, map);
-            setContentView(canvas);
+            root.addView(canvas, 0, full);
+            long now = android.os.SystemClock.uptimeMillis();   // Canvas 화면은 따로 불러올 것이 없음
+            BootProgress.done(BootProgress.Step.GRAPHICS, now);
+            BootProgress.done(BootProgress.Step.MODELS, now);
+            BootProgress.done(BootProgress.Step.PICTURES, now);
         }
         // [소리] 엔진 출력과 스냅샷을 듣고 소리를 낸다. 인트로 영상(GL)은 제 소리가 있어 그동안은 조용히
-        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         audio = new GameAudio(this, this, renderer != null);
         hub.setOutputTap(audio);
         hub.start();
@@ -91,6 +130,8 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
             try { net = new NetServer(hub, getAssets()); net.start(); }
             catch (Throwable t) { android.util.Log.w("SilentDial", "versus server not started: " + t); net = null; }
         }
+        ready = true;
+        if (activityResumed) resumeParts();
 
         String msg = (!Native.LOADED ? "No device library: screen only (keyboard / touch)"
                 : "Board devices " + Native.describe(hub.devices)) + (canvas != null ? " / Canvas renderer" : "");
@@ -173,20 +214,28 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
 
     @Override protected void onResume() {
         super.onResume();
-        if (view != null) { view.onResume(); resumed = true; android.view.Choreographer.getInstance().postFrameCallback(vsyncTick); }
-        audio.resume();
+        activityResumed = true;
+        if (ready) resumeParts();   // 아직 불러오는 중이면 attach가 부른다
         // DUMP 권한이 있는 보낸 쪽(adb 셸)만 받음: 다른 앱이 판을 건드리지 못하게
         registerReceiver(capture, new android.content.IntentFilter(CAPTURE_ACTION), android.Manifest.permission.DUMP, null);
     }
 
+    private void resumeParts() {
+        if (view != null && !resumed) { view.onResume(); resumed = true; android.view.Choreographer.getInstance().postFrameCallback(vsyncTick); }
+        audio.resume();
+    }
+
     @Override protected void onPause() {
         unregisterReceiver(capture);
-        // 화면을 떠나면 판을 멈춘다
-        Types.Phase ph = hub.snapshot().phase;
-        if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
-        if (renderer != null) renderer.onPause();
-        if (view != null) { resumed = false; android.view.Choreographer.getInstance().removeFrameCallback(vsyncTick); view.onPause(); }
-        audio.pause();   // [소리] 모두 끄고 반복 소리는 멈춰 둠
+        activityResumed = false;
+        if (ready) {
+            // 화면을 떠나면 판을 멈춘다
+            Types.Phase ph = hub.snapshot().phase;
+            if (ph == Types.Phase.PLAYING || ph == Types.Phase.ESCAPE) hub.post(GameEvent.touch(Hub.now(), GameEvent.TOUCH_PAUSE));
+            if (renderer != null) renderer.onPause();
+            if (view != null && resumed) { resumed = false; android.view.Choreographer.getInstance().removeFrameCallback(vsyncTick); view.onPause(); }
+            audio.pause();   // [소리] 모두 끄고 반복 소리는 멈춰 둠
+        }
         super.onPause();
     }
 
@@ -272,8 +321,10 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     }
 
     @Override protected void onDestroy() {
+        destroyed = true;   // 불러오는 중이면 배경 스레드가 끝난 뒤 hub를 닫는다
         if (net != null) net.stop();
-        hub.setOutputTap(null); audio.release(); hub.stop(); super.onDestroy();
+        if (ready) { hub.setOutputTap(null); audio.release(); hub.stop(); }
+        super.onDestroy();
     }
 
     // ------------------------------------------------------------------
@@ -292,6 +343,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     }
 
     @Override public boolean onKeyDown(int keyCode, KeyEvent e) {
+        if (!ready) return buttonFor(keyCode) != 0 || super.onKeyDown(keyCode, e);   // 불러오는 중: 버튼은 버림 (BACK은 그대로)
         int id = buttonFor(keyCode);
         long t = e.getEventTime();
         if (id != 0) {
@@ -336,7 +388,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     private final android.content.BroadcastReceiver capture = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context ctx, android.content.Intent intent) {
             MapData m = mapData;
-            if (intent == null || m == null) return;
+            if (intent == null || m == null || !ready) return;
             if (intent.getBooleanExtra("escape", false)) hub.post(GameEvent.debugPlace(Hub.now(), 2, 0, 0, 0, 0));
             String[] keys = { "place", "guard" };
             for (int who = 0; who < 2; who++) {
@@ -354,6 +406,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     };
 
     @Override public boolean onKeyUp(int keyCode, KeyEvent e) {
+        if (!ready) return buttonFor(keyCode) != 0 || super.onKeyUp(keyCode, e);
         int id = buttonFor(keyCode);
         if (id != 0) { hub.post(GameEvent.button(e.getEventTime(), id, false, true)); return true; }
         return super.onKeyUp(keyCode, e);
@@ -373,6 +426,7 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
     // ------------------------------------------------------------------
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
+        if (!ready) return true;
         float[] p = renderer != null ? renderer.toLogical(ev.getX(), ev.getY()) : canvas.toLogical(ev.getX(), ev.getY());
         float x = p[0], y = p[1];
         long t = ev.getEventTime();

@@ -212,6 +212,8 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 - **GPU가 177MHz에 묶여 있었음**: 커널 열 관리 IPA(목표 81°C, 전력 예산 3.5W)가 부팅 때 `gpu_max_power`를 0으로 잡아, 51°C가 넘으면(늘) GPU 몫이 0 → 가장 낮은 클럭. 판이 12~15fps였음. `/system/etc/init.hanback.sh` 끝에 `echo 3110 > /sys/kernel/debug/ipa/gpu_max_power`(커널 기본값)를 넣어 32~36fps (보드 원본은 `init.hanback.sh.orig`). 확인: `cat /sys/devices/11800000.mali/dvfs_max_lock`이 177이 아니어야 하고 `cat /sys/kernel/debug/ipa/gpu_max_power`가 3110.
 - **판 중에는 고른 30fps** (`GameConfig.GFX_PLAY_SWAP_INTERVAL = 2`, `MainActivity.vsyncTick`): 32~36fps는 60Hz 화면에서 vsync 한 번·두 번이 섞여 끊겨 보였음. GLSurfaceView를 요청할 때만 그리게 하고 Choreographer가 vsync 두 번에 한 번 `requestRender`. `eglSwapInterval(2)`는 이 보드 드라이버가 무시함. 메뉴는 그대로 60.
 - **영상 컷신(인트로·엔딩)도 30fps** (12/11): 60fps로 그리면 영상이 나올 때 패널의 60%쯤이 검게 깜빡였음 (GPU 클럭 고친 뒤, 하드웨어 디코더와 GPU가 같이 돌 때 패널로 나가는 쪽이 모자라는 것으로 봄. `screenrecord`에는 안 잡힘). 영상이 30fps라 더 그려도 새 그림이 없음. 30fps로 묶은 뒤 보드에서 깜빡임 없음 확인.
+- **켤 때 로딩 바** (12/11, `gfx/BootView`, `core/BootProgress`): 불러오기(맵 좌표표 → 장치 → 셰이더·화면 버퍼 → 3D 모델·금고 장면 → 소리 → 타이틀 그림)를 배경 스레드·GL 스레드·소리 스레드에서 하고, 첫 화면부터 황동색 바와 단계 이름·%를 보여 준 뒤 다 되면 걷힘. 단계마다 몫(보드에서 잰 시간)이 있고 오래 걸리는 단계에서는 그 몫의 90%까지 천천히 참. 예전에는 onCreate 안에서 다 해서 그동안 화면이 없었음.
+- **장치 열 때 온습도 센서를 미리 읽지 않음** (12/11): 첫 값 버리기를 `Native.open`에서 하다가, 보드 온습도 센서 I2C가 막히면(`s3c-i2c 12c90000.i2c: cannot get bus`) 읽기 한 번에 약 12초라 앱 시작이 24초 멈췄음. 이제 ClimateThread가 첫 값을 버림 (막혀도 그 스레드만 기다림).
 - **열**: 30fps로 묶어도 맵은 GPU가 480MHz에서 85~100% 바빠 판 동안 85~90°C (금고 화면은 177MHz로 내려가 식음). GPU 센서 90°C·95°C에서 커널이 GPU를 480·266MHz로 내리므로 맵 GPU 일을 더 줄여야 여유가 생김.
 - 재기: `GPU 클럭·사용률` = `/sys/devices/11800000.mali/clock`, `utilization`, 센서 = `/sys/devices/10060000.tmu/temp` (sensor4 = GPU).
 

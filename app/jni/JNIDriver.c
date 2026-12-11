@@ -409,7 +409,8 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
     if ((adc_fd[vrCh & 7] = adc_open(vrCh & 7)) >= 0) ok |= D_VR;
     if ((adc_fd[cdsCh & 7] = adc_open(cdsCh & 7)) >= 0) ok |= D_CDS;
     sht_fd = open("/dev/sm9s5422_sht20", O_RDWR);
-    if (sht_fd >= 0) { usleep(20000); ioctl(sht_fd, 0, 0); ioctl(sht_fd, 1, 0); ok |= D_SHT; }  /* 첫 값은 버림 */
+    /* 12/11: 첫 값 버리기를 여기서 하지 않음 (ClimateThread가 첫 값을 버림). I2C가 막히면 읽기 한 번에 약 12초라 앱 시작이 24초 멈췄음 */
+    if (sht_fd >= 0) ok |= D_SHT;
     if ((btn_fd = open("/dev/sm9s5422_interrupt", O_RDONLY)) >= 0) ok |= D_BTN;
     if ((vib_fd = open("/dev/sm9s5422_perivib", O_RDWR)) < 0) vib_fd = open("/dev/sm9s5422_perivib", O_WRONLY);
     if (vib_fd >= 0) {
