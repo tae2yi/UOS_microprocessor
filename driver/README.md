@@ -29,6 +29,7 @@ sh driver/scripts/build-tests-mac.sh      # 시험 프로그램 5개를 NDK r25�
 sh driver/scripts/board-test.sh           # 원본 상태 기록 → 설치 → 모듈별 시험 → driver/notes/board-test-<날짜>.txt
 sh driver/scripts/install.sh              # 설치만 (원본 rmmod → insmod → 노드 권한)
 sh driver/scripts/uninstall.sh            # 우리 모듈만 내림. 원본 복구는 재부팅
+sh driver/scripts/quiet-console.sh        # 커널 로그를 시리얼 콘솔로 안 내보냄 (부팅 스크립트에 한 줄, 12/11 대전 멈춤). --undo로 뺌
 ```
 
 **팀 보드 (12/11)**: 부팅 때 올라가도록 우리 모듈 4개(perivib, interrupt, segment, step)를 `/system/lib/modules/3.10.9/`의 원본 자리에 넣었습니다 (`/system/etc/init.hanback.sh`가 그 경로로 insmod 하고 노드를 chmod 777). 원본은 보드 `/system/lib/modules/3.10.9/stock/`과 UTM 공유 폴더 `driver/stock-backup/`(SHA256SUMS)에 있습니다. 되돌리려면 `stock/`의 파일을 같은 이름으로 다시 복사하고 재부팅. **piezo는 넣지 않았습니다** (12/11 교체 중 보드가 꺼짐, 앱도 보드 피에조를 쓰지 않음, `app/jni/JNIDriver.c` `USE_BOARD_PIEZO`). 모듈을 다시 빌드했으면 이 자리도 바꿔야 부팅 뒤에 새 것이 올라갑니다.

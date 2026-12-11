@@ -17,6 +17,7 @@ import java.util.Map;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
+import uos.silentdial.core.BootProgress;
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.MapCamera;
 import uos.silentdial.core.MapData;
@@ -236,6 +237,7 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
                 march = false; shadowProg = null;
                 lightProg = new Prog(Shaders.VS_L, Shaders.light(false, false), "aPos", "aUV");
             }
+            BootProgress.done(BootProgress.Step.GRAPHICS, SystemClock.uptimeMillis());   // 셰이더·화면 버퍼 (로딩 바)
             // 방 그림·밤 빛은 배경 스레드가 미리 디코드해 타이틀 동안 프레임마다 하나씩 올림 (예전엔 여기서 약 9초 걸려 시작이 검은 화면이었음).
             // 맵에 먼저 들어가면 그때 필요한 것만 기다림. 아이콘은 작아서 바로. 확대 그림(obj_*, 금고)은 가까이 가면 미리 (MapScene, contract §5)
             for (String r : new String[] { "corridor", "workroom", "storage", "vault" })
@@ -264,6 +266,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         int err = GLES20.glGetError();
         if (err != 0) Log.w(TAG, "GL error after setup: 0x" + Integer.toHexString(err));
+        BootProgress.done(BootProgress.Step.GRAPHICS, SystemClock.uptimeMillis());   // 맵이 없을 때는 여기서
+        BootProgress.done(BootProgress.Step.MODELS, SystemClock.uptimeMillis());
+        bootTitleFrames = 0;
         Log.i(TAG, "renderer: models=" + models.keySet() + " march=" + march + " fbo=" + (fbo != 0) + " depthRb=" + (depthRb != 0));
         lastFrame = SystemClock.uptimeMillis();
         statAt = lastFrame;
@@ -312,6 +317,9 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         return new float[] { (x - vpX) * 800f / vpW, (y - vpY) * 1280f / vpH };
     }
 
+    /** 로딩 바 (BootProgress.PICTURES): 타이틀 화면을 다 그린 프레임 수. 첫 타이틀 프레임이 타이틀 그림을 올리므로 둘째 프레임이 그려지면 끝. */
+    private int bootTitleFrames;
+
     /** 판 중이라 30fps로 묶인 프레임인지 (MainActivity.vsyncTick이 vsync GFX_PLAY_SWAP_INTERVAL 번에 한 번 그리게 함). 느린 프레임 판단에만 씀. */
     private boolean capped;
 
@@ -328,6 +336,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         lastFrame = now;
         stage.track(s, now);
         draws = 0;
+        if (s != null && s.phase == Phase.TITLE && bootTitleFrames < 2 && BootProgress.isDone(BootProgress.Step.MODELS)
+                && ++bootTitleFrames == 2) BootProgress.done(BootProgress.Step.PICTURES, now);
 
         if (gpuProbe) { GLES20.glFinish(); gpuT = System.nanoTime(); }
         GLES20.glViewport(0, 0, surfW, surfH);
