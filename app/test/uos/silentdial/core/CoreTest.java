@@ -69,6 +69,7 @@ public final class CoreTest {
         run("demoOneNumberSafe", MapTest::demoOneNumberSafe);
         run("demoCanBeCaught", MapTest::demoCanBeCaught);
         run("demoIsForgiving", MapTest::demoIsForgiving);
+        run("demoVisitSpotsTheLight", MapTest::demoVisitSpotsTheLight);
         run("mapDeterministic", MapTest::mapDeterministic);
         run("guardVerticalSpeed", MapTest::guardVerticalSpeed);
         run("pauseKeepsTimers", MapTest::pauseKeepsTimers);
@@ -321,7 +322,7 @@ public final class CoreTest {
         eq(25, VibProfile.P1.duty(3), "P1 low");
         eq(45, VibProfile.P1.duty(0), "P1 hit");
         eq(0, VibProfile.P4.duty(0), "P4 no continuous");
-        eq(22, VibProfile.P4.tickMs(0), "P4 hit tick");
+        eq(28, VibProfile.P4.tickMs(0), "P4 hit tick (12/11: 10,16,22,28)");
     }
 
     /** 진동 조정 (VibTuning): key=value 글로 덮어쓰고, 모르는 키·틀린 값은 경고만. dump()를 다시 읽으면 같은 값. */
