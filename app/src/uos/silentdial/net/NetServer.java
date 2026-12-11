@@ -28,6 +28,7 @@ import java.util.Locale;
 import uos.silentdial.core.GameConfig;
 import uos.silentdial.core.GameEvent;
 import uos.silentdial.core.RenderSnapshot;
+import uos.silentdial.core.VsRoute;
 import uos.silentdial.core.VsState;
 import uos.silentdial.hw.Hub;
 
@@ -394,7 +395,11 @@ public final class NetServer {
         respond(k, c, 200, mime(asset), data, false, head, cache, now);
     }
 
-    /** POST /api/cmd 본문 {"id":N,"op":"join|order|jam|ignore|leave","room":"..."} → 엔진 큐. 204 또는 오류 코드. */
+    /**
+     * POST /api/cmd 본문 {"id":N,"op":"join|order|jam|ignore|leave|route|route_reset","room":"...","pts":"..."} → 엔진 큐. 204 또는 오류 코드.
+     * route: pts = "corridor:400:620,workroom:450:640,…" → 점마다 NET_ROUTE 한 건 (VsRoute.pack, 차례로). 읽을 수 없으면 arg -1 한 건
+     * (엔진이 BAD ROUTE). 규칙 검사는 엔진이 한다 (multiplayer.md §4.7).
+     */
     private int command(String body) {
         long id = jsonLong(body, "id");
         String op = jsonStr(body, "op");
@@ -410,6 +415,15 @@ public final class NetServer {
         } else if (op.equals("jam")) code = GameEvent.NET_JAM;
         else if (op.equals("ignore")) code = GameEvent.NET_IGNORE;
         else if (op.equals("alive")) code = GameEvent.NET_ALIVE;   // 규격 밖이지만 무해 (폰이 스트림 없이 폴링만 할 때 신호)
+        else if (op.equals("route_reset")) code = GameEvent.NET_ROUTE_RESET;
+        else if (op.equals("route")) {
+            int[] pts = VsRoute.parse(jsonStr(body, "pts", ROUTE_STR_MAX));
+            long t = Hub.now();
+            if (pts == null) hub.post(GameEvent.netCmd(t, GameEvent.NET_ROUTE, -1, (int) id));
+            else if (pts.length == 0) hub.post(GameEvent.netCmd(t, GameEvent.NET_ROUTE, 0, (int) id));   // 점 0개 = TOO SHORT
+            else for (int p : pts) hub.post(GameEvent.netCmd(t, GameEvent.NET_ROUTE, p, (int) id));
+            return 204;
+        }
         else return 400;
         hub.post(GameEvent.netCmd(Hub.now(), code, arg, (int) id));
         return 204;
@@ -615,11 +629,15 @@ public final class NetServer {
     }
 
     /** 문자열 값 (\" 같은 이스케이프는 다음 글자 그대로). 없거나 문자열이 아니면 null. */
-    private static String jsonStr(String s, String key) {
+    private static String jsonStr(String s, String key) { return jsonStr(s, key, 64); }
+
+    private static final int ROUTE_STR_MAX = 400;   // route의 pts 문자열 (점 7개면 120자 안팎)
+
+    private static String jsonStr(String s, String key, int max) {
         int j = jsonValue(s, key);
         if (j < 0 || j >= s.length() || s.charAt(j) != '"') return null;
         StringBuilder b = new StringBuilder(16);
-        for (j++; j < s.length() && b.length() < 64; j++) {
+        for (j++; j < s.length() && b.length() < max; j++) {
             char ch = s.charAt(j);
             if (ch == '"') return b.toString();
             if (ch == '\\' && j + 1 < s.length()) ch = s.charAt(++j);
