@@ -167,6 +167,25 @@ public final class GameConfig {
     public static final int DEMO_POST_X = 640, DEMO_POST_Y = 680;
     public static final int[][] DEMO_PASS = { { 400, 700 }, { 400, 860 } };
 
+    // 관제실 대전 (타이틀 VERSUS, docs/multiplayer.md §4.1). 보드 = 도둑, 폰 = 관제사. 모두 (잠정)
+    public static final int VS_PORT = 8080;               // 웹서버 포트 (쓰는 중이면 8081..8089, net이 고름)
+    public static final int VS_TIME_SEC = 300;            // 대전 제한 시간
+    public static final int VS_POWER_START = 40, VS_POWER_MAX = 100;   // 관제사 전력
+    public static final int VS_PUNCH_POWER = 20;          // 순찰 시계 한 번 (경비원이 PATROL로 다른 방의 순찰점에 닿음)
+    public static final int VS_ORDER_COST = 20;           // 확인 지시 (같은 방을 VS_REPEAT_MS 안에 다시 지시하면 ×2)
+    public static final int VS_REPEAT_MS = 30000;
+    public static final int VS_JAM_COST = 35, VS_JAM_MS = 5000, VS_JAM_COOLDOWN_MS = 20000;   // 진동 교란 (쿨다운은 교란 시작부터)
+    public static final int VS_JAM_VIB_MS = 200;          // 교란 중 금고 화면 진동을 이 간격마다 무작위로 바꿈
+    public static final int VS_IGNORE_COST = 10;          // 무시해 (소음을 듣고 가는 경비원을 순찰로)
+    public static final int VS_NOISE_BLUR_PX = 80;        // 관제사에게 보내는 소음 위치를 이 반지름 안에서 흐림 (소음마다 한 번, 판 시드 난수)
+    public static final int VS_LINK_TIMEOUT_MS = 3000;    // 관제사 신호가 이만큼 없으면 LOST
+    public static final int VS_ORDER_LOG = 2;             // 무전 도청으로 보드에 보이는 최근 지시 수 (폰에는 VS_ORDER_KEEP개)
+    public static final int VS_ORDER_KEEP = 5;
+    /** 방 지시 지점 {x, y} (VsState.ROOMS 순서: corridor, workroom, storage, vault). 모두 NavGrid로 걸을 수 있음 (VersusTest). */
+    public static final int[][] VS_ORDER_POINTS = { { 400, 740 }, { 450, 640 }, { 300, 720 }, { 400, 440 } };
+    /** vault 지시인데 키패드 문이 닫혀 있으면 창고의 키패드 문 앞으로 (관제사에게 문 상태를 알려 주지 않으려고). */
+    public static final int[] VS_KEYPAD_POINT = { 400, 330 };
+
     // 그리기 품질 (gfx, 규칙과 무관). 보드에서 느리면 여기서 낮춘다 (app/README.md "그리기 품질")
     public static final boolean GFX_MODELS = true;        // 3D 캐릭터 (assets/model/*.sdm). false면 늘 스프라이트
     public static final boolean GFX_SHADOW_MARCH = true;  // 손전등 그림자를 깊이 버퍼로 (가구·사람). false면 사람만 원기둥 그림자

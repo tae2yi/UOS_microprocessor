@@ -2,14 +2,23 @@ package uos.silentdial.core;
 
 /** 센서·버튼 스레드 → GameEngine 입력 (game-schema.md §4.1). 불변. */
 public final class GameEvent {
-    public enum Type { DIAL_CHANGED, DIAL_IDLE, LIGHT_COVERED, LIGHT_EXPOSED, BREATH_DETECTED, CLIMATE_SAMPLE, BUTTON, TICK, TOUCH }
+    /** NET_LINK·NET_CMD = 관제실 대전 웹서버 스레드(net)가 넣는 이벤트 (docs/multiplayer.md §5.1). 판단은 엔진이 한다. */
+    public enum Type { DIAL_CHANGED, DIAL_IDLE, LIGHT_COVERED, LIGHT_EXPOSED, BREATH_DETECTED, CLIMATE_SAMPLE, BUTTON, TICK, TOUCH, NET_LINK, NET_CMD }
 
     /** TOUCH 종류 (UI 스레드의 화면 터치, §8.1·§8.4). */
     public static final int TOUCH_PAUSE = 1, TOUCH_PRESENTATION = 2;
 
+    /**
+     * NET_CMD 명령 (multiplayer.md §5.2 op). ALIVE = 관제사 스트림이 살아 있으면 net 스레드가 1초마다 넣음.
+     * ORDER의 arg = VsState.ROOMS의 방 번호.
+     */
+    public static final int NET_JOIN = 1, NET_LEAVE = 2, NET_ORDER = 3, NET_JAM = 4, NET_IGNORE = 5, NET_ALIVE = 6;
+
     public final Type type;
     public final long tMs;     // SystemClock.uptimeMillis() 기준
-    public final int a, b, c;  // DIAL: a=value / LIGHT: a=raw / BUTTON: a=id, b=pressed(1/0), c=kernelDriver(1/0)
+    // DIAL: a=value / LIGHT: a=raw / BUTTON: a=id, b=pressed(1/0), c=kernelDriver(1/0)
+    // NET_LINK: a=port (0 = 서버를 못 엶), b=IPv4 (192.168.43.23 = 0xC0A82B17) / NET_CMD: a=op, b=arg, c=client id
+    public final int a, b, c;
     public final float f;      // DIAL: speed 칸/초 / BREATH, CLIMATE: rh
 
     private GameEvent(Type type, long tMs, int a, int b, int c, float f) {
@@ -30,6 +39,10 @@ public final class GameEvent {
     public static GameEvent tick(long t) { return new GameEvent(Type.TICK, t, 0, 0, 0, 0); }
     /** 버튼 드라이버 수정 전 일시정지(화면 구석), 타이틀 왼쪽 위 세 번 터치(발표 모드). */
     public static GameEvent touch(long t, int kind) { return new GameEvent(Type.TOUCH, t, kind, 0, 0, 0); }
+    /** 웹서버를 열었음 (port 0 = 못 엶 → link 0). ipv4는 큰 자리부터 묶은 값 (192.168.43.23 = 0xC0A82B17). */
+    public static GameEvent netLink(long t, int ipv4, int port) { return new GameEvent(Type.NET_LINK, t, port, ipv4, 0, 0); }
+    /** 폰에서 온 명령 하나 (op = NET_*, ORDER면 arg = 방 번호, client = 폰이 만든 id). */
+    public static GameEvent netCmd(long t, int op, int arg, int client) { return new GameEvent(Type.NET_CMD, t, op, arg, client, 0); }
 
     @Override public String toString() { return type + "@" + tMs + "(" + a + "," + b + "," + c + "," + f + ")"; }
 }

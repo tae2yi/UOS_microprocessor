@@ -143,4 +143,10 @@ public final class RenderSnapshot {
     // 보드 출력 미러 (발표 모드에서 화면 위쪽 띠)
     public int led;
     public String fnd, lcd1, lcd2;
+
+    // ---- 관제실 대전 (타이틀 VERSUS, docs/multiplayer.md) ----
+    public boolean versus;             // LOBBY와 대전 판 동안 (타이틀로 돌아갈 때까지). 결과 화면은 outcome으로 THIEF WINS(CLEAR) / HQ WINS
+    public VsState vs;                 // 엔진이 NET_LINK를 한 번이라도 받았으면 늘 있음 (대전 판이 아니면 vs.phase = "TITLE"). 없으면 null
+    public String vsHq;                // 무전 도청 성공 뒤 PATROL_SHOW_MS 동안 "HQ> WORKROOM, JAM" (최근 지시 VS_ORDER_LOG개), 아니면 null
+    public long vsJamLeftMs;           // 진동 교란이 남은 시간 (없으면 0)
 }

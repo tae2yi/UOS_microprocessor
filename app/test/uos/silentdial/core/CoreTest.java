@@ -83,6 +83,19 @@ public final class CoreTest {
         run("stageWatch", MapTest::stageWatch);
         run("stagePersistence", MapTest::stagePersistence);
         run("endingFlow", MapTest::endingFlow);
+        run("versusLobby", VersusTest::versusLobby);
+        run("versusLobbyNoWifi", VersusTest::versusLobbyNoWifi);
+        run("versusOrderCost", VersusTest::versusOrderCost);
+        run("versusOrderPoints", VersusTest::versusOrderPoints);
+        run("versusIgnore", VersusTest::versusIgnore);
+        run("versusJam", VersusTest::versusJam);
+        run("versusPunch", VersusTest::versusPunch);
+        run("versusFog", VersusTest::versusFog);
+        run("versusNoiseBlur", VersusTest::versusNoiseBlur);
+        run("versusLink", VersusTest::versusLink);
+        run("versusHqIntercept", VersusTest::versusHqIntercept);
+        run("versusResult", VersusTest::versusResult);
+        run("versusJson", VersusTest::versusJson);
         run("vibTuning", CoreTest::vibTuning);
         run("vibExampleFile", CoreTest::vibExampleFile);
         run("audioHelpers", AudioTest::audioHelpers);
@@ -99,6 +112,7 @@ public final class CoreTest {
         run("audioDemo", AudioTest::audioDemo);
         run("audioMainSafe", AudioTest::audioMainSafe);
         run("audioEnding", AudioTest::audioEnding);
+        run("audioLobby", AudioTest::audioLobby);
         System.out.println(passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

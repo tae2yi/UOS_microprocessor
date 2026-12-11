@@ -10,6 +10,7 @@ import uos.silentdial.core.Types.Outcome;
 import uos.silentdial.core.Types.Phase;
 import uos.silentdial.core.Types.SafeStage;
 import uos.silentdial.core.VibTuning;
+import uos.silentdial.core.VsState;
 
 /**
  * 게임 상태 → 소리 (안드로이드 없는 순수 Java, PC 테스트 대상).
@@ -50,6 +51,8 @@ public final class AudioDirector {
     private boolean lMain, lDrillOn, lThrough, lLocked;
     private int lBrush, lEndShot;
     private long lOpenMs;
+    // 대전 LOBBY: 관제사 연결 (VsState.link, 대전 상태가 없으면 LINK_NONE)
+    private int lLink;
 
     // ---- 시각 ----
     private long now, lastTick = NEVER;
@@ -198,6 +201,7 @@ public final class AudioDirector {
         lMain = s.mainSafe; lDrillOn = s.drillOn; lThrough = s.drillThrough; lLocked = s.drillLocked; lBrush = s.brushCount;
         lOpenMs = s.mainSafe && s.mode == Mode.OPENING ? s.openingMs : -1;
         lEndShot = s.endShot;
+        lLink = s.vs == null ? VsState.LINK_NONE : s.vs.link;
     }
 
     private static float youngest(float[] noises) {
@@ -217,6 +221,7 @@ public final class AudioDirector {
             if (s.menuIndex != lMenu) emit(Cue.UI_MOVE, 1f, 0f, 1f);
             return;
         }
+        if (ph == Phase.LOBBY) { lobbyLink(s); return; }
         if (ph == Phase.RESULT) { resultChanged(s); return; }
         if (ph == Phase.ENDING) {   // 편지 장면이 시작되면 편지를 펼치는 소리. 성공은 안도하는 장면(DAWN)이 시작될 때 결과음
             if (s.endShot != lEndShot) letter(s);
@@ -308,7 +313,7 @@ public final class AudioDirector {
             case DIFFICULTY:
                 emit(from == Phase.INTRO ? Cue.UI_BACK : Cue.UI_OK, 1f, 0f, 1f);
                 break;
-            case HOW_TO: case RANKING: case INTRO:
+            case HOW_TO: case RANKING: case INTRO: case LOBBY:
                 emit(Cue.UI_OK, 1f, 0f, 1f);
                 break;
             case READY:
@@ -337,6 +342,17 @@ public final class AudioDirector {
                 break;
             default: break;
         }
+    }
+
+    /**
+     * 대전 LOBBY: 관제사 폰이 붙으면 확인음, 붙어 있던 폰이 떨어지면(LOST 또는 LEAVE) 뒤로음.
+     * LOBBY에 들어온 첫 스냅샷은 phaseChanged가 받으므로 여기 안 옴 (그때 이미 붙어 있던 폰은 소리 없음).
+     */
+    private void lobbyLink(RenderSnapshot s) {
+        int link = s.vs == null ? VsState.LINK_NONE : s.vs.link;
+        if (link == lLink) return;
+        if (link == VsState.LINK_CONNECTED) emit(Cue.UI_OK, 1f, 0f, 1f);
+        else if (lLink == VsState.LINK_CONNECTED) emit(Cue.UI_BACK, 1f, 0f, 1f);
     }
 
     /** 결과 스팅어 한 번 (판마다). */
@@ -485,7 +501,7 @@ public final class AudioDirector {
         float amb = 0, title = 0, stealth = 0, tense = 0, esc = 0, alarm = 0, radio = 0, drill = 0;
         int fade = 600;
         switch (s.phase) {
-            case BOOT: case TITLE: case DIFFICULTY: case HOW_TO: case RANKING:
+            case BOOT: case TITLE: case DIFFICULTY: case HOW_TO: case RANKING: case LOBBY:
                 title = 1f; fade = 900;
                 break;
             case INTRO:   // 영상이 제 소리를 냄
