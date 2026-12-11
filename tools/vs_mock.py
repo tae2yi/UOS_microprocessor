@@ -11,12 +11,15 @@ Serves, like the board will:
   GET  /font/<name>.ttf   app/fonts/ (the game's fonts; the board serves them from assets/font/)
   GET  /api/state?id=N    one state JSON (§5.3)
   GET  /api/stream?id=N   Server-Sent Events, "data: <state JSON>" every 200 ms
-  POST /api/cmd           text/plain body {"id":N,"op":"join|order|jam|ignore|leave","room":"..."} -> 204;
-                          the result comes back as msg/msgSeq (OK, NO POWER, COOLDOWN, NOT NOW, NOT HQ);
+  POST /api/cmd           text/plain body {"id":N,"op":"join|order|jam|ignore|leave|route|route_reset","room":"...",
+                          "pts":"corridor:400:620,workroom:450:640"} -> 204;
+                          the result comes back as msg/msgSeq (OK, NO POWER, COOLDOWN, NOT NOW, NOT HQ,
+                          route: TOO SHORT, TOO LONG, BLOCKED, ROOM FULL, TOO CLOSE, BAD ROUTE);
                           op "alive" = liveness only (what a phone stuck on polling sends, as NetServer allows)
 
 Small simulation: the guard walks p1..p6 through the doors at 120 px/s, power +20 when it patrols into a new
-room, orders send it to the room's order point (§4.2) to look around and go back to patrolling, jam cooldown,
+room, orders send it to the room's order point (§4.2) to look around and go back to patrolling, HQ's own patrol
+route (§4.7: set in the lobby, or in play from the guard's next point with a cooldown), jam cooldown,
 ignore, a hidden thief that makes noise rings, gets seen now and then, and sometimes runs the ESCAPE.
 LOBBY -(join)-> 3 s -> READY 3 s -> PLAYING -> ENDING 3 s -> RESULT 8 s -> LOBBY (and again).
 The operator turns LOST after 3 s without a signal (open stream or any command, incl. "alive") and must join again.
@@ -27,6 +30,7 @@ Mock-only shortcuts (GET, plain-text answer) to reach the screens quickly:
   /mock/lobby   /mock/title                  /mock/drop    operator link -> LOST
   /mock/noise   noise next to the guard      /mock/seen    thief steps into the guard's view
   /mock/time?s=10  set the time left
+  (--lobby-wait 9999 keeps the lobby open to try the route editor; /mock/start then starts the round)
 Page test switches (work on the board too): /?id=N acts as another phone (e.g. a spectator in a second tab),
 /?poll=1 skips the stream and only polls /api/state.
 """
@@ -64,6 +68,10 @@ NOISE_SHOW_MS, LOOK_MS = 900, 3000
 GUARD_SPEED, CHASE_SPEED, ESCAPE_CHASE_SPEED = 120, 200, 110
 VIEW_DIST, VIEW_ANGLE, NEAR_PX, CATCH_PX = 380, 70, 70, 60
 ESCAPE_SEC, ORDER_LOG = 40, 5
+ROOMS = ('corridor', 'workroom', 'storage', 'vault')           # VsState.ROOMS
+ROUTE_CAP = {'corridor': 2, 'workroom': 2, 'storage': 2, 'vault': 1}
+ROUTE_MIN, ROUTE_MAX, ROUTE_MIN_PX, ROUTE_COOLDOWN_MS = 2, 7, 350, 10000
+ROOM_HOP_PX, FOOT_HW, FOOT_HH = 500, 20, 10
 ORDER_POINT = {'corridor': ('corridor', 400, 740), 'workroom': ('workroom', 450, 640),
                'storage': ('storage', 300, 720), 'vault': ('vault', 400, 440)}
 VAULT_SHUT_POINT = ('storage', 400, 330)      # vault order while the keypad door is shut
@@ -79,6 +87,7 @@ class Obj:
         self.x, self.y, self.w, self.h = num('x'), num('y'), num('w'), num('h')
         self.order = int(row.get('order') or 0)
         self.sight = row.get('blocks_sight') == '1'
+        self.move = row.get('blocks_move') == '1'
         self.target = row.get('target') or ''
         self.to = self.target.split(':')[0] if self.target else ''
         self.cx, self.cy = self.x + self.w / 2, self.y + self.h / 2
@@ -105,6 +114,47 @@ class MapData:
 
     def arrival(self, door):
         return self.by_id[door.target.split(':')[1]]
+
+    def door_path(self, a, b):
+        """Doors on the shortest room path a -> b, keypad doors included (like MapData.doorPath(.., true))."""
+        prev = {a: None}
+        queue = [a]
+        while queue:
+            r = queue.pop(0)
+            if r == b:
+                break
+            for d in self.doors:
+                if d.room == r and d.to not in prev:
+                    prev[d.to] = (r, d)
+                    queue.append(d.to)
+        if b not in prev:
+            return None
+        out, r = [], b
+        while r != a:
+            out.insert(0, prev[r][1])
+            r = prev[r][0]
+        return out
+
+    def room_distance(self, ra, ax, ay, rb, bx, by):
+        """MapData.roomDistance."""
+        if ra == rb:
+            return math.hypot(ax - bx, ay - by)
+        path = self.door_path(ra, rb)
+        if not path:
+            return float('inf')
+        first, last = path[0], self.arrival(path[-1])
+        return math.hypot(ax - first.cx, ay - first.cy) + ROOM_HOP_PX * (len(path) - 1) + math.hypot(last.x - bx, last.y - by)
+
+    def walkable(self, room, x, y):
+        """NavGrid.free with the keypad door shut."""
+        l, t, r, b = x - FOOT_HW, y - FOOT_HH, x + FOOT_HW, y + FOOT_HH
+        if l < 0 or t < 0 or r > 800 or b > 1280:
+            return False
+        for o in self.objs:
+            if o.room == room and o.move and (o.w or o.h) and l < o.x + o.w and r > o.x and t < o.y + o.h and b > o.y:
+                return False
+        return True
+
 
     def clear_view(self, room, x0, y0, x1, y1):
         """True if the segment does not cross a sight blocker (Liang-Barsky against each rect)."""
@@ -147,6 +197,58 @@ class MapData:
         while prev[step][0] != room:
             step = prev[step][0]
         return prev[step][1]
+
+
+class Pt:
+    """A route point (room, x, y), like MapData.Obj.point."""
+    def __init__(self, room, x, y):
+        self.room, self.x, self.y = room, float(x), float(y)
+
+
+def parse_route(text):
+    """VsRoute.parse: "corridor:400:620,workroom:450:640" -> [Pt] ([] if empty), None if unreadable."""
+    text = (text or '').strip() if isinstance(text, str) else None
+    if text is None:
+        return None
+    if not text:
+        return []
+    items = text.split(',')
+    if len(items) > 15:
+        return None
+    out = []
+    for it in items:
+        f = [v.strip() for v in it.split(':')]
+        if len(f) != 3 or f[0].lower() not in ROOMS:
+            return None
+        try:
+            x, y = int(f[1]), int(f[2])
+        except ValueError:
+            return None
+        if not (0 <= x <= 800 and 0 <= y <= 1280):
+            return None
+        out.append(Pt(f[0].lower(), x, y))
+    return out
+
+
+def check_route(m, pts):
+    """VsRoute.check: None if fine, else the board's answer."""
+    n = len(pts)
+    if n < ROUTE_MIN:
+        return 'TOO SHORT'
+    if n > ROUTE_MAX:
+        return 'TOO LONG'
+    per = {}
+    for p in pts:
+        if not m.walkable(p.room, p.x, p.y):
+            return 'BLOCKED'
+        per[p.room] = per.get(p.room, 0) + 1
+        if per[p.room] > ROUTE_CAP[p.room]:
+            return 'ROOM FULL'
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        if m.room_distance(a.room, a.x, a.y, b.room, b.x, b.y) < ROUTE_MIN_PX:
+            return 'TOO CLOSE'
+    return None
 
 
 class Mover:
@@ -207,6 +309,7 @@ class Sim:
         self.start_at = None
         self.until = 0.0
         self.paused_from = 'PLAYING'
+        self.route = None       # HQ's patrol route (None = the map's p1..p6); kept from the lobby into the round
         self.reset_round()
 
     # -- round
@@ -222,6 +325,9 @@ class Sim:
         self.jam_until = self.jam_cd_until = 0.0
         self.orders, self.noises = [], []
         self.last_punch = None
+        self.walk = self.route or m.patrol            # the route the guard walks now
+        self.route_next = None                        # changed in play: taken at the guard's next point
+        self.route_at = -1e12                         # game ms of the last change in play (cooldown)
         start = m.by_id.get('guard_start') or m.patrol[0]
         self.guard = Guard(start.room, start.x, start.y)
         p = m.by_id.get('player_start')
@@ -249,7 +355,33 @@ class Sim:
         self.orders.insert(0, item)
         del self.orders[ORDER_LOG:]
 
-    def command(self, cid, op, room):
+    def _route(self, cid, pts):
+        """§4.7: in the lobby any time, in PLAYING once per ROUTE_COOLDOWN_MS from the guard's next point. Free."""
+        if self.phase not in ('LOBBY', 'PLAYING'):
+            return self._msg(cid, 'NOT NOW')
+        if self.phase == 'PLAYING' and self.gt - self.route_at < ROUTE_COOLDOWN_MS:
+            return self._msg(cid, 'COOLDOWN')
+        if pts is not None:
+            err = check_route(self.m, pts)
+            if err:
+                return self._msg(cid, err)
+        self.route = pts
+        if self.phase == 'PLAYING':
+            self.route_next, self.route_at = pts or self.m.patrol, self.gt
+            self._log('ROUTE')
+        else:
+            self.walk = pts or self.m.patrol
+        return self._msg(cid, 'OK')
+
+    def _take_route(self, g):
+        """The guard reached his point: walk the new route from its nearest point (MapGuard.takeNextRoute)."""
+        self.walk, self.route_next = self.route_next, None
+        d = [self.m.room_distance(g.room, g.x, g.y, p.room, p.x, p.y) for p in self.walk]
+        g.wp = d.index(min(d))
+        if min(d) < 1:
+            g.wp = (g.wp + 1) % len(self.walk)
+
+    def command(self, cid, op, room, pts=None):
         with self.lock:
             self.signal[cid] = time.monotonic()
             if op == 'alive':                # outside §5.2, accepted by NetServer: liveness only, no answer
@@ -266,6 +398,11 @@ class Sim:
                 return self._msg(cid, 'NOT HQ')
             if cid != self.operator or self.link != 2:
                 return self._msg(cid, 'NOT HQ')
+            if op == 'route':
+                parsed = parse_route(pts)
+                return self._msg(cid, 'BAD ROUTE') if parsed is None else self._route(cid, parsed)
+            if op == 'route_reset':
+                return self._route(cid, None)
             if self.phase != 'PLAYING':
                 return self._msg(cid, 'NOT NOW')
             g = self.guard
@@ -475,14 +612,21 @@ class Sim:
         g.seeing = self.reveal == 'SEEN'
         if g.seeing:
             g.state, g.ordered, g.heard, g.last = 'CHASE', False, False, (th.room, th.x, th.y)
-        n = len(m.patrol)
+        n = len(self.walk)
+        g.wp %= n
         if g.state == 'PATROL':
-            p = m.patrol[g.wp]
-            if g.step_to(m, p.room, p.x, p.y, GUARD_SPEED, dt, self.keypad_open):
-                if self.last_punch != p.room:          # patrol clock: punched in a new room
+            p = self.walk[g.wp]
+            gr, gx, gy = p.room, p.x, p.y
+            if gr == 'vault' and not self.keypad_open:   # behind the shut keypad door: its front instead
+                gr, gx, gy = VAULT_SHUT_POINT
+            if g.step_to(m, gr, gx, gy, GUARD_SPEED, dt, self.keypad_open):
+                if self.last_punch != p.room and g.room == p.room:   # patrol clock: punched in a new room
                     self.last_punch = p.room
                     self.power = min(POWER_MAX, self.power + PUNCH_POWER)
-                g.wp = (g.wp + 1) % n
+                if self.route_next:
+                    self._take_route(g)
+                else:
+                    g.wp = (g.wp + 1) % n
         elif g.state == 'INVESTIGATE':
             if g.step_to(m, g.goal[0], g.goal[1], g.goal[2], GUARD_SPEED, dt, self.keypad_open):
                 self._look(g)
@@ -490,10 +634,12 @@ class Sim:
             g.dir = (g.look_base + 60 * math.sin((self.gt - g.look_start) * 2 * math.pi / 1500)) % 360
             if self.gt >= g.look_until:
                 g.state, g.ordered, g.heard = 'RETURN', False, False
+                if self.route_next:
+                    self._take_route(g)
         elif g.state == 'RETURN':
-            p = m.patrol[g.wp]
+            p = self.walk[g.wp]
             if g.step_to(m, p.room, p.x, p.y, GUARD_SPEED, dt, self.keypad_open):
-                g.state, g.wp = 'PATROL', (g.wp + 1) % n
+                g.state, g.wp = 'PATROL', (g.wp + 1) % len(self.walk)
         elif g.state == 'CHASE':
             room, x, y = g.last
             arrived = g.step_to(m, room, x, y, CHASE_SPEED, dt, self.keypad_open)
@@ -519,7 +665,7 @@ class Sim:
             elif action == 'lobby':
                 self.phase, self.outcome, self.start_at = 'LOBBY', None, None
             elif action == 'title':
-                self.phase = 'TITLE'
+                self.phase, self.route = 'TITLE', None   # the next VERSUS starts from the standard route
             elif action == 'drop' and self.operator:
                 self.link = 3
             elif action == 'noise':
@@ -559,6 +705,13 @@ class Sim:
                             'age': round(min(1.0, (self.gt - n['t0']) / NOISE_SHOW_MS), 2)} for n in self.noises],
                 'thief': th,
                 'orders': list(self.orders),
+                'route': [{'room': p.room, 'x': int(p.x), 'y': int(p.y)} for p in (self.route or self.m.patrol)],
+                'routeCustom': self.route is not None,
+                'routeWait': self.route_next is not None and self.phase in ('PLAYING', 'ESCAPE', 'PAUSED'),
+                'routeCooldown': int(max(0, self.route_at + ROUTE_COOLDOWN_MS - self.gt))
+                if self.phase in ('PLAYING', 'ESCAPE', 'PAUSED') else 0,
+                'routeRule': {'min': ROUTE_MIN, 'max': ROUTE_MAX, 'dist': ROUTE_MIN_PX, 'cooldown': ROUTE_COOLDOWN_MS,
+                              'cap': dict(ROUTE_CAP)},
                 'msg': self.msg if self.msg_to == cid else None, 'msgSeq': self.msg_seq,
                 'outcome': self.outcome,
             }
@@ -645,10 +798,11 @@ class Handler(BaseHTTPRequestHandler):
             cid, op = int(d.get('id') or 0), str(d.get('op') or '')
         except (ValueError, AttributeError, TypeError):
             return self._send(400, b'bad json\n', 'text/plain; charset=utf-8', api=True)
-        msg = SIM.command(cid, op, d.get('room'))
+        msg = SIM.command(cid, op, d.get('room'), d.get('pts'))
         if msg is None:
             return self._send(204, api=True)
-        print('cmd id=%d op=%s%s -> %s' % (cid, op, ' room=%s' % d.get('room') if d.get('room') else '', msg), flush=True)
+        extra = ' room=%s' % d.get('room') if d.get('room') else ' pts=%s' % d.get('pts') if d.get('pts') else ''
+        print('cmd id=%d op=%s%s -> %s' % (cid, op, extra, msg), flush=True)
         return self._send(204, api=True)
 
     def _stream(self, cid):

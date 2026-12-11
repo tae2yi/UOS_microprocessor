@@ -10,9 +10,11 @@ public final class GameEvent {
 
     /**
      * NET_CMD 명령 (multiplayer.md §5.2 op). ALIVE = 관제사 스트림이 살아 있으면 net 스레드가 1초마다 넣음.
-     * ORDER의 arg = VsState.ROOMS의 방 번호.
+     * ORDER의 arg = VsState.ROOMS의 방 번호. ROUTE = 순찰 경로 점 하나 (arg = VsRoute.pack, 점 수만큼 이어서 옴),
+     * ROUTE_RESET = 기본 순찰 경로로 (multiplayer.md §4.7).
      */
-    public static final int NET_JOIN = 1, NET_LEAVE = 2, NET_ORDER = 3, NET_JAM = 4, NET_IGNORE = 5, NET_ALIVE = 6;
+    public static final int NET_JOIN = 1, NET_LEAVE = 2, NET_ORDER = 3, NET_JAM = 4, NET_IGNORE = 5, NET_ALIVE = 6,
+            NET_ROUTE = 7, NET_ROUTE_RESET = 8;
 
     public final Type type;
     public final long tMs;     // SystemClock.uptimeMillis() 기준

@@ -1,6 +1,6 @@
 /*
  * Silent Dial - Security HQ page for the VERSUS mode (phone browser).
- * Spec: docs/multiplayer.md §5.2 (HTTP API), §5.3 (state JSON), §6 (this page).
+ * Spec: docs/multiplayer.md §4.7 (patrol route editing), §5.2 (HTTP API), §5.3 (state JSON), §6 (this page).
  * Served by the board from assets/web/; for development: py tools/vs_mock.py
  * No libraries and nothing from the internet. ES2015 only (no ?. or ??) so older phones work.
  */
@@ -21,6 +21,10 @@
   const GAME = { LOBBY: 1, READY: 1, PLAYING: 1, PAUSED: 1, ESCAPE: 1, ENDING: 1, RESULT: 1 };
   const RUNNING = { PLAYING: 1, ESCAPE: 1 };
   const D2R = Math.PI / 180;
+  // §4.7 route rules; the board sends its own in state.routeRule (these are only for before the first state)
+  const DEF_RULE = { min: 2, max: 7, dist: 350, cooldown: 10000, cap: { corridor: 2, workroom: 2, storage: 2, vault: 1 } };
+  const FOOT_HW = 20, FOOT_HH = 10;          // GameConfig.PLAYER_FOOT_W / 2, PLAYER_FOOT_H / 2 (NavGrid.free)
+  const ROOM_HOP_PX = 500;                   // GameConfig.ROOM_HOP_PX (MapData.roomDistance)
   // the board's fonts (style.css loads them from /font/), with fallbacks while they load
   const COND = '"Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
   const MONO = '"IBM Plex Mono", ui-monospace, Menlo, Consolas, "Roboto Mono", "Droid Sans Mono", monospace';
@@ -32,7 +36,7 @@
     wall: 'rgba(234,228,214,0.36)', wallFill: 'rgba(234,228,214,0.06)', wallEdge: 'rgba(234,228,214,0.55)',
     furn: 'rgba(234,228,214,0.62)', furnFill: 'rgba(234,228,214,0.045)', tallFill: 'rgba(234,228,214,0.11)', tallX: 'rgba(234,228,214,0.32)',
     door: 'rgba(234,228,214,0.85)', swing: 'rgba(234,228,214,0.34)', keypad: '#d4a85a', safe: '#d4a85a', exit: '#eae4d6',
-    patrol: 'rgba(212,168,90,0.9)', route: 'rgba(212,168,90,0.34)',
+    patrol: 'rgba(212,168,90,0.9)', route: 'rgba(212,168,90,0.34)', routeEdit: 'rgba(212,168,90,0.85)',
     guard: '#d4a85a', alert: '#e0533c', order: '#9fe870', noise: '#eae4d6', thief: '#e0533c', text: '#eae4d6', dim: '#8e8a82'
   };
 
@@ -62,6 +66,8 @@
     timeLbl: $('timeLbl'), timeVal: $('timeVal'), susVal: $('susVal'), susBar: $('susBar'), susBlk: $('susBar').parentNode.parentNode,
     powVal: $('powVal'), powBar: $('powBar'), powBarBox: $('powBarBox'), log: $('log'),
     controls: $('controls'), jam: $('jam'), jamSub: $('jamSub'), jamFill: $('jamFill'), ign: $('ign'), ignSub: $('ignSub'),
+    rte: $('rte'), rteSub: $('rteSub'), rteFill: $('rteFill'), rSend: $('rSend'), rSendSub: $('rSendSub'), rDef: $('rDef'), rDefSub: $('rDefSub'),
+    rBack: $('rBack'),
     join2: $('join2'), joinNote: $('joinNote'), hint: $('hint'), toast: $('toast'),
     overlay: $('overlay'), card: $('card'), role: $('role'), link: $('link'), linkTxt: $('linkTxt'), top: $('top'),
     legend: $('legend')
@@ -111,7 +117,7 @@
   }
 
   function buildMap(rows) {
-    const m = { objs: [], rooms: {}, patrol: [], doors: [] };
+    const m = { objs: [], rooms: {}, patrol: [], doors: [], byId: {} };
     for (const r of rows) {
       if (!r.id || !r.room || !CELL[r.room]) continue;       // only the four known rooms have a place on the plan
       const o = {
@@ -123,6 +129,7 @@
       o.cx = o.x + o.w / 2; o.cy = o.y + o.h / 2;
       o.to = o.target ? o.target.split(':')[0] : '';
       m.objs.push(o);
+      m.byId[o.id] = o;
       (m.rooms[o.room] = m.rooms[o.room] || []).push(o);
       if (o.kind === 'patrol') m.patrol.push(o);
       if (o.kind === 'exit' && !m.exit) m.exit = o;
@@ -151,6 +158,42 @@
     return path;
   }
 
+  // MapData.roomDistance: straight in one room, else to the first door + ROOM_HOP_PX per room crossed + from the last arrival
+  function roomDist(ra, ax, ay, rb, bx, by) {
+    if (ra === rb) return Math.hypot(ax - bx, ay - by);
+    const rp = roomPath(ra, rb);
+    if (!rp) return Infinity;
+    const first = doorBetween(rp[0], rp[1]), last = doorBetween(rp[rp.length - 2], rp[rp.length - 1]);
+    if (!first || !last) return Infinity;
+    const arr = MAP.byId[last.target.split(':')[1]] || { x: bx, y: by };
+    return Math.hypot(ax - first.cx, ay - first.cy) + ROOM_HOP_PX * (rp.length - 2) + Math.hypot(arr.x - bx, arr.y - by);
+  }
+
+  // NavGrid.free with the keypad door shut: the guard's foot box fits, inside the room, off every blocks_move rect
+  function walkable(room, x, y) {
+    const l = x - FOOT_HW, t = y - FOOT_HH, r = x + FOOT_HW, b = y + FOOT_HH;
+    if (l < 0 || t < 0 || r > RW || b > RH) return false;
+    for (const o of MAP.rooms[room] || []) {
+      if (!o.move || (o.w === 0 && o.h === 0)) continue;
+      if (l < o.x + o.w && r > o.x && t < o.y + o.h && b > o.y) return false;
+    }
+    return true;
+  }
+
+  // the nearest walkable spot within 60 px (whole room px, so it can be sent as is), or null
+  function snapPoint(room, x, y) {
+    x = Math.round(x); y = Math.round(y);
+    if (walkable(room, x, y)) return [x, y];
+    let best = null, bd = 3601;
+    for (let dy = -60; dy <= 60; dy += 5) {
+      for (let dx = -60; dx <= 60; dx += 5) {
+        const d = dx * dx + dy * dy;
+        if (d < bd && walkable(room, x + dx, y + dy)) { bd = d; best = [x + dx, y + dy]; }
+      }
+    }
+    return best;
+  }
+
   function loadMap() {
     fetch('/map/objects.csv', { cache: 'no-store' })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
@@ -173,10 +216,11 @@
       b.style.width = (RW / MW * 100) + '%';
       b.style.height = (CH / MH * 100) + '%';
       b.innerHTML = '<span class="strip" style="height:' + ((WALL_Y - TOP) / CH * 100) + '%">' +
-        '<span class="rn">' + NAME[room] + '</span><span class="rc"><em>&times;2</em><b>20</b><i></i></span></span>';
-      b.addEventListener('click', function () { onRoomTap(room); });
+        '<span class="rn">' + NAME[room] + '</span><span class="rc"><em>&times;2</em><b>20</b><i></i></span>' +
+        '<span class="rq"><b>0/2</b><em>FULL</em></span></span>';
+      b.addEventListener('click', function (e) { onRoomTap(room, e); });
       el.mapBox.insertBefore(b, el.banner);
-      roomBtn[room] = { b: b, cost: b.querySelector('.rc b'), bar: b.querySelector('.rc i') };
+      roomBtn[room] = { b: b, cost: b.querySelector('.rc b'), bar: b.querySelector('.rc i'), quota: b.querySelector('.rq b') };
     }
   }
 
@@ -238,8 +282,7 @@
     for (const room of ROOMS) if (MAP.rooms[room]) roomBase(g, room);
     keypadPassage(g);
     for (const room of ROOMS) if (MAP.rooms[room]) roomObjects(g, room);
-    patrolRoute(g);
-    for (const p of MAP.patrol) patrolPoint(g, p);
+    // the patrol route is drawn on the live layer: HQ can change it (§4.7)
   }
 
   function X(room, x) { return ORG[room].x + x * sc; }
@@ -467,43 +510,125 @@
     g.stroke();
   }
 
-  function patrolRoute(g) {
-    const P = MAP.patrol, n = P.length;
-    if (n < 2) return;
-    g.strokeStyle = COL.route; g.lineWidth = 1.2;
-    g.setLineDash([4, 4]);
-    g.beginPath();
-    for (let i = 0; i < n; i++) {
-      const a = P[i], b = P[(i + 1) % n];
-      g.moveTo(X(a.room, a.x), Y(a.room, a.y));
-      const rp = a.room === b.room ? null : roomPath(a.room, b.room);
-      if (rp) {
-        for (let j = 0; j + 1 < rp.length; j++) {
-          const d1 = doorBetween(rp[j], rp[j + 1]), d2 = doorBetween(rp[j + 1], rp[j]);
-          if (d1) g.lineTo(X(d1.room, d1.cx), Y(d1.room, d1.cy));
-          if (d2) g.lineTo(X(d2.room, d2.cx), Y(d2.room, d2.cy));
-        }
+  // one leg of the patrol: a to b, through the door centres (like the board's buildPatrolSegs)
+  function legPath(g, a, b) {
+    g.moveTo(X(a.room, a.x), Y(a.room, a.y));
+    const rp = a.room === b.room ? null : roomPath(a.room, b.room);
+    if (rp) {
+      for (let j = 0; j + 1 < rp.length; j++) {
+        const d1 = doorBetween(rp[j], rp[j + 1]), d2 = doorBetween(rp[j + 1], rp[j]);
+        if (d1) g.lineTo(X(d1.room, d1.cx), Y(d1.room, d1.cy));
+        if (d2) g.lineTo(X(d2.room, d2.cx), Y(d2.room, d2.cy));
       }
-      g.lineTo(X(b.room, b.x), Y(b.room, b.y));
     }
-    g.stroke();
-    g.setLineDash([]);
-    g.lineWidth = 1;
+    g.lineTo(X(b.room, b.x), Y(b.room, b.y));
   }
 
-  function patrolPoint(g, p) {
-    const x = X(p.room, p.x), y = Y(p.room, p.y), r = 5.6 * k;
-    g.fillStyle = COL.floor;
-    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = COL.patrol; g.lineWidth = 1; g.stroke();
-    g.font = '500 ' + (7.5 * k).toFixed(1) + 'px ' + MONO;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = COL.patrol;
-    g.fillText(String(p.order || ''), x, y + 0.5);
+  // the route the guard walks (state.route), or the draft while HQ edits it: legs that are too short in red
+  function drawRoute(g) {
+    const edit = ED.on, P = edit ? ED.pts : currentRoute(), n = P.length;
+    const chk = edit ? checkRoute(P) : null;
+    if (n >= 2) {
+      for (let i = 0; i < n; i++) {
+        const bad = chk && chk.bad[i];
+        if (n === 2 && i === 1 && !(chk && chk.bad[1] !== chk.bad[0])) continue;   // 2 points: one line serves both legs
+        g.strokeStyle = bad ? COL.alert : edit ? COL.routeEdit : COL.route;
+        g.lineWidth = edit ? 1.6 : 1.2;
+        g.setLineDash(bad ? [3, 3] : edit ? [] : [4, 4]);
+        g.beginPath(); legPath(g, P[i], P[(i + 1) % n]); g.stroke();
+      }
+      g.setLineDash([]);
+    }
+    for (let i = 0; i < n; i++) {
+      const p = P[i], x = X(p.room, p.x), y = Y(p.room, p.y), r = (edit ? 7.2 : 5.6) * k;
+      const bad = chk && (chk.bad[i] || chk.bad[(i + n - 1) % n]);
+      g.fillStyle = edit ? (bad ? COL.alert : COL.patrol) : COL.floor;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = edit ? COL.bg : COL.patrol; g.lineWidth = edit ? 1.5 : 1; g.stroke();
+      g.font = '500 ' + ((edit ? 9 : 7.5) * k).toFixed(1) + 'px ' + MONO;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillStyle = edit ? COL.dark : COL.patrol;
+      g.fillText(String(i + 1), x, y + 0.5);
+    }
+    g.lineWidth = 1;
   }
 
   // ------------------------------------------------------------------ live state
   let S = null, stateAt = 0, lastSeq = null, orderedRoom = null, lastAutoJoin = -1e9, joinBusyUntil = 0;
+
+  // ------------------------------------------------------------------ patrol route editor (§4.7)
+  // HQ draws a route on the plan (tap = add, tap a point = remove), then SEND. The board checks it again and is the judge.
+  const ED = { on: false, pts: [], sent: false };
+
+  function rule() { return (S && S.routeRule) || DEF_RULE; }
+  function pt(room, x, y) { return { room: room, x: x, y: y }; }
+  function defaultRoute() { return MAP ? MAP.patrol.map(function (p) { return pt(p.room, p.x, p.y); }) : []; }
+  function currentRoute() {
+    if (S && S.route && S.route.length) return S.route.filter(function (p) { return CELL[p.room]; });
+    return defaultRoute();
+  }
+  function routeStr(P) { return P.map(function (p) { return p.room + ':' + Math.round(p.x) + ':' + Math.round(p.y); }).join(','); }
+
+  // the board's rules, for the screen only: room counts, which legs are too short, the first problem (board words)
+  function checkRoute(P) {
+    const R = rule(), n = P.length, count = {}, bad = {};
+    let close = -1;
+    for (const p of P) count[p.room] = (count[p.room] || 0) + 1;
+    if (n >= 2) {
+      for (let i = 0; i < n; i++) {
+        const a = P[i], b = P[(i + 1) % n];
+        if (roomDist(a.room, a.x, a.y, b.room, b.x, b.y) < R.dist) { bad[i] = true; if (close < 0) close = i; }
+      }
+    }
+    let msg = null;
+    if (n < R.min) msg = 'TOO SHORT';
+    else if (n > R.max) msg = 'TOO LONG';
+    else if (close >= 0) msg = 'TOO CLOSE';
+    return { count: count, bad: bad, close: close, msg: msg };
+  }
+
+  function canEdit() { return !!(isHq() && MAP && (S.phase === 'LOBBY' || S.phase === 'PLAYING' || S.phase === 'PAUSED')); }
+  function startEdit() {
+    if (!canEdit()) return;
+    ED.on = true; ED.sent = false;
+    ED.pts = currentRoute().map(function (p) { return pt(p.room, p.x, p.y); });
+    uiDirty = true;
+  }
+  function stopEdit() { ED.on = false; ED.sent = false; uiDirty = true; }
+
+  function editTap(room, e) {
+    const box = el.mapBox.getBoundingClientRect();
+    const cx = e.clientX - box.left, cy = e.clientY - box.top;
+    // a tap on (or next to) a point removes it
+    let hit = -1, hd = (16 * k) * (16 * k);
+    for (let i = 0; i < ED.pts.length; i++) {
+      const p = ED.pts[i], dx = X(p.room, p.x) - cx, dy = Y(p.room, p.y) - cy;
+      if (dx * dx + dy * dy < hd) { hd = dx * dx + dy * dy; hit = i; }
+    }
+    if (hit >= 0) { ED.pts.splice(hit, 1); buzz(); uiDirty = true; return; }
+    const R = rule();
+    if (ED.pts.length >= R.max) { toast('ROUTE FULL', 'bad'); return; }
+    const cap = R.cap && R.cap[room] !== undefined ? +R.cap[room] : 2;
+    let have = 0;
+    for (const p of ED.pts) if (p.room === room) have++;
+    if (have >= cap) { toast(NAME[room] + ' FULL', 'bad'); return; }
+    const at = snapPoint(room, (cx - ORG[room].x) / sc, (cy - ORG[room].y) / sc);
+    if (!at) { toast('BLOCKED', 'bad'); return; }
+    ED.pts.push(pt(room, at[0], at[1]));
+    buzz();
+    uiDirty = true;
+  }
+
+  function sendRoute() {
+    if (!canEdit()) return;
+    const chk = checkRoute(ED.pts);
+    if (chk.msg) { toast(chk.msg, 'bad'); return; }
+    if (S.phase !== 'LOBBY' && +S.routeCooldown > 0) { toast('COOLDOWN', 'bad'); return; }
+    ED.sent = true;
+    buzz();
+    if (routeStr(ED.pts) === routeStr(defaultRoute())) send('route_reset');
+    else send('route', { pts: routeStr(ED.pts) });
+  }
 
   function Track() { this.has = false; this.room = ''; this.fx = this.fy = this.fd = this.tx = this.ty = this.td = this.t0 = this.x = this.y = this.d = 0; }
   Track.prototype.at = function (t) {
@@ -566,7 +691,14 @@
     }
 
     if (lastSeq === null) lastSeq = s.msgSeq;
-    else if (s.msgSeq !== lastSeq) { lastSeq = s.msgSeq; if (s.msg) toast(String(s.msg)); }
+    else if (s.msgSeq !== lastSeq) {
+      lastSeq = s.msgSeq;
+      if (s.msg) {
+        const ok = String(s.msg) === 'OK';
+        if (ED.on && ED.sent) { ED.sent = false; if (ok) { stopEdit(); toast('ROUTE SET', 'ok'); } else toast(String(s.msg)); }
+        else toast(String(s.msg));
+      }
+    }
 
     // our own seat went LOST (e.g. the phone slept): take it back
     if (s.operator === ME && s.link === 3 && GAME[s.phase] && t - lastAutoJoin > 2000) {
@@ -628,7 +760,8 @@
 
   function send(op, room, quiet) {
     const body = { id: ME, op: op };
-    if (room) body.room = room;
+    if (room && typeof room === 'object') { for (const key in room) body[key] = room[key]; }
+    else if (room) body.room = room;
     return fetch('/api/cmd', {
       method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body), cache: 'no-store'
     }).then(function (r) {
@@ -648,7 +781,8 @@
 
   function isHq() { return !!(S && S.operator && S.operator === ME && S.link === 2); }
 
-  function onRoomTap(room) {
+  function onRoomTap(room, e) {
+    if (ED.on) { if (canEdit() && debounce('edit', 180)) editTap(room, e); return; }
     if (!isHq() || !GAME[S.phase] || !debounce('room', 600)) return;   // no double orders from a double tap
     buzz();
     const rb = roomBtn[room].b;
@@ -665,6 +799,18 @@
     if (!isHq() || !debounce('ign', 500)) return;
     buzz(); send('ignore');
   });
+  el.rte.addEventListener('click', function () {
+    if (!isHq() || !debounce('rte', 400)) return;
+    buzz(); startEdit();
+  });
+  el.rSend.addEventListener('click', function () { if (debounce('rsend', 600)) sendRoute(); });
+  el.rDef.addEventListener('click', function () {
+    if (!ED.on) return;
+    buzz();
+    ED.pts = defaultRoute();
+    uiDirty = true;
+  });
+  el.rBack.addEventListener('click', function () { buzz(); stopEdit(); });
   function doJoin() {
     if (!debounce('join', 800)) return;
     joinBusyUntil = now() + 2500;
@@ -678,13 +824,16 @@
     if (!n || n === el.overlay) return;
     const act = n.getAttribute('data-act');
     if (act === 'join') doJoin();
+    else if (act === 'route') { buzz(); startEdit(); }
     else if (act === 'leave' && debounce('leave', 800)) send('leave');
   });
 
   // ------------------------------------------------------------------ toast
   let toastUntil = 0;
+  const BAD_MSG = { 'NO POWER': 1, 'COOLDOWN': 1, 'NOT NOW': 1, 'NOT HQ': 1, 'TOO SHORT': 1, 'TOO LONG': 1, 'BLOCKED': 1,
+    'ROOM FULL': 1, 'TOO CLOSE': 1, 'BAD ROUTE': 1 };
   function toast(text, kind) {
-    if (!kind) kind = text === 'OK' ? 'ok' : (text === 'NO POWER' || text === 'COOLDOWN' || text === 'NOT NOW' || text === 'NOT HQ') ? 'bad' : '';
+    if (!kind) kind = text === 'OK' ? 'ok' : BAD_MSG[text] ? 'bad' : '';
     el.toast.textContent = text;
     el.toast.className = 'show ' + kind;
     toastUntil = now() + (kind === 'ok' ? 900 : 1700);
@@ -722,8 +871,10 @@
     setCls(el.banner, 'hidden', !(s && t - net.lastAny > 2500));
 
     // controls mode
+    if (ED.on && !canEdit()) stopEdit();                       // lost the seat, or the round moved on
     let mode = 'none';
     if (inGame && ph !== 'LOBBY') mode = hq ? 'hq' : otherHq ? 'spect' : 'join';
+    if (ED.on) mode = 'route';
     setClassName(el.controls, 'm-' + mode + (mode === 'hq' && ph !== 'PLAYING' ? ' locked' : ''));
     if (mode === 'join') {
       setText(el.join2, t < joinBusyUntil ? 'JOINING...' : 'JOIN AS HQ');
@@ -731,8 +882,15 @@
       setText(el.joinNote, s.link === 3 ? 'HQ SIGNAL LOST \u00b7 TAKE OVER THE RADIO' : 'NO HQ ON THE RADIO \u00b7 THE GUARD IS ON HIS OWN');
     }
     let hint = '', warn = false;
-    if (mode === 'hq') {
-      if (ph === 'PLAYING') hint = 'Tap a room to send the guard there.';
+    const chk = ED.on ? checkRoute(ED.pts) : null;
+    if (mode === 'route') {
+      const n = ED.pts.length;
+      if (chk.close >= 0) { hint = 'LEG ' + (chk.close + 1) + '\u2192' + ((chk.close + 1) % n + 1) + ' TOO SHORT \u00b7 SPREAD THEM OUT'; warn = true; }
+      else if (n < rule().min) hint = 'Tap the plan to add patrol points.';
+      else hint = 'Tap to add a point, tap a point to remove it.';
+    } else if (mode === 'hq') {
+      if (ph === 'PLAYING' && s.routeWait) hint = 'New route starts at his next point.';
+      else if (ph === 'PLAYING') hint = 'Tap a room to send the guard there.';
       else if (ph === 'ESCAPE') { hint = 'THE THIEF IS RUNNING FOR THE EXIT'; warn = true; }
       else if (ph === 'READY') hint = 'Stand by.';
     } else if (mode === 'spect') hint = 'Watching only.';
@@ -780,7 +938,13 @@
       const repLeft = s && s.repeatRoom === room ? (+s.repeatLeft || 0) - el2 : 0;
       const cost = repLeft > 0 ? oc * 2 : oc;
       setText(r.cost, String(cost));
-      setCls(r.b, 'hq', hq && inGame && ph !== 'LOBBY');
+      setCls(r.b, 'hq', hq && inGame && ph !== 'LOBBY' && !ED.on);
+      setCls(r.b, 'edit', ED.on);
+      if (ED.on) {
+        const cap = rule().cap && rule().cap[room] !== undefined ? +rule().cap[room] : 2, have = chk.count[room] || 0;
+        setText(r.quota, have + '/' + cap);
+        setCls(r.b, 'full', have >= cap);
+      } else setCls(r.b, 'full', false);
       setCls(r.b, 'repeat', repLeft > 0);
       setCls(r.b, 'poor', power < cost);
       setCls(r.b, 'locked', ph !== 'PLAYING');
@@ -808,6 +972,24 @@
       const hot = (+g.icon === 1) && !g.ordered && (g.state === 'INVESTIGATE' || g.state === 'LOOK');
       setClassName(el.ign, 'ctl' + (power < ic ? ' poor' : hot ? ' hot' : ''));
       setText(el.ignSub, power < ic ? ic + ' PWR \u00b7 LOW' : hot ? 'NOISE CHECK \u00b7 ' + ic + ' PWR' : ic + ' PWR');
+
+      const rc = Math.max(0, (+s.routeCooldown || 0) - el2), rmax = +rule().cooldown || 10000;
+      setClassName(el.rte, 'ctl' + (rc > 0 ? ' cool' : s.routeWait ? ' wait' : ''));
+      setText(el.rteSub, rc > 0 ? 'READY IN ' + secs(rc) : s.routeWait ? 'AT NEXT POINT' : s.routeCustom ? 'YOUR ROUTE' : 'EDIT PATROL');
+      setWidth(el.rteFill, rc > 0 ? rc / rmax : 0);
+    }
+    if (mode === 'route') {
+      const rc = ph === 'LOBBY' ? 0 : Math.max(0, (+s.routeCooldown || 0) - el2), n = ED.pts.length;
+      let sub = n + (n === 1 ? ' POINT' : ' POINTS'), bad = false;
+      if (chk.msg === 'TOO SHORT') { sub = 'NEED ' + rule().min + ' POINTS'; bad = true; }
+      else if (chk.msg) { sub = chk.msg; bad = true; }
+      else if (ph === 'PAUSED') { sub = 'GAME PAUSED'; bad = true; }
+      else if (rc > 0) { sub = 'READY IN ' + secs(rc); bad = true; }
+      setClassName(el.rSend, 'ctl send' + (bad ? ' poor' : ''));
+      setText(el.rSendSub, sub);
+      const isDef = routeStr(ED.pts) === routeStr(defaultRoute());
+      setCls(el.rDef, 'poor', isDef);
+      setText(el.rDefSub, isDef ? 'ALREADY' : 'START OVER');
     }
 
     // toast
@@ -817,7 +999,7 @@
     let ov = '';
     if (!s) ov = t - pageStart > 4000 ? 'noboard' : 'connect';
     else if (!inGame) ov = 'title';
-    else if (ph === 'LOBBY') ov = hq ? 'lobbyHq' : otherHq ? 'lobbyTaken' : 'join';
+    else if (ph === 'LOBBY') ov = hq ? (ED.on ? '' : 'lobbyHq:' + (s.routeCustom ? 'c' : 'd') + currentRoute().length) : otherHq ? 'lobbyTaken' : 'join';
     else if (ph === 'READY') ov = 'ready';
     else if (ph === 'PAUSED') ov = 'paused';
     else if (ph === 'ENDING' || ph === 'RESULT') ov = 'result:' + (s.outcome || '') + ':' + ph;
@@ -836,6 +1018,8 @@
         '<span>The guard goes there and looks around. Twice the cost if you send him to the same room again soon.</span></li>' +
       '<li><i></i><b>JAM</b>' + cost(c.jam || 35) + '<span>Scrambles the vibration on the thief\'s safe for a few seconds.</span></li>' +
       '<li><i></i><b>IGNORE</b>' + cost(c.ignore || 10) + '<span>Calls the guard back when he walks off to check a noise.</span></li>' +
+      '<li><i></i><b>ROUTE</b><em>FREE</em><span>Redraw his patrol: 2 points a room, 1 in the vault, spaced apart. In play, once every ' +
+        Math.round((+rule().cooldown || 10000) / 1000) + ' s.</span></li>' +
       '<li><i></i><b>POWER</b><span>Refills only while the guard patrols from room to room.</span></li></ul>' +
       '<p class="fog">You never see the thief: only noises, and the moments the guard spots them.</p>';
   }
@@ -874,12 +1058,17 @@
       case 'joining':
         html = DIAL + '<h1>Joining</h1>' + ORN + '<p class="lead">Calling the board...</p>';
         break;
-      case 'lobbyHq':
+      case 'lobbyHq': {
+        const custom = parts[1] && parts[1].charAt(0) === 'c', n = parts[1] ? +parts[1].slice(1) : 0;
         html = '<div class="kicker">VERSUS</div><h1>You are HQ</h1>' + ORN +
           '<p class="status"><i></i>CONNECTED</p>' +
-          '<p class="lead">Waiting for the thief to press START on the board.</p>' + helpList() +
+          '<p class="lead">Waiting for the thief to press START on the board.</p>' +
+          '<button class="bigbtn" type="button" data-act="route">PLAN THE PATROL</button>' +
+          '<p class="small route">' + (custom ? 'YOUR ROUTE' : 'STANDARD ROUTE') + '<i class="dia"></i>' + n + ' POINTS</p>' +
+          helpList() +
           '<button class="linkbtn" type="button" data-act="leave">LEAVE</button>';
         break;
+      }
       case 'lobbyTaken':
         html = '<div class="kicker">LOBBY</div><h1>HQ is taken</h1>' + ORN +
           '<p class="lead">Another phone is on the HQ radio. You can watch the game from here.</p>';
@@ -937,6 +1126,7 @@
     ctx.drawImage(stat, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const s = S;
+    if (MAP) drawRoute(ctx);
     if (!s || !MAP || !GAME[s.phase] || s.phase === 'LOBBY') return;
     const run = !!RUNNING[s.phase];
 
@@ -1081,7 +1271,7 @@
   }
 
   // ------------------------------------------------------------------ main loop
-  let drawnGen = -1, drewLive = false;
+  let drawnGen = -1, drewLive = false, drawnRoute = '';
   function frame() {
     requestAnimationFrame(frame);
     const t = now();
@@ -1091,7 +1281,8 @@
     if (el.overlay.className === '') drawnGen = -1;
     else {
       const live = !!(S && MAP && GAME[S.phase] && S.phase !== 'LOBBY');
-      if (live || drewLive || drawnGen !== staticGen) { draw(t); drawnGen = staticGen; drewLive = live; }
+      const rk = MAP ? (ED.on ? 'e' + routeStr(ED.pts) : routeStr(currentRoute())) : '';
+      if (live || drewLive || drawnGen !== staticGen || rk !== drawnRoute) { draw(t); drawnGen = staticGen; drewLive = live; drawnRoute = rk; }
     }
   }
 
