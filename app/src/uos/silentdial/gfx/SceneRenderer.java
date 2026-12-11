@@ -320,7 +320,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         String pumped = pumpDecoded();
         long tPump = System.nanoTime();
         RenderSnapshot s = source.snapshot();
-        capped = GameConfig.GFX_PLAY_SWAP_INTERVAL > 1 && s != null && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE);
+        capped = GameConfig.GFX_PLAY_SWAP_INTERVAL > 1 && s != null && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE
+                || s.phase == Phase.INTRO || s.phase == Phase.ENDING);
         long now = SystemClock.uptimeMillis();
         long gap = now - lastFrame;
         float dt = Math.min(0.1f, gap / 1000f);

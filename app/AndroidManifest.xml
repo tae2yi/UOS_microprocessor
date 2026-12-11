@@ -8,6 +8,8 @@
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <!-- 진동 조정 파일 /sdcard/silentdial/vib.properties 읽기 (app/README.md "진동 조정"). 없어도 앱은 돈다 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 온라인 기록판: 보드 id·못 보낸 기록·기록판 캐시·지난 이름을 /sdcard/silentdial/ 에 (앱을 다시 깔아도 남게, web-server/PLAN.md §5.3) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <!-- 관제실 대전(VERSUS): 보드가 웹서버가 되어 폰 브라우저가 붙음 (docs/multiplayer.md §5.1) -->
     <uses-permission android:name="android.permission.INTERNET" />
 

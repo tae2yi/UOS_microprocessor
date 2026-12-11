@@ -49,7 +49,7 @@
 
 ```
 인트로 컷신 → 복도로 잠입 → 방 4개 탐색 (단서 · 무전 도청) → 작은 금고 · 키패드 문
-           → 메인 금고 4단계 → 경보 · 탈출 → 엔딩 컷 → 결과 · 랭킹(EEPROM)
+           → 메인 금고 4단계 → 경보 · 탈출 → 엔딩 컷 → 결과 · 온라인 기록판(닉네임)
 ```
 
 할아버지의 공방은 방 4개입니다. 비스듬히 내려다보는 시점으로 걸어 다니며, 화면이 플레이어를 따라갑니다.
@@ -70,7 +70,7 @@
 | 3. PICK 철사 | 다이얼 = 철사 각도, 가운데 = 찔러 보기. 철사 2~3개를 차례로 고정 | 가까울수록 '팅' 음이 높고 스텝모터가 많이 돎 |
 | 4. DIAL 다이얼 | 진동으로 숫자를 찾고 가운데로 확정 | 10kHz PWM 진동 세기·틱 길이 |
 
-**결과**는 셋입니다: 출구에 닿으면 **탈출 성공**(점수·이니셜 입력·EEPROM 랭킹), 의심도 100이나 탈출 중 경비원에게 닿으면 **체포**, 시간이 다 되면 **시간 초과**.
+**결과**는 셋입니다: 출구에 닿으면 **탈출 성공**(점수, 닉네임과 함께 온라인 기록판 [leaderboard.example.com](https://leaderboard.example.com)에 올릴지 묻기), 의심도 100이나 탈출 중 경비원에게 닿으면 **체포**, 시간이 다 되면 **시간 초과**.
 
 타이틀 메뉴는 **SINGLE PLAY** (그 안에 DEMO · NORMAL · HIGH) · **MULTI PLAY** (폰 브라우저 관제사와 2인 대전, [docs/multiplayer.md](docs/multiplayer.md)) · **HOW TO PLAY** (실제 게임 화면 그림 7쪽) · **RECORDS** 입니다 (12/11).
 
@@ -94,7 +94,7 @@
 | 출력 | Text LCD 2×16 | `/dev/sm9s5422_textlcd` | 얻은 힌트 메모(도둑의 수첩), 의심도 막대, 무전 주파수 |
 | 출력 | 피에조 | `/dev/sm9s5422_piezo` | 다이얼 틱, 경고음, 무전 삑, 사이렌, 성공음. **팀 보드에서는 끔** (12/11 보드가 꺼지는 문제, `JNIDriver.c`의 `USE_BOARD_PIEZO`): 같은 소리를 안드로이드 스피커가 냄 |
 | 출력 | 스텝모터 | `/dev/sm9s5422_step` | 금고 문 열림, 드릴 회전, 철사 실린더 |
-| 저장 | EEPROM (SPI) | `/dev/sm9_eeprom` | 랭킹 Top 5 (64바이트, CRC32) |
+| ~~저장~~ | ~~EEPROM (SPI)~~ | `/dev/sm9_eeprom` | 12/11부터 쓰지 않음: 기록은 온라인 기록판 (`web-server/`, `net/RecordSync`) |
 
 **화면은 장면, 보드는 계기판**입니다. 남은 시간·의심도·경비원 거리는 화면에 다시 그리지 않고 FND·LCD·LED로만 보여 줍니다. 그래서 금고 앞에서는 LED와 발소리만 믿고 버티는 장면이 됩니다.
 
@@ -106,7 +106,7 @@ UOS_microprocessor/
 │   ├── src/uos/silentdial/
 │   │   ├── MainActivity.java 화면 하나 (GLES 2.0 또는 Canvas), 터치·키 → GameEvent
 │   │   ├── core/             게임 규칙. 안드로이드 없는 순수 Java라 PC에서 테스트
-│   │   │                     (GameEngine, MapGuard, NavGrid, MapHints, Sensors, Ranking, VibTuning …)
+│   │   │                     (GameEngine, MapGuard, NavGrid, MapHints, Sensors, Record, Leaderboard, VibTuning …)
 │   │   ├── hw/               스레드 묶음(Hub)과 JNI 입구(Native)
 │   │   ├── gfx/              GLES 2.0 렌더러, 셰이더, 3D 캐릭터·금고, Canvas 대체 화면, 글자 층
 │   │   └── sfx/              스피커 소리 (효과음·배경음, 소리 규칙 AudioDirector)
@@ -171,7 +171,7 @@ UOS_microprocessor/
 | ButtonThread | 인터럽트 (blocking read) | 버튼 번호·눌림/뗌·커널 시각 수신 | `BUTTON` |
 | EngineThread | 이벤트 큐 + 50ms TICK | `GameEngine`: 상태 머신, 타이머, 의심도, 경비원 AI, 힌트, 점수 | `OutputCmd`, `RenderSnapshot` |
 | OutputThread | 출력 큐 소비 | 진동·LED·FND·스텝모터 바로 쓰기. 느린 장치는 작업자 스레드에 넘김 | — |
-| └ 작업자 4개 | 큐 | LCD(글자당 4ms, 최신 것만), 피에조, 스텝모터(스텝마다 5ms), EEPROM(64바이트 약 0.2초) | — |
+| └ 작업자 4개 | 큐 | LCD(글자당 4ms, 최신 것만), 피에조, 스텝모터(스텝마다 5ms), 온라인 기록 `RecordSync`(낮은 우선순위) | — |
 | 렌더 스레드 | GLSurfaceView (vsync) | 최신 스냅샷을 읽어 그리기만 함 | — |
 | GameAudio | 40ms | 엔진 출력과 스냅샷 변화로 스피커 효과음·배경음 | — |
 | VibTuneThread | 1초 | 보드의 진동 조정 파일을 다시 읽음 (재빌드 없이 진동 수치 조정) | — |

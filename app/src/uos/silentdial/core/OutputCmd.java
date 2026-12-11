@@ -2,8 +2,10 @@ package uos.silentdial.core;
 
 /** GameEngine → OutputThread 출력 명령 (game-schema.md §4.2). 불변. */
 public final class OutputCmd {
-    public enum Type { VIB_LEVEL, VIB_TICK, VIB_STOP, LED_SET, FND_SHOW, LCD_SHOW, PIEZO, PIEZO_TONE, STEP_MOVE, EEPROM_SAVE,
-        VIB_PATTERN, STEP_RUN, STEP_STOP }
+    public enum Type { VIB_LEVEL, VIB_TICK, VIB_STOP, LED_SET, FND_SHOW, LCD_SHOW, PIEZO, PIEZO_TONE, STEP_MOVE,
+        VIB_PATTERN, STEP_RUN, STEP_STOP,
+        /** 온라인 기록 (12/11, web-server/PLAN.md §5): 장치가 아니라 net/RecordSync·화면이 처리. 엔진은 네트워크를 모른다. */
+        TICKET_FETCH, RECORD_SUBMIT, RECORDS_FETCH, NAME_PROMPT }
 
     /** 엔진은 출력을 이 인터페이스로만 낸다 (테스트에서는 목록에 모음). */
     public interface Sink { void send(OutputCmd c); }
@@ -13,14 +15,14 @@ public final class OutputCmd {
     public final int c, d;          // VIB_PATTERN: a=onMs, b=offMs, c=repeat(0 = 무한), d=duty / STEP_RUN: a=intervalMs, b=dir(+1/-1)
     public final String s1, s2;     // FND: s1=6자리 / LCD: s1, s2 (각 16자)
     public final Types.Sound sound; // PIEZO
-    public final byte[] data;       // EEPROM_SAVE: 64바이트 랭킹 블록
+    public final Record record;     // RECORD_SUBMIT: 보낼 기록 (TICKET_FETCH: s1=기록 종류, a=판 번호 / NAME_PROMPT: s1=미리 채울 이름)
 
-    private OutputCmd(Type type, int a, int b, String s1, String s2, Types.Sound sound, byte[] data) {
-        this(type, a, b, 0, 0, s1, s2, sound, data);
+    private OutputCmd(Type type, int a, int b, String s1, String s2, Types.Sound sound, Record record) {
+        this(type, a, b, 0, 0, s1, s2, sound, record);
     }
 
-    private OutputCmd(Type type, int a, int b, int c, int d, String s1, String s2, Types.Sound sound, byte[] data) {
-        this.type = type; this.a = a; this.b = b; this.c = c; this.d = d; this.s1 = s1; this.s2 = s2; this.sound = sound; this.data = data;
+    private OutputCmd(Type type, int a, int b, int c, int d, String s1, String s2, Types.Sound sound, Record record) {
+        this.type = type; this.a = a; this.b = b; this.c = c; this.d = d; this.s1 = s1; this.s2 = s2; this.sound = sound; this.record = record;
     }
 
     public static OutputCmd vibLevel(int duty) { return new OutputCmd(Type.VIB_LEVEL, duty, 0, null, null, null, null); }
@@ -47,7 +49,14 @@ public final class OutputCmd {
     public static OutputCmd stepRun(int intervalMs, int dir) { return new OutputCmd(Type.STEP_RUN, intervalMs, dir, null, null, null, null); }
     /** 연속 회전을 바로 멈추고 코일을 끈다. */
     public static OutputCmd stepStop() { return new OutputCmd(Type.STEP_STOP, 0, 0, null, null, null, null); }
-    public static OutputCmd eepromSave(byte[] block) { return new OutputCmd(Type.EEPROM_SAVE, 0, 0, null, null, null, block); }
+    /** 판 시작 티켓 받기 (READY). round = 엔진의 판 번호 (늦게 온 티켓이 다음 판에 붙지 않게). */
+    public static OutputCmd ticketFetch(String cat, int round) { return new OutputCmd(Type.TICKET_FETCH, round, 0, cat, null, null, null); }
+    /** 기록 한 건 보내기 (큐에 넣고 뒤에서 보냄). */
+    public static OutputCmd recordSubmit(Record r) { return new OutputCmd(Type.RECORD_SUBMIT, 0, 0, null, null, null, r); }
+    /** RECORDS 화면: 서버의 상위 목록 다시 받기. */
+    public static OutputCmd recordsFetch() { return new OutputCmd(Type.RECORDS_FETCH, 0, 0, null, null, null, null); }
+    /** 닉네임 입력 창 띄우기 (화면 키보드). 결과는 GameEvent.nickname. */
+    public static OutputCmd namePrompt(String prefill) { return new OutputCmd(Type.NAME_PROMPT, 0, 0, prefill, null, null, null); }
 
     @Override public String toString() {
         switch (type) {
