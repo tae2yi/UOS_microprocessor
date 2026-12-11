@@ -258,12 +258,25 @@ public final class Hub implements GameEngine.Host {
         }
     }
 
+    private static final int CLIMATE_SLOW_MS = 1500, CLIMATE_GIVE_UP = 3;
+
     private void climateLoop() {
         Sensors.BreathDetector b = new Sensors.BreathDetector(GameConfig.CLIMATE_POLL_MS);
+        // 12/11: 센서는 불러오기가 끝난 뒤에 연다 (첫 읽기에서 열림). 보드 온습도 센서의 I2C가 막히면 열기만 약 11초이고 그동안 화면 캡처·소리
+        // 불러오기 같은 다른 일도 늦어졌음. 끝까지 안 되면 20초 뒤에 그냥 시작
+        for (int i = 0; i < 100 && running && !uos.silentdial.core.BootProgress.finished(); i++) if (!sleep(200)) return;
         boolean first = true;
+        int fails = 0;
         while (running && sleep(GameConfig.CLIMATE_POLL_MS)) {
-            int[] v = Native.sht20Read();   // 습도 22ms + 온도 65ms 블록 (I2C가 막히면 한 번에 약 12초: 이 스레드만 기다림)
-            if (v == null) continue;
+            long t0 = now();
+            int[] v = Native.sht20Read();   // 습도 22ms + 온도 65ms 블록
+            // 답이 없거나(오류) 한 번에 1.5초 넘게 걸리면 실패. 세 번 이어지면 센서를 놓는다: 막힌 I2C를 계속 두드리면 보드 전체가 느려짐
+            // (입김은 발표 모드의 터치 버튼·키보드 B로 대신, 보드를 완전히 껐다 켜면 버스가 풀릴 수 있음)
+            if (v == null || now() - t0 > CLIMATE_SLOW_MS) {
+                if (++fails >= CLIMATE_GIVE_UP) { Log.w(TAG, "SHT20 not answering (I2C): breath sensor off until the app restarts"); return; }
+                continue;
+            }
+            fails = 0;
             if (first) { first = false; continue; }   // 켠 뒤 첫 값은 버림 (예전에는 Native.open이 미리 읽어 버렸음)
             float rh = v[0] / 10f, temp = v[1] / 10f;
             long t = now();
@@ -290,7 +303,14 @@ public final class Hub implements GameEngine.Host {
 
     private final class OutputLoop implements Runnable {
         private final Worker lcd = new Worker("LcdWorker", true) {
-            void exec(OutputCmd c) { Native.lcdShow(c.s1, c.s2); }
+            private long lastMs = -GameConfig.LCD_MIN_INTERVAL_MS;
+            void exec(OutputCmd c) {
+                // 앞 글에서 LCD_MIN_INTERVAL_MS가 지나기 전이면 기다렸다가, 그새 온 더 새 글이 있으면 그것을 쓴다 (12/11)
+                long wait = lastMs + GameConfig.LCD_MIN_INTERVAL_MS - now();
+                if (wait > 0) { try { Thread.sleep(wait); } catch (InterruptedException e) { return; } c = latest(c); }
+                Native.lcdShow(c.s1, c.s2);
+                lastMs = now();
+            }
         };
         private final Worker piezo = new Worker("PiezoWorker", false) {
             void exec(OutputCmd c) {
@@ -348,6 +368,9 @@ public final class Hub implements GameEngine.Host {
         Worker(String name, boolean latestOnly) { super(name); this.latestOnly = latestOnly; setDaemon(true); }
 
         void offer(OutputCmd c) { q.offer(c); }
+
+        /** 줄에 밀린 것 중 가장 새것 (없으면 c). */
+        OutputCmd latest(OutputCmd c) { OutputCmd n; while ((n = q.poll()) != null) c = n; return c; }
 
         abstract void exec(OutputCmd c);
 

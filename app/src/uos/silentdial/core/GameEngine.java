@@ -2073,14 +2073,18 @@ public final class GameEngine {
     }
 
     /** "SUS " + 막대 8칸 + 퍼센트 = 16자. */
+    /**
+     * LCD 2줄의 의심도: "SUS  45% #######" (16자). 12/11: % 를 앞에 둠. LCD는 줄 처음부터 바뀐 곳까지 다시 쓰므로(JNIDriver lcd_line),
+     * 1%마다 바뀌는 숫자가 앞에 있으면 8글자만 쓴다 (예전 "SUS ########  45%"는 매번 16자).
+     */
     private String susBar() {
         int pct = Math.round(suspicion);
-        StringBuilder b = new StringBuilder("SUS ");
-        int cells = Math.round(suspicion * 8 / 100f);
-        for (int i = 0; i < 8; i++) b.append(i < cells ? '#' : ' ');
         String p = pct + "%";
         while (p.length() < 4) p = " " + p;
-        return b.append(p).toString();
+        StringBuilder b = new StringBuilder("SUS ").append(p).append(' ');
+        int cells = Math.round(suspicion * 7 / 100f);
+        for (int i = 0; i < 7; i++) b.append(i < cells ? '#' : ' ');
+        return b.toString();
     }
 
     private static String two(long v) { return v < 10 ? "0" + v : String.valueOf(v); }
