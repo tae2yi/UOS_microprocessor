@@ -312,11 +312,15 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
         return new float[] { (x - vpX) * 800f / vpW, (y - vpY) * 1280f / vpH };
     }
 
+    /** 판 중이라 30fps로 묶인 프레임인지 (MainActivity.vsyncTick이 vsync GFX_PLAY_SWAP_INTERVAL 번에 한 번 그리게 함). 느린 프레임 판단에만 씀. */
+    private boolean capped;
+
     @Override public void onDrawFrame(GL10 unused) {
         long t0 = System.nanoTime();
         String pumped = pumpDecoded();
         long tPump = System.nanoTime();
         RenderSnapshot s = source.snapshot();
+        capped = GameConfig.GFX_PLAY_SWAP_INTERVAL > 1 && s != null && (s.phase == Phase.PLAYING || s.phase == Phase.ESCAPE);
         long now = SystemClock.uptimeMillis();
         long gap = now - lastFrame;
         float dt = Math.min(0.1f, gap / 1000f);
@@ -440,7 +444,8 @@ public final class SceneRenderer implements GLSurfaceView.Renderer {
     private void stats(long now, long gap, long ns, boolean mapView) {
         frames++; cpuNs += ns;
         if (gap > worstMs) worstMs = gap;
-        if (mapView && gap > GameConfig.GFX_SLOW_FRAME_MS) slowFrames++;
+        // 30fps로 묶었을 때는 한 장이 vsync 두 번(33ms)이 정상이므로, 그 자리를 놓친 프레임(45ms 넘음)만 느린 것으로
+        if (mapView && gap > (capped ? 45 : GameConfig.GFX_SLOW_FRAME_MS)) slowFrames++;
         if (now - statAt < 2000) return;
         float ms = (now - statAt) / (float) frames;
         if (Log.isLoggable("SilentDialFps", Log.DEBUG)) {

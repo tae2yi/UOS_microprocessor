@@ -1,10 +1,12 @@
 # app — 사일런트 다이얼 앱
 
-규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀에서 **START** = 맵 버전 (난이도 EASY / HARD), **DEMO** = 발표용 고정 시나리오 (아래 "데모와 난이도"). 예전 SAFES ONLY 항목은 없앴고, 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 DEMO도 없음).
+규칙과 수치는 [docs/game-schema.md](../docs/game-schema.md)가 기준입니다. 맵 버전(방 4개, `MAP_ENABLED = true`)과 금고만 버전(금고 3개)이 같은 엔진에 들어 있습니다. 타이틀 (12/11): **SINGLE PLAY** = 그 안에서 **DEMO** (발표용 고정 시나리오, 아래 "데모와 난이도") · **NORMAL** · **HIGH** (안에서는 `Difficulty.EASY` / `HARD`), **MULTI PLAY** = 폰 브라우저 관제사와 2인 대전 (아래 "관제실 대전"), **HOW TO PLAY** = 게임 화면 그림 7쪽 (좌우로 넘김, 그림은 `app/howto/`, 쪽 내용은 `gfx/HowTo`), **RECORDS**. 금고만 버전은 맵 좌표표(`art/map`, `art/inspect`)가 apk에 없을 때만 뜹니다 (그때는 MULTI PLAY·DEMO 없음).
+
+HOW TO PLAY 그림을 다시 찍을 때: 에뮬레이터(`sh build.sh emu`)에서 판을 시작하고 `adb shell am broadcast -a uos.silentdial.CAPTURE --es place <방>,<x>,<y>` (플레이어 자리), `--es guard <방>,<x>,<y>,<각도>` (첫 경비원), `--ez escape true` (경보·탈출)로 장면을 만든 뒤 `adb exec-out screencap -p`로 찍고 `sips`로 800×875를 잘라 640×700으로 줄입니다. 이 방송은 adb 셸(DUMP 권한)만 보낼 수 있고 화면이 켜져 있는 동안만 받습니다 (`MainActivity.capture`).
 
 ## 데모와 난이도
 
-**DEMO** (12/18 발표용, [game-schema §5.14](../docs/game-schema.md)): 난이도 화면 없이 (EASY 고정) START와 같은 인트로 컷신을 보고 시작합니다 (가운데 = 다음 장면, 아래 = 건너뛰기, 왼쪽 = 타이틀로). 인트로 영상은 타이틀에서 DEMO를 가리키는 동안 미리 준비합니다. 시드·정답·무전 주파수·키패드 순서·힌트 자리·경비원 동선이 고정이라 할 때마다 같은 판이고, 화면 아래 상자("DEMO · STEP n / 30")와 금색 목적지 표시가 다음에 할 일을 알려 줍니다. 컷신 뒤 게임 부분은 쉬지 않으면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초입니다.
+**DEMO** (12/18 발표용, [game-schema §5.14](../docs/game-schema.md)): SINGLE PLAY 메뉴의 첫 항목. EASY 고정으로 NORMAL·HIGH와 같은 인트로 컷신을 보고 시작합니다 (가운데 = 다음 장면, 아래 = 건너뛰기, 왼쪽 = SINGLE PLAY 메뉴로). 인트로 영상은 타이틀에서 SINGLE PLAY를 가리키는 동안 미리 준비합니다. 기록(RECORDS)에는 남지 않습니다. 시드·정답·무전 주파수·키패드 순서·힌트 자리·경비원 동선이 고정이라 할 때마다 같은 판이고, 화면 아래 상자("DEMO · STEP n / 30")와 금색 목적지 표시가 다음에 할 일을 알려 줍니다. 컷신 뒤 게임 부분은 쉬지 않으면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초입니다.
 
 보드 장치를 모두 한 번씩 씁니다 (장치별 표는 §5.14):
 
@@ -33,6 +35,29 @@ EEPROM만 데모 안에서 쓰지 않습니다 (데모 기록은 랭킹에 안 �
 기존 버튼 드라이버(뗌 이벤트 없음)에서는 드릴이 가운데 버튼을 누를 때마다 켜짐/꺼짐으로 바뀝니다. 판이 끝나면 결과 화면 앞에 엔딩 컷(`core/EndingScript`, 가운데 = 다음, 아래 = 건너뛰기)이 나옵니다.
 
 HARD의 둘째 경비원은 같은 순찰 길을 반 바퀴 어긋나게 돕니다 (첫째가 작업실 쪽일 때 둘째는 창고 쪽, 복도에서 엇갈림). 같은 방에 둘이 같이 있으면 화면의 손전등 빛·시야는 한 명 것만 빛 셰이더가 그리고, 다른 한 명은 몸과 시야 테두리 선, '?'·'!'로 보입니다. 난이도 화면은 이 표의 값을 `Types.Difficulty`에서 읽어 두 줄로 보여 줍니다.
+
+## 관제실 대전 (VERSUS)
+
+규격은 [docs/multiplayer.md](../docs/multiplayer.md). 보드 = 도둑, 폰 브라우저 = 관제사. 앱이 켜지면 `net/NetServer`가 웹서버를 엽니다 (포트 8080, 쓰는 중이면 8081..8089, 맵 데이터가 있을 때만). 폰 화면은 `app/web/*` → `assets/web/` (build.sh가 복사).
+
+- 타이틀 **VERSUS** → LOBBY: 접속 주소 (`http://<보드 IP>:8080`)와 관제사 상태 (WAITING FOR HQ / HQ CONNECTED / HQ LOST). 와이파이 주소가 없거나 서버를 못 열면 `NO NETWORK`. 주소는 5초마다 다시 찾으므로 앱을 켠 뒤 핫스팟에 붙어도 됩니다. 가운데 = 시작 (관제사가 접속해 있을 때만), 왼쪽 = 타이틀.
+- 판 중에는 왼쪽 위 `HQ ONLINE` / `HQ OFFLINE`, 진동 교란 중 `JAMMED 4s` (금고 화면은 잡음), 무전 도청에 성공하면 맵 아래 `RADIO INTERCEPT` 줄. 결과 화면 맨 위 `THIEF WINS` / `HQ WINS`.
+- HTTP: `GET /` · `/<파일>` (assets/web), `/map/objects.csv` · `/map/rooms.csv`, `GET /api/state?id=N`, `GET /api/stream?id=N` (SSE, 200ms마다), `POST /api/cmd` (본문 `{"id":N,"op":"join|order|jam|ignore|leave","room":"workroom"}`, 응답 204, 결과는 다음 상태의 `msg`).
+- 스레드: `NetThread` (논블로킹 accept·요청, 요청은 3초 안에 다 와야 함) + `NetPushThread` (SSE 200ms, 관제사 스트림이 살아 있으면 1초마다 `NET_ALIVE`, IP 다시 찾기). 판단은 엔진만 합니다. 로그 태그 `SilentDial` (`versus: ...`).
+
+에뮬레이터에서 시험 (호스트 8080은 `tools/vs_mock.py`가 쓸 수 있어 18080으로):
+
+```bash
+sh app/build.sh emu
+adb forward tcp:18080 tcp:8080
+curl "http://127.0.0.1:18080/api/state?id=5"
+curl -N --max-time 2 "http://127.0.0.1:18080/api/stream?id=5"                         # data: {...} 줄이 초당 5번
+curl -H 'Content-Type: text/plain' -d '{"id":5,"op":"join"}' http://127.0.0.1:18080/api/cmd   # → operator 5, link 2
+# PC 브라우저로 http://localhost:18080 을 열면 폰 화면 (관제사)
+adb shell input keyevent KEYCODE_DPAD_DOWN   # 타이틀에서 한 번 → MULTI PLAY, KEYCODE_DPAD_CENTER → LOBBY → (접속 뒤) 시작
+```
+
+스트림 없이 `join`만 하면 3초 뒤 `link 3` (LOST)이 됩니다 (관제사 신호 = 명령 또는 열린 스트림). 보드: 폰 핫스팟(WPA2, 2.4GHz)에 보드를 붙이고 LOBBY 주소를 폰에서 엽니다. 보드에 와이파이가 없으면 USB로 `adb forward tcp:18080 tcp:8080` + `py tools/lan_bridge.py`, 폰은 노트북 주소로 (LOBBY에는 `NO NETWORK`와 USB 안내가 뜨지만 서버는 돕니다).
 
 ## 진동 조정
 
@@ -78,7 +103,7 @@ adb push app/silentdial.apk /cache/sd.apk && adb shell pm install /cache/sd.apk 
 
 | 키 (VM·USB 키보드) | 동작 |
 |---|---|
-| 방향키, Enter | 버튼 B2~B5, B1 (누르고 떼기가 와서 맵에서 누르고 있으면 걷기, 가운데 길게 = 일시정지) |
+| 방향키, Enter | 버튼 B2~B5, B1 (누르고 떼기가 와서 맵에서 누르고 있는 동안만 걷기, 가운데 길게 = 한 화면 뒤로, 맵에서는 일시정지) |
 | Q / E | 다이얼 -1 / +1 (다이얼 VR이 없을 때는 화면을 돌려도 됨) |
 | C | 손전등(CDS) 가리기·켜기 |
 | B | 입김 |
@@ -106,6 +131,8 @@ src/uos/silentdial/
   hw/
     Native               JNI 입구 (jni/JNIDriver.c → libsilentdial.so)
     Hub                  스레드: Engine, Output(+LCD·피에조·스텝·EEPROM 작업자), Dial, Cds, Climate, Button
+  net/
+    NetServer            관제실 대전 웹서버 (NetThread: 요청, NetPushThread: SSE·ALIVE·IP). 명령은 GameEvent.netCmd로 엔진에
   gfx/
     SceneRenderer        GLES 2.0. 맵은 색·노멀·깊이 FBO(깊이 렌더버퍼 하나를 같이 씀)에 방 그림과 3D 캐릭터를 그리고,
                          절반 해상도 그림자 패스 → 빛·합성 패스 한 번으로 화면에 낸다. 금고 화면은 흑백·어둡게, 문틈 빛줄기, 붉은 비네트
@@ -170,6 +197,12 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 | 처음 (highp, 모든 효과를 모든 화소에서) | 약 65ms | 12.5fps |
 | 지금 (mediump + 효과가 닿는 화소에서만) | 약 15ms | 36~40fps |
 
+**12/11 보드에서 찾은 것 (GPU 클럭과 화면 주기)**
+- **GPU가 177MHz에 묶여 있었음**: 커널 열 관리 IPA(목표 81°C, 전력 예산 3.5W)가 부팅 때 `gpu_max_power`를 0으로 잡아, 51°C가 넘으면(늘) GPU 몫이 0 → 가장 낮은 클럭. 판이 12~15fps였음. `/system/etc/init.hanback.sh` 끝에 `echo 3110 > /sys/kernel/debug/ipa/gpu_max_power`(커널 기본값)를 넣어 32~36fps (보드 원본은 `init.hanback.sh.orig`). 확인: `cat /sys/devices/11800000.mali/dvfs_max_lock`이 177이 아니어야 하고 `cat /sys/kernel/debug/ipa/gpu_max_power`가 3110.
+- **판 중에는 고른 30fps** (`GameConfig.GFX_PLAY_SWAP_INTERVAL = 2`, `MainActivity.vsyncTick`): 32~36fps는 60Hz 화면에서 vsync 한 번·두 번이 섞여 끊겨 보였음. GLSurfaceView를 요청할 때만 그리게 하고 Choreographer가 vsync 두 번에 한 번 `requestRender`. `eglSwapInterval(2)`는 이 보드 드라이버가 무시함. 메뉴·연출은 그대로 60.
+- **열**: 30fps로 묶어도 맵은 GPU가 480MHz에서 85~100% 바빠 판 동안 85~90°C (금고 화면은 177MHz로 내려가 식음). GPU 센서 90°C·95°C에서 커널이 GPU를 480·266MHz로 내리므로 맵 GPU 일을 더 줄여야 여유가 생김.
+- 재기: `GPU 클럭·사용률` = `/sys/devices/11800000.mali/clock`, `utilization`, 센서 = `/sys/devices/10060000.tmu/temp` (sensor4 = GPU).
+
 빛 셰이더(`Shaders.light`)를 고칠 때 지킬 것:
 - **mediump로 계산** (Mali Midgard에서 highp의 두 배 빠름). 위치 P만 highp로 되살린 뒤 mediump로 내려 씁니다. 깊이 풀기(`zdec`)와 방 밖 격자는 highp.
 - **효과는 닿는 화소에서만**: 손전등 원뿔·경비원 원뿔·시야·물건 고리·빛줄기·렌즈 번짐·캐릭터(테두리 빛, 발밑 밤 빛)는 `if`로 범위 밖을 건너뜁니다. Midgard는 화소마다 따로 분기하므로(GPU 묶음 분기가 아님) 손해가 거의 없습니다.
@@ -181,7 +214,7 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 | 일 | 예전 | 지금 |
 |---|---|---|
 | 앱 시작 (방 그림 16장 디코드·올리기) | 검은 화면 약 11초 | 타이틀까지 약 4초, 방 그림은 타이틀 동안 배경에서 |
-| 타이틀에서 START·DEMO를 가리킴 (인트로 그림 8장, 1080×1728) | 약 4초 동안 1.5fps | 50~60fps |
+| 타이틀에서 SINGLE PLAY를 가리킴 (인트로 그림 8장, 1080×1728) | 약 4초 동안 1.5fps | 50~60fps |
 | 영상 준비 / 정지 (MediaPlayer `setDataSource` / `release`) | 0.1초 / 0.2초 멈춤 | 영상 스레드 (`IntroMovie`) |
 | 물건을 처음 조사 (확대 그림 디코드) | 0.3~0.6초 멈춤 | 가까이 가면 미리 (`MapScene.prefetchNear`) |
 | 그림 디코드마다 7.5MB 새로 잡기 → Dalvik GC가 모든 스레드를 13~19ms씩 멈춤 | 0.6초마다 2~3번 | 디코드는 같은 비트맵에(`inBitmap`), 바이트는 같은 버퍼에 |
@@ -251,6 +284,6 @@ adb shell am broadcast -a uos.silentdial.AUDIO_TEST --ez all true               
 |---|---|---|
 | 진동 | 사용자 공간 소프트 PWM 스레드 (진동 중 코어 1개), 패턴(`vibPattern`: on/off/반복/세기)도 그 스레드가 만듦. `adb shell "echo 1 4 1 7 > /proc/sys/kernel/printk"` 먼저 | hrtimer PWM + 패턴 ioctl (`VIB_IOC_PATTERN`) |
 | 스텝모터 | 연속 회전(`stepRun`/`stepStop`, 드릴)은 JNI 스레드가 write로 한 스텝씩 | `STEP_IOC_MOVE`(간격 지정) / `STEP_IOC_STOP` |
-| 버튼 | 눌림만 → 가운데는 바로 확정, 일시정지는 오른쪽 위 구석 터치 | 눌림·뗌 → 가운데 길게 = 일시정지 |
+| 버튼 | 눌림만 → 가운데는 바로 확정, 일시정지는 오른쪽 위 구석 터치 | 눌림·뗌 → 가운데 길게 = 한 화면 뒤로 (맵에서는 일시정지) |
 | FND | 계속 쓰는 스레드 (코어 1개) | 열 때 write가 빠르면 자동으로 스레드 안 만듦 |
 | 피에조 | 소리마다 500ms 블록, 짧은 소리(틱·딸깍·발소리) 생략 | 길이 지정 ioctl |

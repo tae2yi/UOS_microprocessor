@@ -31,9 +31,23 @@ public final class GameEngine {
     public interface Host { void calibrateLight(boolean begin); }
 
     public static final long PRESENTATION_SEED = 20261205L;
-    public static final String[] TITLE_SAFE = { "START", "HOW TO PLAY", "RECORDS" };
-    /** 맵 버전 타이틀. DEMO = 발표용 고정 시나리오 (§5.14, 난이도 화면 없이 인트로 → 시작). 예전 SAFES ONLY 자리 (12/06). */
-    public static final String[] TITLE_MAP = { "START", "DEMO", "HOW TO PLAY", "RECORDS" };
+    public static final String[] TITLE_SAFE = { "SINGLE PLAY", "HOW TO PLAY", "RECORDS" };
+    /**
+     * 맵 버전 타이틀 (12/11 사용자 결정). SINGLE PLAY = 난이도 화면(DIFFICULTY)이 그 안의 메뉴: DEMO · NORMAL · HIGH.
+     * MULTI PLAY = 관제실 대전 (docs/multiplayer.md): 보드 = 도둑, 폰 브라우저 = 관제사. LOBBY에서 관제사를 기다림.
+     */
+    public static final String[] TITLE_MAP = { "SINGLE PLAY", "MULTI PLAY", "HOW TO PLAY", "RECORDS" };
+    /**
+     * SINGLE PLAY 안의 항목. DEMO = 발표용 고정 시나리오 (§5.14, 인트로 → 시작), NORMAL = Difficulty.EASY, HIGH = Difficulty.HARD.
+     * 금고만 버전(맵 데이터 없음)에는 DEMO가 없다.
+     */
+    public static final String[] SINGLE_MAP = { "DEMO", "NORMAL", "HIGH" };
+    public static final String[] SINGLE_SAFE = { "NORMAL", "HIGH" };
+    public static String[] singleMenu(boolean map) { return map ? SINGLE_MAP : SINGLE_SAFE; }
+    /** 화면·LCD에 보이는 난이도 이름 (안에서는 EASY·HARD 그대로). */
+    public static String levelName(Difficulty d) { return d == Difficulty.HARD ? "HIGH" : "NORMAL"; }
+    /** HOW TO PLAY 쪽 수 (게임 화면 그림 + 짧은 글, 12/11, 그림·글은 gfx/HowTo). menuIndex가 쪽. */
+    public static final int HOW_PAGES_MAP = 7, HOW_PAGES_SAFE = 3;   // gfx/HowTo.MAP·SAFE 길이와 같게
     /** 금고만 버전 타이틀 항목 수 (맵 데이터가 없을 때). */
     public static final int TITLE_ITEMS = TITLE_SAFE.length;
     /** 한 판의 경비원 수 상한 (Difficulty.mapGuards). */
@@ -68,7 +82,10 @@ public final class GameEngine {
 
     private static final class Noise {
         final String room; final float x, y; final int radius; long t;
-        Noise(String room, float x, float y, int radius, long t) { this.room = room; this.x = x; this.y = y; this.radius = radius; this.t = t; }
+        final float bx, by;   // 대전: 관제사에게 보내는 흐린 자리 (소음마다 한 번 정함). 아니면 x, y
+        Noise(String room, float x, float y, int radius, long t, float bx, float by) {
+            this.room = room; this.x = x; this.y = y; this.radius = radius; this.t = t; this.bx = bx; this.by = by;
+        }
     }
 
     private final OutputCmd.Sink out;
@@ -121,6 +138,7 @@ public final class GameEngine {
     private int facing = 3;
     private boolean moving;
     private long walkUntilMs;
+    private long walkFromMs;                  // 방향키를 처음 누른 시각 (수정 드라이버). 그 전 틱 시간만큼 더 걷지 않게
     private final boolean[] held = new boolean[6];
     private long lastBumpMs = -1000000, lastDialNoiseMs = -1000000;
     private boolean toolsOwned, keypadOpen;   // toolsOwned: 작은 금고에서 할아버지의 연장 주머니(드릴·철사)를 얻음 (12/09, 청진기 대신)
@@ -165,6 +183,27 @@ public final class GameEngine {
     private long pickAttemptAtMs = -1, relockAtMs = -1;
     private boolean relockOpen, openDoorSent;
     private int lastStepIv, lastPat = -1;   // 보낸 스텝모터 간격(0 = 멈춤)과 드릴 진동 패턴(-1 = 없음): 바뀔 때만 보냄
+
+    // ---- 관제실 대전 (docs/multiplayer.md): 보드 = 도둑, 폰 = 관제사. 판단은 모두 여기서 (net 스레드는 이벤트만 넣음) ----
+    private static final long NO_TIME = Long.MIN_VALUE / 4;   // "한 번도 없음" 시각 (더하고 빼도 넘치지 않게)
+    private static final String[] NO_ORDERS = new String[0];
+    private boolean versus;                 // LOBBY와 대전 판 (타이틀로 돌아갈 때까지)
+    private Difficulty difficultyBeforeVs;
+    private boolean netSeen;                // NET_LINK를 받았음 → 스냅샷에 vs를 늘 담음
+    private int vsLink, vsIp, vsPort, vsOperator;   // 연결 (VsState.link 값), 보드 주소, 관제사 client id (0 = 없음)
+    private long vsHeardMs;                 // 관제사 신호를 마지막으로 받은 시각 (실제 시각: 일시정지와 무관)
+    private int vsPower;
+    private String vsPunchRoom;             // 순찰 시계를 마지막으로 찍은 방 (판 시작은 null)
+    private String vsRepeatRoom;            // 마지막으로 지시한 방과 그 시각 (VS_REPEAT_MS 안에 같은 방이면 비용 2배)
+    private long vsRepeatAtMs = NO_TIME;
+    private long vsJamUntilMs = NO_TIME, vsJamStartMs = NO_TIME, vsJamVibMs;   // 교란 끝·시작 시각, 다음 엉터리 진동 시각
+    private final List<String> vsOrders = new ArrayList<String>();   // 새것부터 VS_ORDER_KEEP개
+    private String[] vsOrdersArr = NO_ORDERS;   // 바뀔 때만 새 배열 (스냅샷이 그대로 들고 감)
+    private String vsMsg;
+    private int vsMsgTo, vsMsgSeq;
+    private Random vsRnd = new Random(0);   // 소음 흐림·교란 진동 (판 시드에서)
+    private VsState vsLast;                 // 마지막 대전 판 상태 (타이틀로 나가도 나머지는 이 값)
+    private VsState vsIdle;                 // 대전 판이 아닐 때 마지막으로 내보낸 것 (연결·응답이 그대로면 다시 씀)
 
     // ---- 엔딩 컷 (Phase.ENDING, EndingScript) ----
     private int endShot;
@@ -221,7 +260,11 @@ public final class GameEngine {
             case BREATH_DETECTED: onBreath(); break;
             case CLIMATE_SAMPLE: break;   // 화면 디버그용, 규칙에는 안 씀
             case TOUCH: onTouch(e.a); break;
+            case NET_LINK: onNetLink(e.a, e.b); break;
+            case NET_CMD: onNetCmd(e.a, e.b, e.c); break;
+            case DEBUG_PLACE: debugPlace(e); break;
         }
+        if (netSeen) vsLinkCheck();
         if (mapMode && inPlay()) lightReveal();
         if (demo && mapMode && inPlay()) demoStep();
         // 오답·적발로 100이 되면 다음 틱을 기다리지 않고 바로 CAUGHT (탈출 중에는 의심도 무관)
@@ -249,7 +292,7 @@ public final class GameEngine {
                 break;
             case PLAYING:
             case ESCAPE:
-                if (centerDownMs >= 0 && now - centerDownMs >= LONG_PRESS_MS) { centerDownMs = -1; pause(); break; }
+                if (centerDownMs >= 0 && now - centerDownMs >= LONG_PRESS_MS) { centerDownMs = -1; centerLong(); break; }
                 if (mapMode) mapTick(dt); else playTick(dt);
                 break;
             case ENDING:   // 장면 길이만큼 지나면 다음 장면, 마지막 장면이 끝나면 결과 화면
@@ -268,38 +311,59 @@ public final class GameEngine {
                 else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
                 else if (id == BTN_CENTER) {
                     String item = titleMenu()[menuIndex];
-                    if (item.equals("START")) {
+                    if (item.equals("SINGLE PLAY")) {
                         demo = false;
                         mapMode = map != null;   // 맵 좌표표가 없으면 금고만 버전
-                        enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal();
-                    } else if (item.equals("DEMO")) {
-                        // 난이도 화면 없이 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
+                        enter(Phase.DIFFICULTY); menuIndex = singleIndex(difficulty);
+                    } else if (item.equals("MULTI PLAY")) {
+                        // 관제실 대전 대기 화면: EASY 고정 (데모처럼 타이틀로 돌아오면 고르던 난이도로), 경비원 1명, 인트로 없음
+                        demo = false; versus = true; mapMode = true;
+                        difficultyBeforeVs = difficulty;
+                        difficulty = Difficulty.EASY;
+                        vsResetGame();
+                        enter(Phase.LOBBY);
+                    } else if (item.equals("HOW TO PLAY")) { enter(Phase.HOW_TO); menuIndex = 0; }
+                    else enter(Phase.RANKING);
+                }
+                break;
+            }
+            case LOBBY:   // 가운데: 관제사가 접속해 있으면 시작 (인트로 없이 READY), 왼쪽: 타이틀
+                if (id == BTN_CENTER && vsLink == VsState.LINK_CONNECTED) newGame();
+                else if (id == BTN_LEFT) enterTitle("MULTI PLAY");
+                break;
+            case HOW_TO: {   // 쪽 넘기기: 오른쪽·아래·가운데 = 다음 (마지막 쪽이면 타이틀), 왼쪽·위 = 앞 (첫 쪽이면 타이틀)
+                int last = (map != null ? HOW_PAGES_MAP : HOW_PAGES_SAFE) - 1;
+                if (id == BTN_RIGHT || id == BTN_DOWN || id == BTN_CENTER) { if (menuIndex < last) menuIndex++; else enterTitle("HOW TO PLAY"); }
+                else if (id == BTN_LEFT || id == BTN_UP) { if (menuIndex > 0) menuIndex--; else enterTitle("HOW TO PLAY"); }
+                break;
+            }
+            case RANKING:
+                if (id == BTN_CENTER || id == BTN_LEFT) enterTitle("RECORDS");
+                break;
+            case DIFFICULTY: {   // SINGLE PLAY 메뉴
+                String[] m = singleMenu(map != null);
+                int n = m.length;
+                if (id == BTN_UP) menuIndex = (menuIndex + n - 1) % n;
+                else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
+                else if (id == BTN_LEFT) enterTitle("SINGLE PLAY");
+                else if (id == BTN_CENTER) {
+                    String item = m[Math.min(menuIndex, n - 1)];
+                    if (item.equals("DEMO")) {
+                        // 인트로로: EASY 고정 (끝나고 타이틀로 돌아오면 고르던 난이도로 되돌림)
                         demo = true; mapMode = true;
                         difficultyBeforeDemo = difficulty;
                         difficulty = Difficulty.EASY;
                         enter(Phase.INTRO);
-                    } else enter(item.equals("HOW TO PLAY") ? Phase.HOW_TO : Phase.RANKING);
+                    } else { difficulty = item.equals("HIGH") ? Difficulty.HARD : Difficulty.EASY; enter(Phase.INTRO); }
                 }
-                break;
-            }
-            case HOW_TO:
-            case RANKING:
-                if (id == BTN_CENTER || id == BTN_LEFT) enterTitle();
-                break;
-            case DIFFICULTY: {
-                int n = Difficulty.values().length;
-                if (id == BTN_UP) menuIndex = (menuIndex + n - 1) % n;
-                else if (id == BTN_DOWN) menuIndex = (menuIndex + 1) % n;
-                else if (id == BTN_LEFT) enterTitle();
-                else if (id == BTN_CENTER) { difficulty = Difficulty.values()[menuIndex]; enter(Phase.INTRO); }
                 break;
             }
             case INTRO:
                 if (id == BTN_CENTER) nextShot();
                 else if (id == BTN_DOWN) newGame();          // 건너뛰기
-                else if (id == BTN_LEFT) {
-                    if (demo) enterTitle();   // 데모는 난이도 화면이 없음
-                    else { enter(Phase.DIFFICULTY); menuIndex = difficulty.ordinal(); }
+                else if (id == BTN_LEFT) {   // SINGLE PLAY 메뉴로 (데모면 고르던 난이도로 되돌리고 DEMO에)
+                    if (demo) { demo = false; if (difficultyBeforeDemo != null) difficulty = difficultyBeforeDemo; enter(Phase.DIFFICULTY); menuIndex = 0; }
+                    else { enter(Phase.DIFFICULTY); menuIndex = singleIndex(difficulty); }
                 }
                 break;
             case PLAYING:
@@ -331,8 +395,27 @@ public final class GameEngine {
         if (kernelButtons) centerDownMs = now; else centerShort();
     }
 
+    /** 가운데 길게 = 한 화면 뒤로 (12/11, 기기의 뒤로 가기처럼): 금고·살펴보기·무전·키패드 → 맵. 맵(과 금고만 버전)에서는 일시정지. */
+    private void centerLong() {
+        if (mapMode && (mode == Mode.INSPECT || mode == Mode.RADIO || mode == Mode.SAFE || mode == Mode.KEYPAD)) leaveToMap();
+        else pause();
+    }
+
+    private static boolean isDirection(int id) { return id == BTN_UP || id == BTN_RIGHT || id == BTN_DOWN || id == BTN_LEFT; }
+
+    /** 수정 드라이버 맵 걷기에서 방향키를 누르거나 뗀 순간: 다음 틱을 기다리지 않고 방향·걷는 모습을 바로 바꾼다. */
+    private void walkPose() {
+        int dx = (held[BTN_RIGHT] ? 1 : 0) - (held[BTN_LEFT] ? 1 : 0);
+        int dy = (held[BTN_DOWN] ? 1 : 0) - (held[BTN_UP] ? 1 : 0);
+        moving = dx != 0 || dy != 0;
+        if (moving) face(dx, dy);
+    }
+
+    private boolean heldWalk() { return mapMode && inPlay() && mode == Mode.MAP && kernelButtons; }
+
     private void onRelease(int id) {
         if (id > 0 && id < held.length) held[id] = false;
+        if (isDirection(id) && heldWalk()) walkPose();   // 떼면 바로 멈춤 (다음 틱까지 걷는 모습이 남지 않게)
         if (id == BTN_CENTER && drillOn) { drillRelease(); return; }   // 드릴: 떼면 바로 뺌 (수정 버튼 드라이버)
         if (id != BTN_CENTER || centerDownMs < 0) return;
         long heldMs = now - centerDownMs;
@@ -396,8 +479,9 @@ public final class GameEngine {
         // 세기를 먼저 바꾸고 틱을 보낸다: 커널 드라이버는 SET_DUTY가 진행 중인 패턴(틱)을 취소하고,
         // 패턴이 끝나면 마지막 SET_DUTY 세기로 돌아간다 (§7.1).
         updateVib();
-        int d = distance();
-        out.send(OutputCmd.vibTick(profile().tickMs(d), VibTuning.tickDuty()));
+        // 대전 진동 교란 중: 칸 틱은 그대로 오되 길이는 거리와 상관없이 늘 가장 짧은 틱
+        int ms = jamVib() ? VibTuning.baseTickMs() : profile().tickMs(distance());
+        out.send(OutputCmd.vibTick(ms, VibTuning.tickDuty()));
     }
 
     private void confirm() {
@@ -514,6 +598,11 @@ public final class GameEngine {
         if (iv != lastStepIv) {
             out.send(iv == 0 ? OutputCmd.stepStop() : OutputCmd.stepRun(iv, 1));
             lastStepIv = iv;
+        }
+        if (jamVib()) {   // 대전 진동 교란 (금고 화면, 어느 단계든): 거리·구간과 상관없는 엉터리 진동. 스텝모터는 그대로
+            if (now >= vsJamVibMs) { vsJamVibMs = now + VS_JAM_VIB_MS; out.send(jamNoise()); }
+            lastPat = -2; lastDuty = -1;   // 교란이 끝나면 지금 상태의 진동을 다시 보냄
+            return;
         }
         int pat = !on ? -1 : drillThrough ? VibTuning.DRILL_FREE : band < 0 ? VibTuning.DRILL_UNDER : band == 0 ? VibTuning.DRILL_IN : VibTuning.DRILL_OVER;
         if (pat != lastPat) {
@@ -833,6 +922,10 @@ public final class GameEngine {
             case MAP:
                 if (id == BTN_CENTER) centerDown();
                 else if (!kernelButtons) stepMove(id);   // 기존 드라이버: 누를 때마다 STEP_PX
+                else if (isDirection(id)) {               // 수정 드라이버: 누르고 있는 동안만 걷기 (moveHeld). 방향은 바로 바꿈
+                    if (!moving) walkFromMs = now;
+                    walkPose();
+                }
                 break;
             case INSPECT:
             case RADIO:
@@ -890,6 +983,7 @@ public final class GameEngine {
             lightNoticed |= g.lightSeen();
             nearest = Math.min(nearest, g.distanceTo(view));
         }
+        if (versus) vsPunch();
         if (before == 0 && mapLevel > 0) out.send(OutputCmd.piezo(Sound.STEP));
         updateVib();   // 감시 시작·끝에서 진동 정지·재개 (같은 값이면 안 보냄)
         if (canViolate() && !lightCovered) violate(CAUGHT_LIGHT_PENALTY);
@@ -933,6 +1027,7 @@ public final class GameEngine {
         int dy = (held[BTN_DOWN] ? 1 : 0) - (held[BTN_UP] ? 1 : 0);
         moving = dx != 0 || dy != 0;
         if (!moving) return;
+        s = Math.min(s, Math.max(0, now - walkFromMs) / 1000f);   // 누르기 전의 틱 시간만큼은 걷지 않음
         float len = (float) Math.sqrt(dx * dx + dy * dy);
         face(dx, dy);
         movePlayer(dx / len * PLAYER_SPEED * s, dy / len * PLAYER_SPEED * VERTICAL_SCALE * s);
@@ -1002,7 +1097,13 @@ public final class GameEngine {
     }
 
     private void noise(String r, float x, float y, int radius) {
-        noises.add(new Noise(r, x, y, radius, now));   // 데모 경비원도 보통 판처럼 소리를 들으러 온다 (12/09, 조용하면 대본대로)
+        float bx = x, by = y;
+        if (versus) {   // 관제사에게는 VS_NOISE_BLUR_PX 원 안의 아무 자리 (원 안에 고르게, 방 그림 밖으로는 안 나감)
+            double a = vsRnd.nextDouble() * 2 * Math.PI, d = VS_NOISE_BLUR_PX * Math.sqrt(vsRnd.nextDouble());
+            bx = Math.max(0, Math.min(NavGrid.W, x + (float) (Math.cos(a) * d)));
+            by = Math.max(0, Math.min(NavGrid.H, y + (float) (Math.sin(a) * d)));
+        }
+        noises.add(new Noise(r, x, y, radius, now, bx, by));   // 데모 경비원도 보통 판처럼 소리를 들으러 온다 (12/09, 조용하면 대본대로)
         for (int i = 0; i < guardCount; i++) guards[i].onNoise(r, x, y, radius, now);
     }
 
@@ -1209,11 +1310,25 @@ public final class GameEngine {
         updateVib();
     }
 
+    /** SINGLE PLAY 메뉴에서 그 난이도의 칸 (맵 버전은 0번이 DEMO). */
+    private int singleIndex(Difficulty d) { return (map != null ? 1 : 0) + d.ordinal(); }
+
+    /** 타이틀로 돌아오며 그 항목을 가리킴 (하위 화면에서 왼쪽으로 나왔을 때 제자리). */
+    private void enterTitle(String item) {
+        enterTitle();
+        String[] m = titleMenu();
+        for (int i = 0; i < m.length; i++) if (m[i].equals(item)) menuIndex = i;
+    }
+
     private void enterTitle() {
         enter(Phase.TITLE); menuIndex = 0;
         if (demo) {   // 데모가 끝남: 고르던 난이도로 되돌림
             demo = false;
             if (difficultyBeforeDemo != null) difficulty = difficultyBeforeDemo;
+        }
+        if (versus) {   // 대전이 끝남 (LOBBY에서 나가거나 판을 마침): 데모와 같이 고르던 난이도로
+            versus = false;
+            if (difficultyBeforeVs != null) difficulty = difficultyBeforeVs;
         }
         tutText = null; tutObjId = null; tutStep = 0;
     }
@@ -1279,9 +1394,10 @@ public final class GameEngine {
         focus = null; toast = null; patrolShowUntilMs = 0; doorFadeMs = -1000000;
         lockIndex = 0; digitIndex = 0;
         mode = Mode.MAP;
-        timeLeftMs = difficulty.mapTimeSec * 1000L;
+        timeLeftMs = (versus ? VS_TIME_SEC : difficulty.mapTimeSec) * 1000L;
         escapeLeftMs = 0;
-        guardCount = Math.max(1, Math.min(MAX_GUARDS, demo ? 1 : difficulty.mapGuards));
+        guardCount = Math.max(1, Math.min(MAX_GUARDS, demo || versus ? 1 : difficulty.mapGuards));
+        if (versus) vsResetGame();
         guards[0].reset();
         // 둘째부터는 같은 순찰 길을 반 바퀴 어긋나게 (플레이어가 시작하는 방은 피해서 시작)
         for (int i = 1; i < guardCount; i++) guards[i].resetOffset(map.patrol().size() * i / guardCount, st.room);
@@ -1539,6 +1655,7 @@ public final class GameEngine {
         if (relockAtMs >= 0) relockAtMs += d;
         for (Noise z : noises) z.t += d;
         for (MapGuard g : guards) if (g != null) g.shiftClock(d);
+        vsJamUntilMs += d; vsJamStartMs += d; vsJamVibMs += d; vsRepeatAtMs += d;   // 대전: 교란·쿨다운·반복 판정도 멈춤 (연결 시간은 실제 시각)
     }
 
     private int opened() {
@@ -1552,7 +1669,7 @@ public final class GameEngine {
         boolean clear = o == Outcome.CLEAR;
         score = score(opened(), clear, (int) (timeLeftMs / 1000), mapMode ? (int) (escapeLeftMs / 1000) : 0, stats.escaped,
                 Math.round(stats.maxSuspicion), stats.wrongCount, stats.keypadWrong, stats.hintCount);
-        rankEntry = !demo && ranking.qualifies(score);   // 데모 기록은 랭킹에 넣지 않음
+        rankEntry = !demo && !versus && ranking.qualifies(score);   // 데모·대전 기록은 랭킹에 넣지 않음
         initials.setLength(0);
         // 맵 버전은 결과 화면 앞에 엔딩 컷 (EndingScript). 금고만 버전은 바로 결과
         boolean ending = mapMode && ENDING_ENABLED;
@@ -1672,19 +1789,28 @@ public final class GameEngine {
         switch (phase) {
             case BOOT:
             case TITLE: return new String[] { "  SILENT  DIAL", "> " + titleMenu()[Math.min(menuIndex, titleMenu().length - 1)] };
-            case HOW_TO: return new String[] { "HOW TO PLAY", "SEE THE SCREEN" };
+            case HOW_TO: return new String[] { "HOW TO PLAY", "PAGE " + (menuIndex + 1) + "/" + (map != null ? HOW_PAGES_MAP : HOW_PAGES_SAFE) };
             case RANKING: {
                 if (ranking.entries().isEmpty()) return new String[] { "RANKING TOP 5", "NO RECORD" };
                 Ranking.Entry e = ranking.entries().get(0);
                 return new String[] { "RANKING TOP 5", "1 " + e.initials + "  " + e.score };
             }
-            case DIFFICULTY: return new String[] { "SELECT LEVEL", "> " + Difficulty.values()[menuIndex].name() };
+            case DIFFICULTY: { String[] m = singleMenu(map != null); return new String[] { "SINGLE PLAY", "> " + m[Math.min(menuIndex, m.length - 1)] }; }
             case INTRO: return new String[] { (mapMode ? "THE WORKSHOP " : "THE VAULT ") + (introShot + 1) + "/" + IntroScript.of(mapMode).length,
                     "C:NEXT  D:SKIP" };
             case READY: return new String[] { "GET READY  " + Math.max(1, (READY_MS - (now - phaseStartMs) + 999) / 1000), "DON'T COVER CDS" };
+            case LOBBY:   // 관제사가 폰 브라우저로 열 주소 (서버가 없으면 NO NETWORK)
+                if (!netSeen || vsLink == VsState.LINK_NONE) return new String[] { "VERSUS", "NO NETWORK" };
+                // 서버는 열렸는데 와이파이 주소가 아직 없음: USB(adb forward)로는 붙을 수 있음. 주소가 생기면 netLink가 다시 와서 IP로 바뀜
+                return new String[] { "VERSUS  :" + vsPort, vsIp == 0 ? "NO WI-FI  USB OK" : VsState.ipString(vsIp) };
             case PLAYING:
             case ESCAPE: {
-                if (mapMode) return mapLcd();
+                if (mapMode) {
+                    String[] l = mapLcd();
+                    long jam = vsJamLeft();   // 대전 진동 교란 중에는 모드와 상관없이 2줄에 남은 초 (도둑도 알 수 있게)
+                    if (jam > 0) l[1] = "!! JAMMED " + (jam + 999) / 1000 + "s";
+                    return l;
+                }
                 String l1 = mode == Mode.OPENING ? "SAFE " + (lockIndex + 1) + "  OPEN!" : "SAFE " + (lockIndex + 1) + "  " + enteredText();
                 String l2 = hintText != null ? "HINT: " + hintText : susBar();
                 return new String[] { l1, l2 };
@@ -1693,6 +1819,8 @@ public final class GameEngine {
             case ENDING: return new String[] { (outcome == Outcome.CLEAR ? "THE END" : outcome.name()) + "  " + (endShot + 1) + "/" + EndingScript.of(outcome).length,
                     "C:NEXT  D:SKIP" };
             case RESULT: {
+                // 대전은 랭킹이 없으므로 점수 대신 누가 이겼는지 (탈출 = 도둑, 붙잡힘·시간 초과 = 관제사)
+                if (versus) return new String[] { outcome == Outcome.CLEAR ? "THIEF WINS" : "HQ WINS", "CENTER: TITLE" };
                 String l2 = rankEntry ? "NAME: " + initials + currentLetter() : "CENTER: TITLE";
                 return new String[] { outcome.name() + "  " + score, l2 };
             }
@@ -1843,8 +1971,11 @@ public final class GameEngine {
         r.lightCovered = lightCovered;
         r.suspicion = suspicion;
         r.timeLeftMs = timeLeftMs;
-        r.timeLimitMs = (demo ? DEMO_TIME_SEC : mapMode ? difficulty.mapTimeSec : difficulty.timeLimitSec) * 1000L;
+        r.timeLimitMs = (demo ? DEMO_TIME_SEC : versus ? VS_TIME_SEC : mapMode ? difficulty.mapTimeSec : difficulty.timeLimitSec) * 1000L;
         r.demo = demo;
+        r.versus = versus;
+        if (versus) { r.vsJamLeftMs = vsJamLeft(); r.vsHq = vsHqText(); }
+        if (netSeen) r.vs = buildVs();
         boolean playing = inPlay() || phase == Phase.PAUSED;
         if (mapMode) {
             r.guardLevel = playing ? mapLevel : 0;
@@ -2007,6 +2138,216 @@ public final class GameEngine {
         r.relockOpen = relockOpen;
     }
 
+    // =====================================================================
+    // 관제실 대전 (docs/multiplayer.md §4). net 스레드는 NET_LINK·NET_CMD만 넣고, 판단·응답은 모두 여기서
+    // =====================================================================
+
+    /** 웹서버를 열었음 (port 0 = 못 엶). 관제사는 그대로 (같은 서버를 다시 알린 경우). */
+    private void onNetLink(int port, int ip) {
+        netSeen = true;
+        vsIp = ip; vsPort = port;
+        if (port == 0) { vsLink = VsState.LINK_NONE; vsOperator = 0; }
+        else if (vsOperator == 0) vsLink = VsState.LINK_WAITING;
+        else if (vsLink == VsState.LINK_NONE) vsLink = VsState.LINK_CONNECTED;
+    }
+
+    /**
+     * 폰 명령 (§4.2, §4.6). join: 관제사가 없거나 LOST면(같은 폰이 다시 붙는 경우 포함) 그 폰이 관제사, 아니면 관전자.
+     * 관제사의 명령은 무엇이든 신호로 친다 (ALIVE 포함). 관전자의 명령은 NOT HQ.
+     */
+    private void onNetCmd(int op, int arg, int client) {
+        boolean hq = client > 0 && client == vsOperator;
+        if (op == GameEvent.NET_JOIN) {
+            if (client > 0 && (hq || vsOperator == 0 || vsLink == VsState.LINK_LOST)) {
+                vsOperator = client; vsLink = VsState.LINK_CONNECTED; vsHeardMs = now;
+                vsReply(client, "OK");
+            } else vsReply(client, "NOT HQ");
+            return;
+        }
+        if (!hq) {
+            if (op == GameEvent.NET_ORDER || op == GameEvent.NET_JAM || op == GameEvent.NET_IGNORE) vsReply(client, "NOT HQ");
+            return;   // 관전자의 ALIVE·LEAVE는 아무 일 없음
+        }
+        vsHeardMs = now;
+        if (vsLink == VsState.LINK_LOST) vsLink = VsState.LINK_CONNECTED;   // 같은 관제사의 신호가 다시 옴
+        switch (op) {
+            case GameEvent.NET_LEAVE:
+                vsOperator = 0;
+                vsLink = vsPort != 0 ? VsState.LINK_WAITING : VsState.LINK_NONE;
+                if (versus && inPlay()) showToast("HQ OFFLINE");
+                break;
+            case GameEvent.NET_ORDER: vsOrder(client, arg); break;
+            case GameEvent.NET_JAM: vsJam(client); break;
+            case GameEvent.NET_IGNORE: vsIgnore(client); break;
+            default: break;   // ALIVE: 신호만
+        }
+    }
+
+    /** 관제사 신호가 VS_LINK_TIMEOUT_MS 없으면 LOST. 판은 AI만으로 계속되고 보드에 토스트. */
+    private void vsLinkCheck() {
+        if (vsLink != VsState.LINK_CONNECTED || now - vsHeardMs <= VS_LINK_TIMEOUT_MS) return;
+        vsLink = VsState.LINK_LOST;
+        if (versus && inPlay()) showToast("HQ OFFLINE");
+    }
+
+    private void vsReply(int client, String msg) { vsMsg = msg; vsMsgTo = client; vsMsgSeq++; }
+
+    /** 관제사 명령을 받는 때: 대전 판의 PLAYING (탈출 중·일시정지·연출 화면은 NOT NOW). */
+    private boolean vsCanCommand() { return versus && phase == Phase.PLAYING && guards[0] != null; }
+
+    /** 판마다 (그리고 LOBBY에 들어갈 때) 새로: 전력, 순찰 시계, 반복 판정, 교란, 지시 기록, 난수 (판 시드에서). */
+    private void vsResetGame() {
+        vsPower = VS_POWER_START;
+        vsPunchRoom = null;
+        vsRepeatRoom = null; vsRepeatAtMs = NO_TIME;
+        vsJamUntilMs = NO_TIME; vsJamStartMs = NO_TIME; vsJamVibMs = 0;
+        vsOrders.clear(); vsOrdersArr = NO_ORDERS;
+        vsRnd = new Random(seed ^ 0x5653L);
+    }
+
+    /** 지시 기록 (새것부터 VS_ORDER_KEEP개). 폰 화면과 보드 도청(vsHq)이 같이 씀. */
+    private void vsLog(String s) {
+        vsOrders.add(0, s);
+        while (vsOrders.size() > VS_ORDER_KEEP) vsOrders.remove(vsOrders.size() - 1);
+        vsOrdersArr = vsOrders.toArray(new String[vsOrders.size()]);
+    }
+
+    /** 같은 방을 VS_REPEAT_MS 안에 다시 지시하는 중. */
+    private boolean vsRepeat(String r) { return r.equals(vsRepeatRoom) && clock() - vsRepeatAtMs < VS_REPEAT_MS; }
+
+    /** order(room): 경비원이 그 방 지시 지점에 가서 둘러보고 순찰로. 경비원이 도둑이나 빛을 보는 중이면 AI가 먼저라 NOT NOW. */
+    private void vsOrder(int client, int roomIdx) {
+        MapGuard g = vsCanCommand() ? guards[0] : null;
+        if (g == null || roomIdx < 0 || roomIdx >= VsState.ROOMS.length || g.seeing() || g.lightSeen() || g.state == MapGuard.State.CHASE) {
+            vsReply(client, "NOT NOW");
+            return;
+        }
+        String r = VsState.ROOMS[roomIdx];
+        int cost = VS_ORDER_COST * (vsRepeat(r) ? 2 : 1);
+        if (vsPower < cost) { vsReply(client, "NO POWER"); return; }
+        vsPower -= cost;
+        vsRepeatRoom = r; vsRepeatAtMs = now;
+        // 안쪽 방(vault)인데 키패드 문이 닫혀 있으면 창고의 문 앞으로 (관제사에게 문 상태를 알려 주지 않음)
+        boolean shut = "vault".equals(r) && !keypadOpen;
+        int[] p = shut ? VS_KEYPAD_POINT : VS_ORDER_POINTS[roomIdx];
+        g.order(shut ? "storage" : r, p[0], p[1], now);
+        vsLog(r.toUpperCase(java.util.Locale.US));
+        vsReply(client, "OK");
+    }
+
+    /** jam: VS_JAM_MS 동안 진동 교란 (쿨다운은 교란 시작부터). 맞았는지는 관제사에게 알려 주지 않음. */
+    private void vsJam(int client) {
+        if (!vsCanCommand()) { vsReply(client, "NOT NOW"); return; }
+        if (now < vsJamStartMs + VS_JAM_COOLDOWN_MS) { vsReply(client, "COOLDOWN"); return; }
+        if (vsPower < VS_JAM_COST) { vsReply(client, "NO POWER"); return; }
+        vsPower -= VS_JAM_COST;
+        vsJamStartMs = now; vsJamUntilMs = now + VS_JAM_MS; vsJamVibMs = now;
+        vsLog("JAM");
+        vsReply(client, "OK");
+        updateVib();   // 금고 화면이면 바로 엉터리 진동
+    }
+
+    /** ignore: 경비원이 소음을 듣고 가는 중이면 바로 순찰로. 아니면 NOT NOW. */
+    private void vsIgnore(int client) {
+        if (!vsCanCommand() || !guards[0].noiseDriven()) { vsReply(client, "NOT NOW"); return; }
+        if (vsPower < VS_IGNORE_COST) { vsReply(client, "NO POWER"); return; }
+        vsPower -= VS_IGNORE_COST;
+        guards[0].ignoreNoise();
+        vsLog("IGNORE");
+        vsReply(client, "OK");
+    }
+
+    /** 순찰 시계 (§4.3): 경비원이 PATROL로 순찰점에 닿았고 그 방이 마지막으로 찍은 방과 다르면 전력 +VS_PUNCH_POWER. */
+    private void vsPunch() {
+        String a = guards[0].popArrival();
+        if (a == null || a.equals(vsPunchRoom)) return;
+        vsPunchRoom = a;
+        vsPower = Math.min(VS_POWER_MAX, vsPower + VS_PUNCH_POWER);
+    }
+
+    /** 진동 교란이 남은 시간 (대전 판 중에만, 일시정지 중에는 멈춤). */
+    private long vsJamLeft() {
+        if (!versus || !(inPlay() || phase == Phase.PAUSED)) return 0;
+        return Math.max(0, vsJamUntilMs - clock());
+    }
+
+    /** 지금 금고 화면 진동을 교란 중 (Mode.SAFE, 어느 단계든). */
+    private boolean jamVib() { return versus && inPlay() && mode == Mode.SAFE && now < vsJamUntilMs; }
+
+    /** 교란 진동 하나: 멈춤 / 아무 세기 / 아무 박자 (판 시드 난수, 다이얼과 무관). VIB_TICK은 다이얼 틱 소리가 나므로 안 씀. */
+    private OutputCmd jamNoise() {
+        switch (vsRnd.nextInt(3)) {
+            case 0: return OutputCmd.vibStop();
+            case 1: return OutputCmd.vibLevel(15 + vsRnd.nextInt(76));
+            default: return OutputCmd.vibPattern(10 + vsRnd.nextInt(70), 10 + vsRnd.nextInt(70), 0, 30 + vsRnd.nextInt(71));
+        }
+    }
+
+    /** 무전 도청 (§4.5): 순찰 경로를 보여 주는 동안 "HQ> WORKROOM, JAM" (최근 VS_ORDER_LOG개, 새것부터). 그 뒤 지시도 바로 반영. */
+    private String vsHqText() {
+        if (!(inPlay() || phase == Phase.PAUSED) || clock() >= patrolShowUntilMs) return null;
+        if (vsOrders.isEmpty()) return "HQ> NO ORDERS";
+        StringBuilder b = new StringBuilder("HQ> ");
+        for (int i = 0; i < Math.min(VS_ORDER_LOG, vsOrders.size()); i++) { if (i > 0) b.append(", "); b.append(vsOrders.get(i)); }
+        return b.toString();
+    }
+
+    /** 폰에 보낼 상태 (§5.3). 대전 판이 아니면 마지막 판 값에 phase = "TITLE", 연결·응답만 새로. */
+    private VsState buildVs() {
+        VsState v = vsIdle;
+        // 대전 판이 아니면 바뀐 것(연결·응답)이 없을 때 지난 것을 그대로 (보통 판에서 이벤트마다 새로 만들지 않게)
+        if (!versus && v != null && v.link == vsLink && v.ip == vsIp && v.port == vsPort && v.operator == vsOperator && v.msgSeq == vsMsgSeq) return v;
+        if (versus) { v = new VsState(); fillVs(v); vsLast = v; }
+        else { v = vsLast != null ? vsLast.copy() : new VsState(); v.phase = "TITLE"; v.jamLeft = 0; }
+        v.link = vsLink; v.ip = vsIp; v.port = vsPort; v.operator = vsOperator;
+        v.msg = vsMsg; v.msgTo = vsMsgTo; v.msgSeq = vsMsgSeq;
+        vsIdle = versus ? null : v;
+        return v;
+    }
+
+    private void fillVs(VsState v) {
+        boolean lobby = phase == Phase.LOBBY, playing = inPlay() || phase == Phase.PAUSED;
+        long c = clock();
+        v.phase = phase.name();
+        v.timeLimit = VS_TIME_SEC * 1000L;
+        v.timeLeft = lobby ? v.timeLimit : timeLeftMs;
+        v.escapeLeft = lobby ? 0 : escapeLeftMs;
+        v.suspicion = lobby ? 0 : Math.round(suspicion);
+        v.power = vsPower;
+        if (vsRepeatRoom != null && c - vsRepeatAtMs < VS_REPEAT_MS) { v.repeatRoom = vsRepeatRoom; v.repeatLeft = VS_REPEAT_MS - (c - vsRepeatAtMs); }
+        v.jamLeft = vsJamLeft();
+        v.jamCooldown = Math.max(0, vsJamStartMs + VS_JAM_COOLDOWN_MS - c);
+        MapGuard g = guards[0];
+        if (lobby || g.room == null) {   // 판 전: 경비원 시작 자리
+            MapData.Obj s = map.get("guard_start");
+            if (s == null) s = map.patrol().get(0);
+            v.guardRoom = s.room; v.guardX = s.x; v.guardY = s.y; v.guardDir = 90;
+        } else {
+            v.guardRoom = g.room; v.guardX = Math.round(g.x); v.guardY = Math.round(g.y);
+            v.guardDir = ((Math.round(g.dirDeg) % 360) + 360) % 360;
+            v.guardState = g.state.name(); v.guardIcon = g.icon(); v.guardOrdered = g.ordered();
+        }
+        if (!lobby) {
+            int n = 0;
+            for (Noise z : noises) if (c - z.t <= NOISE_SHOW_MS) n++;
+            if (n > 0) {
+                v.noiseCount = n;
+                v.noiseRoom = new String[n]; v.noiseX = new int[n]; v.noiseY = new int[n]; v.noiseR = new int[n]; v.noiseAge = new float[n];
+                int i = 0;
+                for (Noise z : noises) if (c - z.t <= NOISE_SHOW_MS) {
+                    v.noiseRoom[i] = z.room; v.noiseX[i] = Math.round(z.bx); v.noiseY[i] = Math.round(z.by); v.noiseR[i] = z.radius;
+                    v.noiseAge[i] = Math.max(0, Math.min(1f, (c - z.t) / (float) NOISE_SHOW_MS));
+                    i++;
+                }
+            }
+            // 안개: 경비원이 보는 중 · 빛을 알아챈 중 · 탈출 중에만 도둑 자리
+            String why = !playing || room == null ? null : seen ? "SEEN" : lightNoticed ? "LIGHT" : escapeShown() ? "ESCAPE" : null;
+            if (why != null) { v.thiefWhy = why; v.thiefRoom = room; v.thiefX = Math.round(px); v.thiefY = Math.round(py); }
+            v.orders = vsOrdersArr;
+            v.outcome = outcome == Outcome.NONE ? null : outcome.name();
+        }
+    }
+
     // 테스트용
     int[] pickAnglesForTest() { return pickAngles; }
     float drillRateForTest() { return drillRate; }
@@ -2022,5 +2363,19 @@ public final class GameEngine {
     float[] playerForTest() { return new float[] { px, py }; }
     String roomForTest() { return room; }
     void placeForTest(String r, float x, float y) { room = r; px = x; py = y; }
+
+    /** GameEvent.debugPlace: 맵 판에서만 (화면 캡처용). */
+    private void debugPlace(GameEvent e) {
+        if (map == null || !mapMode || !inPlay()) return;
+        if (e.c == 2) { if (phase == Phase.PLAYING && mode == Mode.MAP) startEscape(); return; }   // 경보·탈출 장면
+        if (e.a < 0 || e.a >= map.rooms.size()) return;
+        String r = map.rooms.get(e.a);
+        float x = e.b >> 16, y = e.b & 0xffff;
+        if (e.c == 0) { if (mode == Mode.MAP) placeForTest(r, x, y); }
+        else guards[0].placeForTest(r, x, y, e.f);
+    }
     float suspicionForTest() { return suspicion; }
+    void noiseForTest(String r, float x, float y, int radius) { noise(r, x, y, radius); }
+    void openKeypadForTest() { openKeypad(); }
+    void vsPowerForTest(int p) { vsPower = p; }
 }

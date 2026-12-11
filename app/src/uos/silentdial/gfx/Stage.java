@@ -136,7 +136,8 @@ final class Stage {
         held = null; played = false; resVideo = false; resFrom = null; endLoaded = 0; tailHeld = false; leadPending = false;
     }
 
-    private boolean demoHover;   // 타이틀에서 DEMO를 가리키는 중 (DEMO는 난이도 화면 없이 인트로로 가므로 여기서 미리 준비)
+    private boolean demoHover;   // 타이틀에서 SINGLE PLAY를 가리키는 중 (인트로 영상을 여기서 미리 준비)
+    private boolean howLoaded;   // HOW TO PLAY 그림을 올려 둠 (화면을 나가면 내림)
     static final int SHOT_FADE_MS = 700, UI_IN_MS = 380, BAR_PX = 72;
     /** 엔딩: 편지 컷을 드나들 때 검정으로 잠겼다(OUT) 밝아지는(IN) 시간. */
     static final int DIP_OUT_MS = 300, DIP_IN_MS = 600;
@@ -204,9 +205,9 @@ final class Stage {
                 if (movie != null) startEndingMovie(s, now);
             }
         }
-        // DEMO: 난이도 화면이 없으니 타이틀에서 DEMO를 가리키면 영상을 미리 준비하고, 다른 항목으로 옮기면 내려놓는다
+        // 타이틀에서 SINGLE PLAY를 가리키면 인트로 영상을 미리 준비하고 (그 안의 DEMO·NORMAL·HIGH 모두 인트로로 감), 다른 항목으로 옮기면 내려놓는다
         boolean hover = s.phase == Phase.TITLE && s.titleMenu != null && s.menuIndex >= 0 && s.menuIndex < s.titleMenu.length
-                && "DEMO".equals(s.titleMenu[s.menuIndex]);
+                && "SINGLE PLAY".equals(s.titleMenu[s.menuIndex]);
         if (hover != demoHover) {
             demoHover = hover;
             if (movie != null && !movie.failed(IntroScript.VIDEO)) {
@@ -347,7 +348,7 @@ final class Stage {
      */
     static boolean handles(RenderSnapshot s) {
         switch (s.phase) {
-            case BOOT: case TITLE: case HOW_TO: case RANKING: case DIFFICULTY: case INTRO: return true;
+            case BOOT: case TITLE: case HOW_TO: case RANKING: case DIFFICULTY: case INTRO: case LOBBY: return true;
             case ENDING: return s.endLeadMs <= 0;   // 성공 엔딩의 리드인 동안은 게임 장면 (출구, drawFront가 검게 닫음)
             case RESULT: return s.map && (GameConfig.ENDING_ENABLED || s.outcome == Outcome.CLEAR);
             default: return false;
@@ -373,6 +374,40 @@ final class Stage {
         dust(p, now, s.phase == Phase.TITLE || s.phase == Phase.BOOT ? 1f : 0.5f);
         if (s.phase != Phase.TITLE && s.phase != Phase.BOOT) p.rect(0, 0, 800, 1280, 0xcc050608);   // 하위 메뉴: 글자가 잘 읽히게
         p.bitmap("vignette", 1, vignette, 400, 640, 800, 1280, 0, 1f);
+        boolean howHover = s.phase == Phase.TITLE && s.titleMenu != null && s.menuIndex >= 0 && s.menuIndex < s.titleMenu.length
+                && "HOW TO PLAY".equals(s.titleMenu[s.menuIndex]);
+        if (s.phase == Phase.HOW_TO) drawHowTo(p, s);
+        else if (howHover) prefetchHowTo(p, HowTo.pages(s), 0);   // 들어가기 전에 첫 쪽을 미리
+        else if (howLoaded) forgetHowTo(p);                         // 판 중에는 그림을 내려 둠
+    }
+
+    /** HOW TO PLAY 그림 칸 (HowTo): 한 장, 또는 전·후 두 장을 반씩. 앞뒤 쪽을 미리 불러 넘길 때 멈칫하지 않게. */
+    private void drawHowTo(Painter p, RenderSnapshot s) {
+        HowTo.Page[] pages = HowTo.pages(s);
+        int i = HowTo.index(s, pages);
+        prefetchHowTo(p, pages, i);
+        HowTo.Page pg = pages[i];
+        p.rect(HowTo.X - 10, HowTo.Y - 10, HowTo.W + 20, HowTo.H + 20, 0x99000000);
+        if (pg.after == null) p.image(pg.image, HowTo.X, HowTo.Y, HowTo.W, HowTo.H, 0xffffffff);
+        else {
+            int half = HowTo.IMG_W / 2;
+            p.imageSrc(pg.image, 0, 0, half, HowTo.IMG_H, HowTo.X, HowTo.Y, HowTo.W / 2, HowTo.H, 0xffffffff);
+            p.imageSrc(pg.after, half, 0, half, HowTo.IMG_H, HowTo.X + HowTo.W / 2, HowTo.Y, HowTo.W / 2, HowTo.H, 0xffffffff);
+        }
+    }
+
+    private void prefetchHowTo(Painter p, HowTo.Page[] pages, int i) {
+        howLoaded = true;
+        for (int k = Math.max(0, i - 1); k <= Math.min(pages.length - 1, i + 1); k++) {
+            p.prefetch(pages[k].image);
+            if (pages[k].after != null) p.prefetch(pages[k].after);
+        }
+    }
+
+    private void forgetHowTo(Painter p) {
+        howLoaded = false;
+        for (HowTo.Page[] set : new HowTo.Page[][] { HowTo.MAP, HowTo.SAFE })
+            for (HowTo.Page pg : set) { p.forget(pg.image); if (pg.after != null) p.forget(pg.after); }
     }
 
     /**
@@ -411,6 +446,7 @@ final class Stage {
     /** 글자 층 위에 그림: 검정에서 밝아지기, 번쩍임, 컷신 진행 막대. */
     void drawFront(Painter p, RenderSnapshot s, long now) {
         p.setDim(0, 0);
+        jamStatic(p, s, now);
         if (s.phase == Phase.ENDING && s.endLeadMs > 0) {   // 성공 엔딩의 리드인: 출구 장면이 문을 밀고 나가듯 검게 닫힘
             float u = 1 - Math.min(1f, s.endLeadMs / (float) EndingScript.LEAD_IN_MS);
             p.rect(0, 0, 800, 1280, ((int) (u * u * (3 - 2 * u) * 255) << 24));
@@ -444,6 +480,32 @@ final class Stage {
             float u = bm / 2600f, a = (1 - u) * (1 - u);
             p.glow(400, 520, 420 + 500 * u, 520 + 600 * u, ((int) (a * 150) << 24) | 0xffd9a0, true);
         }
+    }
+
+    /**
+     * 관제실 대전: 관제사의 진동 교란 중(vsJamLeftMs) 금고 화면에 옅은 잡음 (docs/multiplayer.md §4.2).
+     * 가는 가로줄이 약 22번/초 자리를 바꾸고 화면이 살짝 깜박이며, 흐린 띠 하나가 위에서 아래로 지나간다. 사각형만 (프레임마다 새 객체 없음).
+     * 끝나기 전 0.4초 동안 옅어진다. 글자(JAMMED)는 Overlay가.
+     */
+    private static void jamStatic(Painter p, RenderSnapshot s, long now) {
+        if (!s.versus || s.vsJamLeftMs <= 0 || s.mode != Mode.SAFE || (s.phase != Phase.PLAYING && s.phase != Phase.ESCAPE)) return;
+        float in = Math.min(1f, s.vsJamLeftMs / 400f);
+        int seed = (int) (now / 45) * 0x9e3779b1;
+        int f = seed ^ seed >>> 15;
+        p.rect(0, 0, 800, 1280, ((int) (in * (f & 0x1f)) << 24));   // 화면 전체가 아주 살짝 깜박임
+        for (int i = 0; i < 20; i++) {
+            int r = seed + i * 0x6d2b79f5;
+            r ^= r << 13; r ^= r >>> 17; r ^= r << 5;   // xorshift
+            float y = (r & 0x7ff) / 2047f * 1280;
+            float h = 1 + (r >>> 11 & 3);
+            float x = (r >>> 13 & 0xff) / 255f * 240 - 120;
+            float w = 360 + (r >>> 21 & 0x1ff);
+            int a = (int) (in * (30 + (r >>> 3 & 0x3f)));
+            p.rect(x, y, w, h, (a << 24) | ((r & 0x40000000) != 0 ? 0xdfe6ea : 0x000000));
+        }
+        float band = (now % 1700) / 1700f * 1400 - 70;
+        p.rect(0, band, 800, 52, ((int) (in * 34) << 24) | 0xb8c4cc);
+        p.rect(0, band + 52, 800, 2, ((int) (in * 70) << 24) | 0xdfe6ea);
     }
 
     // ------------------------------------------------------------------

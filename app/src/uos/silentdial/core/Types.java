@@ -4,8 +4,11 @@ package uos.silentdial.core;
 public final class Types {
     private Types() {}
 
-    /** ENDING = 판이 끝난 뒤 결과 화면 앞의 엔딩 컷 (맵 버전, core/EndingScript). */
-    public enum Phase { BOOT, TITLE, DIFFICULTY, HOW_TO, RANKING, INTRO, READY, PLAYING, PAUSED, ESCAPE, ENDING, RESULT, ERROR }
+    /**
+     * ENDING = 판이 끝난 뒤 결과 화면 앞의 엔딩 컷 (맵 버전, core/EndingScript).
+     * LOBBY = 관제실 대전(VERSUS) 대기 화면: 접속 주소를 띄우고 관제사(폰)를 기다림 (docs/multiplayer.md §3). 맨 뒤에 둠 (순서값을 쓰는 곳이 있어서).
+     */
+    public enum Phase { BOOT, TITLE, DIFFICULTY, HOW_TO, RANKING, INTRO, READY, PLAYING, PAUSED, ESCAPE, ENDING, RESULT, ERROR, LOBBY }
 
     public enum Mode { MAP, INSPECT, SAFE, KEYPAD, RADIO, OPENING }
 
