@@ -44,6 +44,8 @@ public final class MapGuard {
     private boolean byNoise;        // 지금의 INVESTIGATE·LOOK이 소음을 듣고 간 것 (빛·도둑·지시가 아님): 대전 '무시해'
     private String arrivedRoom;     // 지난 popArrival 뒤 PATROL로 닿은 순찰점의 방 (대전 순찰 시계)
     private float lightX, lightY;   // 알아챈 빛의 자리 (렌즈 또는 빛이 닿은 바닥)
+    private List<MapData.Obj> nextRoute;   // 대전: 관제사가 바꾼 순찰 경로. 가던 순찰점에 닿거나 순찰로 돌아갈 때 이것으로 바꿈
+    private MapData.Obj blockedFallback;   // 대전: 갈 수 없는 순찰점(닫힌 키패드 문 너머) 대신 가는 자리 (null = 그 자리에서 다음 점으로)
     private long lightSinceMs = -1;  // 빛이 계속 보이기 시작한 시각 (-1 = 안 보임)
     private long watchStartMs = -1;
 
@@ -77,7 +79,7 @@ public final class MapGuard {
         room = s.room; x = s.x; y = s.y; dirDeg = 90;
         state = State.PATROL; waypoint = firstWaypoint; moving = false;
         path = null; seeing = heard = watching = violated = lightSeen = ordered = byNoise = false; watchStartMs = -1; lightSinceMs = -1;
-        arrivedRoom = null;
+        arrivedRoom = null; nextRoute = null;
         grids.clear(); gridsKeypadOpen = false;
         setGoal(patrol.get(waypoint).room, patrol.get(waypoint).x, patrol.get(waypoint).y);
     }
@@ -108,9 +110,40 @@ public final class MapGuard {
         lookStartMs = now; lookUntilMs = now + ms; lookBaseDeg = dirDeg;
     }
 
+    /**
+     * 대전 판 시작 (reset 바로 뒤): 관제사가 LOBBY에서 정한 순찰 경로를 첫 점부터 걷는다 (multiplayer.md §4.7).
+     */
+    public void useRoute(List<MapData.Obj> pts) {
+        patrol = pts; loop = true; nextRoute = null; waypoint = 0;
+        setGoal(pts.get(0).room, pts.get(0).x, pts.get(0).y);
+    }
+
+    /**
+     * 대전 판 중 경로 변경: 지금 가던 순찰점에 닿으면 (또는 지시·소음에서 순찰로 돌아갈 때) 새 경로의 가장 가까운 점부터 걷는다.
+     */
+    public void setRoute(List<MapData.Obj> pts) { nextRoute = pts; }
+
+    /** 새 경로가 다음 순찰점을 기다리는 중. */
+    public boolean routePending() { return nextRoute != null; }
+
+    /** 지금 걷는 순찰 경로 (대본이면 대본 경로). 경로를 바꾸면 다른 목록이 된다 (엔진이 순찰 경로 표시를 다시 만들 때 비교). */
+    public List<MapData.Obj> route() { return patrol; }
+
+    /** 대전: 닫힌 키패드 문 너머의 순찰점 대신 갈 자리 (관제사의 안쪽 방 지시와 같은 키패드 문 앞). null이면 쓰지 않음. */
+    public void setBlockedFallback(MapData.Obj p) { blockedFallback = p; }
+
+    /** 기다리던 새 경로로 바꾸고 가장 가까운 점을 고른다. 그 점에 이미 서 있으면 그다음 점. */
+    private void takeNextRoute() {
+        patrol = nextRoute; nextRoute = null;
+        waypoint = nearestPatrol();
+        MapData.Obj w = patrol.get(waypoint);
+        if (room.equals(w.room) && MapData.hypot(w.x - x, w.y - y) < 1f) waypoint = (waypoint + 1) % patrol.size();
+    }
+
     /** 도착한 뒤 다음 점으로. 대본이면 마지막 점에서 멈춘다. */
     private void nextWaypoint() {
-        if (loop) waypoint = (waypoint + 1) % patrol.size();
+        if (loop && nextRoute != null) takeNextRoute();
+        else if (loop) waypoint = (waypoint + 1) % patrol.size();
         else if (waypoint + 1 >= patrol.size()) { scriptDone = true; moving = false; dirDeg = postDeg; return; }
         else waypoint++;
         MapData.Obj w = patrol.get(waypoint);
@@ -188,7 +221,8 @@ public final class MapGuard {
     private void backToPatrol() {
         heard = false; ordered = false; byNoise = false;
         state = State.RETURN;
-        if (loop) waypoint = nearestPatrol();   // 대본이면 걷던 점으로 돌아가 이어 감
+        if (loop && nextRoute != null) takeNextRoute();
+        else if (loop) waypoint = nearestPatrol();   // 대본이면 걷던 점으로 돌아가 이어 감
         MapData.Obj w = patrol.get(waypoint);
         setGoal(w.room, w.x, w.y);
     }
@@ -371,7 +405,14 @@ public final class MapGuard {
         float tx = gx, ty = gy;
         if (!goalRoom.equals(room)) {
             door = map.nextDoor(room, goalRoom, keypadOpen);
-            if (door == null) { goalRoom = room; return true; }   // 갈 수 없는 방 (닫힌 키패드 문 너머)
+            if (door == null) {   // 갈 수 없는 방 (닫힌 키패드 문 너머)
+                // 대전: 순찰점이면 키패드 문 앞으로 대신 간다 (닿아도 그 방이 아니므로 순찰 시계는 안 찍힘)
+                if (blockedFallback != null && (state == State.PATROL || state == State.RETURN) && !goalRoom.equals(blockedFallback.room)) {
+                    setGoal(blockedFallback.room, blockedFallback.x, blockedFallback.y);
+                    return false;
+                }
+                goalRoom = room; return true;
+            }
             tx = door.cx(); ty = door.cy();
         }
         if (path == null || !room.equals(pathRoom)) {

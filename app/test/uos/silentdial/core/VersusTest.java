@@ -677,10 +677,265 @@ final class VersusTest {
         eq("HQ WINS         ", t.s().lcd1, "lcd: HQ wins");
     }
 
+    // ------------------------------------------------------------------
+    // 순찰 경로 편집 (§4.7)
+    // ------------------------------------------------------------------
+
+    /** 기본 순찰과 같은 간격 규칙을 통과하는 7점 경로 (방 상한 2+2+2+1을 다 씀). */
+    static final String ROUTE7 = "corridor:400:620,workroom:450:640,workroom:650:1050,corridor:400:1000,storage:300:720,vault:400:440,storage:420:1080";
+
+    /** 폰의 pts 문자열을 NetServer처럼 NET_ROUTE 여러 건으로. */
+    static void route(VsRig v, String pts, int client) {
+        int[] p = VsRoute.parse(pts);
+        if (p == null) v.cmd(NET_ROUTE, -1, client);
+        else if (p.length == 0) v.cmd(NET_ROUTE, 0, client);
+        else for (int a : p) v.cmd(NET_ROUTE, a, client);
+    }
+    static void route(VsRig v, String pts) { route(v, pts, HQ); }
+
+    /** 상태의 경로를 pts 문자열로. */
+    static String routeOf(VsState s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.routeRoom.length; i++) {
+            if (i > 0) b.append(',');
+            b.append(s.routeRoom[i]).append(':').append(s.routeX[i]).append(':').append(s.routeY[i]);
+        }
+        return b.toString();
+    }
+
+    static String routeOf(List<MapData.Obj> l) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.size(); i++) { if (i > 0) b.append(','); b.append(l.get(i).room).append(':').append(l.get(i).x).append(':').append(l.get(i).y); }
+        return b.toString();
+    }
+
+    /** 묶기·읽기, 규칙 (방 상한, 간격, 길이, 걸을 수 있는 자리), 관전자, 잘못된 묶음. 거절되면 경로는 그대로. */
+    static void versusRouteRules() throws Exception {
+        // 묶음
+        int a = VsRoute.pack(7, 6, 3, 800, 1280);
+        check(a > 0, "packed value is positive");
+        eq(7, VsRoute.count(a), "count"); eq(6, VsRoute.index(a), "index"); eq(3, VsRoute.room(a), "room");
+        eq(800, VsRoute.x(a), "x"); eq(1280, VsRoute.y(a), "y");
+        eq(-1, VsRoute.pack(16, 0, 0, 0, 0), "too many to pack");
+        eq(-1, VsRoute.pack(2, 2, 0, 0, 0), "index past count");
+        eq(null, VsRoute.parse("kitchen:1:2"), "unknown room");
+        eq(null, VsRoute.parse("corridor:900:2"), "x out of range");
+        eq(null, VsRoute.parse("corridor:4"), "short item");
+        eq(0, VsRoute.parse(" ").length, "empty = no points");
+        eq(GameConfig.VS_ROUTE_MAX, GameConfig.VS_ROUTE_CAP[0] + GameConfig.VS_ROUTE_CAP[1] + GameConfig.VS_ROUTE_CAP[2] + GameConfig.VS_ROUTE_CAP[3],
+                "max = sum of the room caps");
+        eq(1, GameConfig.VS_ROUTE_CAP[VsState.roomIndex("vault")], "vault (main safe room) holds one point");
+
+        // 기본 순찰은 규칙을 통과한다 (가장 짧은 구간보다 VS_ROUTE_MIN_PX가 작음)
+        MapData m = MapTest.load();
+        List<MapData.Obj> def = m.patrol();
+        eq(null, VsRoute.check(m, VsRoute.parse(routeOf(def))), "default patrol is a valid route");
+
+        VsRig v = new VsRig(41);
+        v.r.tick();
+        v.link();
+        v.toLobby();
+        v.join(HQ);
+        String start = routeOf(v.vs());
+        eq(routeOf(def), start, "lobby shows the default route");
+        check(!v.vs().routeCustom, "default");
+        String[][] bad = {
+                { "corridor:400:620", "TOO SHORT" },
+                { "", "TOO SHORT" },
+                { ROUTE7 + ",corridor:400:860", "TOO LONG" },
+                { "corridor:175:360,workroom:450:640", "BLOCKED" },                                  // 경비원 책상 위
+                { "corridor:400:620,workroom:450:640,vault:400:440,vault:400:900", "ROOM FULL" },     // 안쪽 방 2점
+                { "workroom:450:640,workroom:650:1050,corridor:400:620,workroom:200:1150", "ROOM FULL" },   // 작업실 3점
+                { "corridor:400:620,workroom:450:640,workroom:450:900", "TOO CLOSE" },               // 이웃한 두 점 260
+                { "workroom:700:680,storage:300:720,corridor:100:680", "TOO CLOSE" },                // 마지막→처음, 문을 사이에 둔 90
+                { "kitchen:1:1,corridor:400:620", "BAD ROUTE" },
+        };
+        for (String[] b : bad) {
+            route(v, b[0]);
+            eq(b[1], v.msgFor(HQ), "rejected: " + b[0]);
+            eq(start, routeOf(v.vs()), "route unchanged after " + b[1]);
+        }
+        // 이웃하지 않은 두 점은 같은 방에서 가까워도 됨 (기본 순찰의 p1·p4도 240): 간격은 이웃한 두 점만
+        eq(null, VsRoute.check(m, VsRoute.parse("corridor:400:620,workroom:450:640,corridor:400:800,storage:300:720")), "only neighbours are spaced");
+        // 차례가 어긋난 묶음 (둘째 점이 먼저)
+        v.cmd(NET_ROUTE, VsRoute.pack(2, 1, 0, 400, 620), HQ);
+        eq("BAD ROUTE", v.msgFor(HQ), "out of order");
+        // 관전자
+        v.join(SPY);
+        route(v, ROUTE7, SPY);
+        eq("NOT HQ", v.msgFor(SPY), "spectator cannot edit");
+        v.cmd(NET_ROUTE_RESET, 0, SPY);
+        eq("NOT HQ", v.msgFor(SPY), "spectator cannot reset");
+        eq(start, routeOf(v.vs()), "still the default");
+
+        // 7점 (최대) 통과, LOBBY는 쿨다운 없이 몇 번이든
+        route(v, ROUTE7);
+        eq("OK", v.msgFor(HQ), "7 points OK");
+        eq(ROUTE7, routeOf(v.vs()), "route on the phone");
+        check(v.vs().routeCustom, "custom");
+        eq(0L, v.vs().routeCooldown, "no cooldown in the lobby");
+        route(v, "corridor:400:620,storage:300:720");
+        eq("OK", v.msgFor(HQ), "2 points OK, again at once");
+        eq("corridor:400:620,storage:300:720", routeOf(v.vs()), "replaced");
+        eq(0, v.vs().orders.length, "lobby edits are not logged");
+        v.cmd(NET_ROUTE_RESET, 0, HQ);
+        eq("OK", v.msgFor(HQ), "reset OK");
+        eq(start, routeOf(v.vs()), "back to the default");
+        check(!v.vs().routeCustom, "default again");
+        // READY 중에는 NOT NOW
+        v.r.press(BTN_CENTER);
+        eq(Phase.READY, v.s().phase, "ready");
+        route(v, ROUTE7);
+        eq("NOT NOW", v.msgFor(HQ), "not during READY");
+    }
+
+    /** 사람이 x, y에 와 있는지 (경로 점에 닿음). */
+    private static boolean at(MapGuard g, String room, int x, int y) { return room.equals(g.room) && Math.abs(g.x - x) < 2 && Math.abs(g.y - y) < 2; }
+
+    /** LOBBY에서 정한 경로를 판에서 그대로 걷고 (첫 점부터 차례로), 도청 화면의 경로도 그것. 안쪽 방 점은 키패드 문이 닫혀 있으면 문 앞. */
+    static void versusRouteGuard() throws Exception {
+        VsRig v = new VsRig(43);
+        v.r.tick();
+        v.link();
+        v.toLobby();
+        v.join(HQ);
+        String rt = "storage:300:720,corridor:400:1000,workroom:450:640";
+        route(v, rt);
+        eq("OK", v.msgFor(HQ), "route set in the lobby");
+        v.r.press(BTN_CENTER);
+        v.run(GameConfig.READY_MS + 100);
+        eq(Phase.PLAYING, v.s().phase, "playing");
+        eq(rt, routeOf(v.guard().route()), "the guard walks the HQ route");
+        eq(rt, routeOf(v.vs()), "phone shows it");
+        check(v.vs().routeCustom && !v.vs().routeWait, "custom, nothing waiting");
+        v.r.place("vault", 400, 700); v.r.cover(true);   // 경비원이 안 가는 곳 (키패드 문 닫힘)
+        int[][] pts = { { 300, 720 }, { 400, 1000 }, { 450, 640 } };
+        String[] rooms = { "storage", "corridor", "workroom" };
+        List<Integer> seq = new ArrayList<Integer>();
+        for (long k = 0; k < 120000 && seq.size() < 5; k += GameConfig.ENGINE_TICK_MS) {
+            v.tick();
+            for (int i = 0; i < 3; i++)
+                if (at(v.guard(), rooms[i], pts[i][0], pts[i][1]) && (seq.isEmpty() || seq.get(seq.size() - 1) != i)) seq.add(i);
+        }
+        eq("[0, 1, 2, 0, 1]", seq.toString(), "points in order, then around again");
+        eq(MapGuard.State.PATROL, v.guard().state, "still patrolling");
+        // 도청 화면의 선분: 새 경로의 방들 (기본 경로와 달리 작업실→창고는 복도를 지나는 한 구간)
+        Map<String, List<float[]>> segs = v.r.eng.patrolSegsForTest();
+        check(segs.containsKey("storage") && segs.containsKey("corridor") && segs.containsKey("workroom") && !segs.containsKey("vault"), "segments by room");
+        boolean ends = false;
+        for (float[] s : segs.get("corridor")) if (s[2] == 400 && s[3] == 1000) ends = true;
+        check(ends, "a segment ends at the corridor point of the HQ route");
+
+        // 안쪽 방 점: 키패드 문이 닫혀 있으면 창고의 문 앞 (순찰 시계는 안 찍힘), 열리면 안으로
+        VsRig w = new VsRig(47);
+        w.r.tick(); w.link(); w.toLobby(); w.join(HQ);
+        route(w, "storage:300:720,vault:400:440");
+        eq("OK", w.msgFor(HQ), "vault route OK");
+        w.r.press(BTN_CENTER);
+        w.run(GameConfig.READY_MS + 100);
+        w.r.place("workroom", 400, 1150); w.r.cover(true);
+        r(w).eng.vsPowerForTest(0);
+        check(w.r.eng.patrolSegsForTest().containsKey("vault"), "intercept shows the line into the vault");
+        int fallback = 0;
+        boolean wasAt = false;
+        for (long k = 0; k < 90000 && fallback < 2; k += GameConfig.ENGINE_TICK_MS) {
+            w.tick();
+            check(!"vault".equals(w.guard().room), "never in the vault while the keypad door is shut");
+            boolean now = at(w.guard(), "storage", GameConfig.VS_KEYPAD_POINT[0], GameConfig.VS_KEYPAD_POINT[1]);
+            if (now && !wasAt) fallback++;
+            wasAt = now;
+        }
+        eq(2, fallback, "goes to the keypad door instead, twice");
+        eq(GameConfig.VS_PUNCH_POWER, w.power(), "one punch (storage), none at the keypad door");
+        w.r.eng.openKeypadForTest();
+        boolean inside = false;
+        for (long k = 0; k < 60000 && !inside; k += GameConfig.ENGINE_TICK_MS) { w.tick(); inside = at(w.guard(), "vault", 400, 440); }
+        check(inside, "keypad open: walks into the vault point");
+        w.tick();
+        eq(GameConfig.VS_PUNCH_POWER * 2, w.power(), "the vault point punches once he is really there");
+    }
+
+    /** 판 중 변경: 가던 순찰점에 닿은 뒤부터 새 경로, 쿨다운, 되돌리기, 지시 기록, 새 대전 LOBBY는 기본 경로. */
+    static void versusRouteInPlay() throws Exception {
+        VsRig v = new VsRig(53);
+        v.start();
+        v.hideThief();
+        String def = routeOf(v.vs());
+        List<MapData.Obj> old = v.guard().route();
+        String rt = "workroom:450:640,storage:300:720";
+        route(v, rt);
+        eq("OK", v.msgFor(HQ), "changed while playing");
+        eq(rt, routeOf(v.vs()), "phone shows the new route at once");
+        check(v.vs().routeWait, "waiting for the guard's next point");
+        check(v.guard().route() == old, "guard still on the old route");
+        eq(0, v.power() - GameConfig.VS_POWER_START, "no power spent");
+        eq("[ROUTE]", java.util.Arrays.toString(v.vs().orders), "logged (the thief can intercept it)");
+        check(v.vs().routeCooldown > GameConfig.VS_ROUTE_COOLDOWN_MS - 200, "cooldown running: " + v.vs().routeCooldown);
+        route(v, def);
+        eq("COOLDOWN", v.msgFor(HQ), "cooldown");
+        v.cmd(NET_ROUTE_RESET, 0, HQ);
+        eq("COOLDOWN", v.msgFor(HQ), "reset has the same cooldown");
+        // 가던 점 p1에 닿으면 새 경로 (가장 가까운 점 = 창고부터)
+        MapData.Obj p1 = old.get(0);
+        boolean reached = false;
+        for (long k = 0; k < 10000 && !reached; k += GameConfig.ENGINE_TICK_MS) {
+            v.tick();
+            reached = v.guard().route() != old;
+            if (reached) check(at(v.guard(), p1.room, p1.x, p1.y), "switched on reaching the old point");
+        }
+        check(reached, "switched");
+        eq(rt, routeOf(v.guard().route()), "new route walked");
+        check(!v.vs().routeWait, "nothing waiting");
+        List<String> visits = new ArrayList<String>();
+        for (long k = 0; k < 90000 && visits.size() < 3; k += GameConfig.ENGINE_TICK_MS) {
+            v.tick();
+            String hit = at(v.guard(), "storage", 300, 720) ? "S" : at(v.guard(), "workroom", 450, 640) ? "W" : null;
+            if (hit != null && (visits.isEmpty() || !visits.get(visits.size() - 1).equals(hit))) visits.add(hit);
+            check(!at(v.guard(), "corridor", 400, 860), "never at the old p4");
+        }
+        eq("[S, W, S]", visits.toString(), "nearest new point first, then around");
+        // 쿨다운이 끝나면 되돌리기
+        v.run(Math.max(0, v.vs().routeCooldown) + 100);
+        eq(0L, v.vs().routeCooldown, "cooldown over");
+        v.cmd(NET_ROUTE_RESET, 0, HQ);
+        eq("OK", v.msgFor(HQ), "reset");
+        eq(def, routeOf(v.vs()), "default on the phone");
+        check(!v.vs().routeCustom, "not custom");
+        boolean back = false;
+        for (long k = 0; k < 60000 && !back; k += GameConfig.ENGINE_TICK_MS) { v.tick(); back = def.equals(routeOf(v.guard().route())); }
+        check(back, "guard back on the default route");
+        // 일시정지 중에는 NOT NOW
+        v.run(GameConfig.VS_ROUTE_COOLDOWN_MS + 100);
+        route(v, rt);
+        eq("OK", v.msgFor(HQ), "changed again");
+        long cd = v.vs().routeCooldown;
+        v.r.eng.handle(GameEvent.touch(v.r.t, GameEvent.TOUCH_PAUSE));
+        eq(Phase.PAUSED, v.s().phase, "paused");
+        v.run(3000);
+        route(v, def);
+        eq("NOT NOW", v.msgFor(HQ), "not while paused");
+        // 새 대전 (타이틀 → MULTI PLAY): 경로는 기본부터
+        v.r.press(BTN_LEFT);
+        eq(Phase.TITLE, v.s().phase, "title");
+        eq(rt, routeOf(v.vs()), "title keeps the last values");
+        check(cd > 0, "had a cooldown");
+        v.toLobby();
+        eq(def, routeOf(v.vs()), "new lobby: default route");
+        check(!v.vs().routeCustom, "not custom");
+        // 판 시작마다 쿨다운은 새로 (LOBBY에서 고친 경로로 시작해도 바로 바꿀 수 있음)
+        route(v, rt);
+        v.r.press(BTN_CENTER);
+        v.run(GameConfig.READY_MS + 100);
+        eq(0L, v.vs().routeCooldown, "no cooldown at the start");
+        route(v, def);
+        eq("OK", v.msgFor(HQ), "first change in play right away");
+    }
+
     /** toJson: 올바른 JSON이고 §5.3의 키를 그 순서로 모두 담음. 같은 시드·입력이면 같은 글. */
     static void versusJson() throws Exception {
         String[] keys = { "v", "phase", "you", "operator", "link", "timeLeft", "timeLimit", "escapeLeft", "suspicion", "power", "powerMax",
-                "cost", "repeatRoom", "repeatLeft", "jamLeft", "jamCooldown", "guard", "view", "noises", "thief", "orders", "msg", "msgSeq", "outcome" };
+                "cost", "repeatRoom", "repeatLeft", "jamLeft", "jamCooldown", "guard", "view", "noises", "thief", "orders",
+                "route", "routeCustom", "routeWait", "routeCooldown", "routeRule", "msg", "msgSeq", "outcome" };
         // 문자열 이스케이프
         StringBuilder e = new StringBuilder();
         String nasty = "a\"b\\c\nd\te\u0001fé한/";
@@ -719,6 +974,13 @@ final class VersusTest {
             if (th != null) eq("[room, x, y, why]", ((Map<?, ?>) th).keySet().toString(), "thief keys");
             for (Object s : (List<?>) m.get("orders")) check(s instanceof String, "orders are strings");
             check(m.get("msg") == null || m.get("msg") instanceof String, "msg");
+            for (Object pt : (List<?>) m.get("route")) eq("[room, x, y]", ((Map<?, ?>) pt).keySet().toString(), "route point keys");
+            check(((List<?>) m.get("route")).size() >= GameConfig.VS_ROUTE_MIN || "TITLE".equals(m.get("phase")), "route has points");
+            check(m.get("routeCustom") instanceof Boolean && m.get("routeWait") instanceof Boolean, "route flags are booleans");
+            Map<?, ?> rule = (Map<?, ?>) m.get("routeRule");
+            eq("[min, max, dist, cooldown, cap]", rule.keySet().toString(), "route rule keys");
+            eq("{corridor=2, workroom=2, storage=2, vault=1}", rule.get("cap").toString(), "room caps");
+            eq((long) GameConfig.VS_ROUTE_MIN_PX, rule.get("dist"), "min distance");
         }
         // 시나리오 중간에 도둑·소음·지시·반복·교란이 실제로 다 나왔는지
         String all = runA.toString();

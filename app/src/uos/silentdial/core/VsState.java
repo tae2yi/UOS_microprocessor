@@ -53,6 +53,13 @@ public final class VsState {
     public int msgTo, msgSeq;          // 받는 client id, 응답마다 1씩 늚 (모두에게 같은 값)
     public String outcome;             // null 또는 CLEAR / CAUGHT / TIMEOUT
 
+    // ---- 순찰 경로 (§4.7, 관제사가 고칠 수 있음) ----
+    public String[] routeRoom = NO_STR;   // 관제사가 정한 경로 (안 고쳤으면 기본 순찰 p1..). 판 중에 바꾼 것은 경비원이 아직 옛 경로여도 새 경로
+    public int[] routeX = NO_INT, routeY = NO_INT;
+    public boolean routeCustom;        // false = 기본 순찰 경로
+    public boolean routeWait;          // 판 중에 바꾼 경로가 경비원의 다음 순찰점을 기다리는 중
+    public long routeCooldown;         // 다음 경로 변경까지 (판 중에만)
+
     public static int roomIndex(String name) {
         if (name != null) for (int i = 0; i < ROOMS.length; i++) if (ROOMS[i].equals(name)) return i;
         return -1;
@@ -79,6 +86,8 @@ public final class VsState {
         v.noiseCount = noiseCount; v.noiseRoom = noiseRoom; v.noiseX = noiseX; v.noiseY = noiseY; v.noiseR = noiseR; v.noiseAge = noiseAge;
         v.thiefWhy = thiefWhy; v.thiefRoom = thiefRoom; v.thiefX = thiefX; v.thiefY = thiefY;
         v.orders = orders; v.msg = msg; v.msgTo = msgTo; v.msgSeq = msgSeq; v.outcome = outcome;
+        v.routeRoom = routeRoom; v.routeX = routeX; v.routeY = routeY; v.routeCustom = routeCustom; v.routeWait = routeWait;
+        v.routeCooldown = routeCooldown;
         return v;   // 배열은 고치지 않으므로 같이 써도 됨
     }
 
@@ -129,6 +138,24 @@ public final class VsState {
         key(sb, "orders"); sb.append('[');
         for (int i = 0; i < orders.length; i++) { if (i > 0) sb.append(','); str(sb, orders[i]); }
         sb.append(']');
+        key(sb, "route"); sb.append('[');
+        for (int i = 0; i < routeRoom.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{\"room\":"); str(sb, routeRoom[i]);
+            sb.append(",\"x\":").append(routeX[i]).append(",\"y\":").append(routeY[i]).append('}');
+        }
+        sb.append(']');
+        key(sb, "routeCustom"); sb.append(routeCustom);
+        key(sb, "routeWait"); sb.append(routeWait);
+        key(sb, "routeCooldown"); sb.append(routeCooldown);
+        key(sb, "routeRule"); sb.append("{\"min\":").append(GameConfig.VS_ROUTE_MIN).append(",\"max\":").append(GameConfig.VS_ROUTE_MAX)
+                .append(",\"dist\":").append(GameConfig.VS_ROUTE_MIN_PX).append(",\"cooldown\":").append(GameConfig.VS_ROUTE_COOLDOWN_MS)
+                .append(",\"cap\":{");
+        for (int i = 0; i < ROOMS.length; i++) {
+            if (i > 0) sb.append(',');
+            str(sb, ROOMS[i]); sb.append(':').append(GameConfig.VS_ROUTE_CAP[i]);
+        }
+        sb.append("}}");
         key(sb, "msg"); str(sb, msgTo == forClient ? msg : null);
         key(sb, "msgSeq"); sb.append(msgSeq);
         key(sb, "outcome"); str(sb, outcome);

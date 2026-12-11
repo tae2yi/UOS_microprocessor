@@ -207,6 +207,14 @@ public final class GameEngine {
     private Random vsRnd = new Random(0);   // 소음 흐림·교란 진동 (판 시드에서)
     private VsState vsLast;                 // 마지막 대전 판 상태 (타이틀로 나가도 나머지는 이 값)
     private VsState vsIdle;                 // 대전 판이 아닐 때 마지막으로 내보낸 것 (연결·응답이 그대로면 다시 씀)
+    private List<MapData.Obj> vsRoute;      // 관제사가 정한 순찰 경로 (§4.7, null = 기본 map.patrol()). LOBBY에 새로 들어올 때 기본으로
+    private long vsRouteAtMs = NO_TIME;     // 판 중에 경로를 마지막으로 바꾼 시각 (VS_ROUTE_COOLDOWN_MS)
+    private final int[] vsRouteBuf = new int[VsRoute.PACK_MAX];   // NET_ROUTE로 받는 중인 점들
+    private int vsRouteN, vsRouteGot = -1;  // 받을 점 수, 받은 점 수 (-1 = 받는 중 아님)
+    private String[] vsRouteRoom = new String[0];   // 폰에 보낼 경로 (바뀔 때만 새 배열, 스냅샷이 그대로 들고 감)
+    private int[] vsRouteX = new int[0], vsRouteY = new int[0];
+    private Object vsRouteArrOf;            // vsRouteRoom 등을 만든 경로 (기본 경로면 map)
+    private List<MapData.Obj> segsRoute;    // patrolSegs를 만든 경로 (대전: 경비원이 새 경로로 바꾸면 다시 만듦)
 
     // ---- 엔딩 컷 (Phase.ENDING, EndingScript) ----
     private int endShot;
@@ -323,6 +331,7 @@ public final class GameEngine {
                         demo = false; versus = true; mapMode = true;
                         difficultyBeforeVs = difficulty;
                         difficulty = Difficulty.EASY;
+                        vsRoute = null; vsRouteGot = -1;   // 새 대전: 순찰 경로는 기본부터 (LOBBY에서 고친 것은 그 판에 씀)
                         vsResetGame();
                         enter(Phase.LOBBY);
                     } else if (item.equals("HOW TO PLAY")) { enter(Phase.HOW_TO); menuIndex = 0; }
@@ -1402,6 +1411,9 @@ public final class GameEngine {
         guardCount = Math.max(1, Math.min(MAX_GUARDS, demo || versus ? 1 : difficulty.mapGuards));
         if (versus) vsResetGame();
         guards[0].reset();
+        // 대전: 관제사가 정한 순찰 경로 (§4.7), 닫힌 키패드 문 너머 순찰점 대신 키패드 문 앞
+        guards[0].setBlockedFallback(versus ? MapData.Obj.point("storage", VS_KEYPAD_POINT[0], VS_KEYPAD_POINT[1]) : null);
+        if (versus && vsRoute != null) guards[0].useRoute(vsRoute);
         // 둘째부터는 같은 순찰 길을 반 바퀴 어긋나게 (플레이어가 시작하는 방은 피해서 시작)
         for (int i = 1; i < guardCount; i++) guards[i].resetOffset(map.patrol().size() * i / guardCount, st.room);
         mapLevel = 0; seen = false; lightNoticed = false;
@@ -1650,14 +1662,18 @@ public final class GameEngine {
 
     private void tut(int step, String text, String targetObj) { tutStep = step; tutText = text; tutObjId = targetObj; }
 
-    /** 순찰 경로를 방별 선분으로 (문을 지나는 구간은 문 가운데까지). 무전 도청 성공 후 화면에 그림. */
+    /**
+     * 순찰 경로를 방별 선분으로 (문을 지나는 구간은 문 가운데까지). 무전 도청 성공 후 화면에 그림.
+     * 대전이면 경비원이 지금 걷는 경로 (관제사가 고친 경로, §4.7). 안쪽 방 순찰점은 키패드 문을 지나는 선으로.
+     */
     private void buildPatrolSegs() {
         patrolSegs.clear();
-        List<MapData.Obj> pts = map.patrol();
+        List<MapData.Obj> pts = versus ? guards[0].route() : map.patrol();
+        segsRoute = pts;
         for (int i = 0; i < pts.size(); i++) {
             MapData.Obj a = pts.get(i), b = pts.get((i + 1) % pts.size());
             String r = a.room; float x = a.x, y = a.y;
-            List<MapData.Obj> doors = map.doorPath(a.room, b.room, false);
+            List<MapData.Obj> doors = map.doorPath(a.room, b.room, versus);
             if (doors == null) continue;
             for (MapData.Obj d : doors) {
                 seg(r, x, y, d.cx(), d.cy());
@@ -1714,6 +1730,7 @@ public final class GameEngine {
         for (Noise z : noises) z.t += d;
         for (MapGuard g : guards) if (g != null) g.shiftClock(d);
         vsJamUntilMs += d; vsJamStartMs += d; vsJamVibMs += d; vsRepeatAtMs += d;   // 대전: 교란·쿨다운·반복 판정도 멈춤 (연결 시간은 실제 시각)
+        vsRouteAtMs += d;
     }
 
     private int opened() {
@@ -2223,7 +2240,8 @@ public final class GameEngine {
             return;
         }
         if (!hq) {
-            if (op == GameEvent.NET_ORDER || op == GameEvent.NET_JAM || op == GameEvent.NET_IGNORE) vsReply(client, "NOT HQ");
+            if (op == GameEvent.NET_ORDER || op == GameEvent.NET_JAM || op == GameEvent.NET_IGNORE || op == GameEvent.NET_ROUTE_RESET
+                    || (op == GameEvent.NET_ROUTE && (arg < 0 || VsRoute.index(arg) == 0))) vsReply(client, "NOT HQ");   // 경로는 첫 점에만 한 번
             return;   // 관전자의 ALIVE·LEAVE는 아무 일 없음
         }
         vsHeardMs = now;
@@ -2237,6 +2255,8 @@ public final class GameEngine {
             case GameEvent.NET_ORDER: vsOrder(client, arg); break;
             case GameEvent.NET_JAM: vsJam(client); break;
             case GameEvent.NET_IGNORE: vsIgnore(client); break;
+            case GameEvent.NET_ROUTE: vsRoutePart(client, arg); break;
+            case GameEvent.NET_ROUTE_RESET: vsSetRoute(client, null); break;
             default: break;   // ALIVE: 신호만
         }
     }
@@ -2261,6 +2281,44 @@ public final class GameEngine {
         vsJamUntilMs = NO_TIME; vsJamStartMs = NO_TIME; vsJamVibMs = 0;
         vsOrders.clear(); vsOrdersArr = NO_ORDERS;
         vsRnd = new Random(seed ^ 0x5653L);
+        vsRouteAtMs = NO_TIME;   // 경로 변경 쿨다운은 판마다 새로 (경로 자체는 LOBBY에서 고친 것을 그대로)
+    }
+
+    /**
+     * NET_ROUTE 한 건 = 경로의 점 하나 (VsRoute.pack). 순서 0부터 차례로 다 모이면 vsSetRoute. 순서가 어긋나거나 arg가 -1이면 BAD ROUTE.
+     * net 스레드가 한 요청의 점들을 이어서 넣으므로, 사이에 끼는 것은 다른 명령(ALIVE 등)뿐이다.
+     */
+    private void vsRoutePart(int client, int arg) {
+        if (arg < 0) { vsRouteGot = -1; vsReply(client, "BAD ROUTE"); return; }
+        int n = VsRoute.count(arg), i = VsRoute.index(arg);
+        if (i == 0) { vsRouteN = n; vsRouteGot = 0; }
+        if (n == 0) { vsRouteGot = -1; vsSetRoute(client, new int[0]); return; }   // 빈 경로 → TOO SHORT
+        if (vsRouteGot != i || n != vsRouteN) { vsRouteGot = -1; vsReply(client, "BAD ROUTE"); return; }
+        vsRouteBuf[vsRouteGot++] = arg;
+        if (vsRouteGot < vsRouteN) return;
+        vsRouteGot = -1;
+        vsSetRoute(client, java.util.Arrays.copyOf(vsRouteBuf, vsRouteN));
+    }
+
+    /**
+     * 순찰 경로 바꾸기 (§4.7). pts = null이면 기본 순찰로. LOBBY에서는 언제든 (판 시작에 씀), 판 중(PLAYING)에는
+     * VS_ROUTE_COOLDOWN_MS마다 한 번, 경비원이 가던 순찰점에 닿은 뒤부터 새 경로. 전력은 안 씀.
+     */
+    private void vsSetRoute(int client, int[] pts) {
+        boolean lobby = versus && phase == Phase.LOBBY;
+        if (!lobby && !vsCanCommand()) { vsReply(client, "NOT NOW"); return; }
+        if (!lobby && clock() - vsRouteAtMs < VS_ROUTE_COOLDOWN_MS) { vsReply(client, "COOLDOWN"); return; }
+        if (pts != null) {
+            String err = VsRoute.check(map, pts);
+            if (err != null) { vsReply(client, err); return; }
+        }
+        vsRoute = pts == null ? null : VsRoute.points(pts);
+        if (!lobby) {
+            guards[0].setRoute(vsRoute != null ? vsRoute : map.patrol());
+            vsRouteAtMs = now;
+            vsLog("ROUTE");   // 도청하면 도둑에게도 보임 (경로 표시는 경비원이 실제로 바꾼 뒤에 새 경로로)
+        }
+        vsReply(client, "OK");
     }
 
     /** 지시 기록 (새것부터 VS_ORDER_KEEP개). 폰 화면과 보드 도청(vsHq)이 같이 씀. */
@@ -2317,6 +2375,7 @@ public final class GameEngine {
 
     /** 순찰 시계 (§4.3): 경비원이 PATROL로 순찰점에 닿았고 그 방이 마지막으로 찍은 방과 다르면 전력 +VS_PUNCH_POWER. */
     private void vsPunch() {
+        if (guards[0].route() != segsRoute) buildPatrolSegs();   // 경비원이 새 경로로 바꿈: 도청 화면의 경로도
         String a = guards[0].popArrival();
         if (a == null || a.equals(vsPunchRoom)) return;
         vsPunchRoom = a;
@@ -2404,6 +2463,19 @@ public final class GameEngine {
             v.orders = vsOrdersArr;
             v.outcome = outcome == Outcome.NONE ? null : outcome.name();
         }
+        // 순찰 경로 (§4.7): 관제사가 정한 것 (판 중에 바꿨으면 경비원이 아직 옛 경로여도 새 경로)
+        List<MapData.Obj> rt = vsRoute != null ? vsRoute : map.patrol();
+        Object key = vsRoute != null ? vsRoute : map;
+        if (vsRouteArrOf != key) {
+            vsRouteArrOf = key;
+            int n = rt.size();
+            vsRouteRoom = new String[n]; vsRouteX = new int[n]; vsRouteY = new int[n];
+            for (int i = 0; i < n; i++) { MapData.Obj o = rt.get(i); vsRouteRoom[i] = o.room; vsRouteX[i] = o.x; vsRouteY[i] = o.y; }
+        }
+        v.routeRoom = vsRouteRoom; v.routeX = vsRouteX; v.routeY = vsRouteY;
+        v.routeCustom = vsRoute != null;
+        v.routeWait = playing && g.routePending();
+        v.routeCooldown = playing ? Math.max(0, vsRouteAtMs + VS_ROUTE_COOLDOWN_MS - c) : 0;
     }
 
     // 테스트용
@@ -2436,4 +2508,5 @@ public final class GameEngine {
     void noiseForTest(String r, float x, float y, int radius) { noise(r, x, y, radius); }
     void openKeypadForTest() { openKeypad(); }
     void vsPowerForTest(int p) { vsPower = p; }
+    Map<String, List<float[]>> patrolSegsForTest() { return patrolSegs; }
 }

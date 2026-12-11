@@ -56,6 +56,13 @@
     <div class="box hqbox">
       <button id="jam" class="ctl" type="button"><span class="t">JAM</span><span class="s" id="jamSub">35 PWR</span><span class="fill" id="jamFill"></span></button>
       <button id="ign" class="ctl" type="button"><span class="t">IGNORE</span><span class="s" id="ignSub">10 PWR</span></button>
+      <button id="rte" class="ctl" type="button"><span class="t">ROUTE</span><span class="s" id="rteSub">EDIT PATROL</span><span class="fill" id="rteFill"></span></button>
+    </div>
+    <!-- patrol route editor (docs/multiplayer.md §4.7): the map taps add / remove points meanwhile -->
+    <div class="box routebox">
+      <button id="rSend" class="ctl send" type="button"><span class="t">SEND</span><span class="s" id="rSendSub">0 POINTS</span></button>
+      <button id="rDef" class="ctl" type="button"><span class="t">DEFAULT</span><span class="s" id="rDefSub">START OVER</span></button>
+      <button id="rBack" class="ctl" type="button"><span class="t">CANCEL</span><span class="s">KEEP ROUTE</span></button>
     </div>
     <div class="box joinbox">
       <button id="join2" class="bigbtn" type="button" data-act="join">JOIN AS HQ</button>
