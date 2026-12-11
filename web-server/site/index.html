@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b0a09">
+<title>Silent Dial — The Ledger</title>
+<meta name="description" content="Every thief who cracked the vault and got out. Online records for Silent Dial.">
+<meta property="og:title" content="Silent Dial — The Ledger">
+<meta property="og:description" content="Every thief who cracked the vault and got out.">
+<meta property="og:type" content="website">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/font/CormorantGaramond-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/font/IBMPlexMono-Medium.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="hero">
+  <svg class="dial" viewBox="0 0 200 200" aria-hidden="true">
+    <circle class="ring" cx="100" cy="100" r="92"/>
+    <circle class="ticks" cx="100" cy="100" r="84"/>
+    <circle class="ticks major" cx="100" cy="100" r="84"/>
+    <circle class="inner" cx="100" cy="100" r="58"/>
+    <circle class="hub" cx="100" cy="100" r="22"/>
+    <path class="mark" d="M94 2h12l-6 10z"/>
+    <g class="knob"><path class="needle" d="M100 100V52"/></g>
+  </svg>
+  <p class="kicker"><i class="dia"></i>Silent Dial<i class="dia"></i></p>
+  <h1>The Ledger</h1>
+  <p class="lede">Every thief who cracked the vault — and got out.</p>
+  <dl class="stats" id="stats">
+    <div><dt>Escapes</dt><dd id="st-runs">—</dd></div>
+    <div><dt>Thieves</dt><dd id="st-players">—</dd></div>
+    <div><dt>Today</dt><dd id="st-today">—</dd></div>
+  </dl>
+</header>
+
+<main id="main">
+  <section id="board-view" aria-label="Leaderboard">
+    <nav class="tabs" role="tablist" aria-label="Category">
+      <button role="tab" data-cat="normal" id="tab-normal">Normal</button>
+      <button role="tab" data-cat="high" id="tab-high">High</button>
+      <button role="tab" data-cat="versus" id="tab-versus">Versus</button>
+      <button role="tab" data-cat="demo" id="tab-demo">Demo</button>
+    </nav>
+    <p class="catnote" id="catnote"></p>
+    <div class="views" role="group" aria-label="View">
+      <button data-view="best" id="view-best">Best per thief</button>
+      <button data-view="all" id="view-all">All runs</button>
+      <button data-view="today" id="view-today">Today</button>
+    </div>
+
+    <div id="board" role="tabpanel" aria-live="polite">
+      <ol class="podium" id="podium"></ol>
+      <table class="ledger" id="ledger">
+        <thead>
+          <tr>
+            <th scope="col" class="c-rank">#</th>
+            <th scope="col" class="c-name">Thief</th>
+            <th scope="col" class="c-score">Score</th>
+            <th scope="col" class="c-time">Time</th>
+            <th scope="col" class="c-left">Left</th>
+            <th scope="col" class="c-hints">Hints</th>
+            <th scope="col" class="c-when">When</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="empty hidden" id="empty">
+        <p class="empty-title">No one has signed the ledger yet.</p>
+        <p class="empty-sub" id="empty-sub">Crack the vault, slip past the guard, and your name goes here.</p>
+      </div>
+    </div>
+
+    <section class="recent" aria-labelledby="recent-h">
+      <h2 id="recent-h"><span>Latest entries</span></h2>
+      <ul id="recent"></ul>
+    </section>
+  </section>
+
+  <section id="player-view" class="hidden" aria-live="polite">
+    <a class="back" href="#/">‹ Back to the ledger</a>
+    <p class="kicker small"><i class="dia"></i>Thief<i class="dia"></i></p>
+    <h2 class="pname" id="p-name"></h2>
+    <p class="psub" id="p-sub"></p>
+    <ul class="pbest" id="p-best"></ul>
+    <h3 class="rule"><span>Recent runs</span></h3>
+    <table class="ledger compact">
+      <thead>
+        <tr>
+          <th scope="col" class="c-cat">Mode</th>
+          <th scope="col" class="c-score">Score</th>
+          <th scope="col" class="c-time">Time</th>
+          <th scope="col" class="c-hints">Hints</th>
+          <th scope="col" class="c-when">When</th>
+        </tr>
+      </thead>
+      <tbody id="p-rows"></tbody>
+    </table>
+  </section>
+</main>
+
+<footer class="foot">
+  <p><span id="updated">Loading…</span><span class="sep">·</span><span id="netstate"></span></p>
+  <p class="fine">Posted from the board after a clean escape. Scores are checked by the server.</p>
+</footer>
+</body>
+</html>
