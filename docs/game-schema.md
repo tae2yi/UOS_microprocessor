@@ -116,7 +116,7 @@
 | `RADIO_HOLD_MS` | 650 | ms | 범위 안에 이만큼 머물면 수신 성공. 벗어나면 처음부터 |
 | `RADIO_SIGNAL_CELLS` | 6 | 칸 | 신호 세기 `1/sqrt(1+(d/RADIO_SIGNAL_CELLS·0.98)²)`, 6칸에서 약 70% (시제품 식을 0~99로 옮김) |
 | `RADIO_BEEP_MS` | 600 → 80 | ms | 삑 간격. 세기 0이면 600, 1이면 80 (잠정) |
-| `RADIO_NOTE` | 0 → 23 | 음 번호 | 삑 음높이. 세기에 비례 (피에조 수정 드라이버 §7.3.2) |
+| `RADIO_NOTE` | 0 → 23 | 음 번호 | 삑 음높이. 세기에 비례 (스피커 무전 삑 소리 높이) |
 | `PATROL_SHOW_MS` | 20000 | ms | 수신 성공 후 맵에 순찰 경로를 그리는 시간 |
 
 ---
@@ -256,8 +256,8 @@ final class GameEvent {
 | `LED_SET` | `mask`(8bit, bit0 = 오른쪽 끝) | led |
 | `FND_SHOW` | `digits`(6자리, 각 0~9/A~F) | segment (기존 드라이버는 계속 write해야 표시 유지, §8.2) |
 | `LCD_SHOW` | `line1`, `line2`(각 16자) | textlcd |
-| `PIEZO_TONE` | `note`(0..23), `ms` | piezo (기존 드라이버는 길이 500ms 고정, §8.2) |
-| `PIEZO_SEQ` | `SoundId` (TICK, CLICK, WARN, SIREN, OPEN, CLEAR, FAIL) | piezo |
+| `TONE` | `note`(0..23), `ms` | 스피커 (무전 삑·철사 소리 높이, sfx.AudioDirector). 12/17 전 이름 `PIEZO_TONE` |
+| `SOUND` | `SoundId` (TICK, CLICK, WARN, SIREN, OPEN, CLEAR, FAIL …) | 스피커 (sfx.AudioDirector가 화면에 맞는 소리로). 12/17 전 이름 `PIEZO` |
 | `STEP_MOVE` | `steps`, `dir`, `intervalUs` | step |
 | `TICKET_FETCH` · `RECORD_SUBMIT` · `RECORDS_FETCH` · `NAME_PROMPT` | 기록 종류·판 번호 / `Record` / — / 미리 채울 이름 | 온라인 기록판 (§6, `net/RecordSync`·닉네임 창). 12/11에 `EEPROM_SAVE`를 대신함 |
 
@@ -335,7 +335,7 @@ DIALING ──BUTTON(확정), 정답──▶ (digitIndex+1)
 | 주기 안 시각 | LED 단계 | 상태 | 출력 |
 |---|---|---|---|
 | 0 ~ 8초 | 0 | 조용 | — |
-| 8 ~ 15초 | 1 | 접근 | LED 2개, 발소리 피에조 |
+| 8 ~ 15초 | 1 | 접근 | LED 2개, 발소리 (스피커) |
 | 15 ~ 21초 | 2 | 접근 | LED 4개 |
 | 21 ~ 26초 | 3 | 접근 | LED 6개 |
 | 26 ~ 28.4초 | 4 | **감시** (`watching()=true`) | LED 8개 깜빡임, 진동 정지 |
@@ -504,7 +504,7 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 [story.md](story.md) §6.1 (12/05 채택). 잠금이 아니라 PATROL 힌트를 얻는 화면입니다.
 
 - 판이 시작될 때 목표 주파수 `radioTarget`를 정합니다 (`CODE_MIN`~`CODE_MAX`, 금고 정답과 따로).
-- RADIO 화면에서는 다이얼 값이 주파수입니다. 진동은 쓰지 않고 **피에조 삑 소리**로만 알려 줍니다: 거리 `d = |dial - radioTarget|`에서 세기를 구해 삑 간격(`RADIO_BEEP_MS`)과 음높이(`RADIO_NOTE`)를 정합니다. 피에조 수정 드라이버(길이 지정, §7.3.2)가 있어야 제대로 들리며, 기존 드라이버면 RADIO 대신 순찰 일지로 둡니다 (`RADIO_ENABLED=false`처럼).
+- RADIO 화면에서는 다이얼 값이 주파수입니다. 진동은 쓰지 않고 **스피커 삑 소리**로만 알려 줍니다: 거리 `d = |dial - radioTarget|`에서 세기를 구해 삑 간격(`RADIO_BEEP_MS`)과 음높이(`RADIO_NOTE`)를 정합니다. 피에조 수정 드라이버(길이 지정, §7.3.2)가 있어야 제대로 들리며, 기존 드라이버면 RADIO 대신 순찰 일지로 둡니다 (`RADIO_ENABLED=false`처럼).
 - `d ≤ RADIO_RANGE`로 `RADIO_HOLD_MS` 머물면 수신 성공: 무전 소리(짧은 3음), PATROL 힌트 획득(`hintCount` +1), MAP으로 돌아가 `PATROL_SHOW_MS` 동안 순찰 경로 표시. 범위를 벗어나면 머문 시간을 처음부터 셉니다.
 - 틀린 확정이 없어 의심도 벌점은 없습니다. 다만 맵 위에 서 있는 것과 같아서 경비원·시간은 계속 흐르고, 다이얼을 `NOISE_SPEED`보다 빨리 돌리면 평소처럼 소음(`DIAL_NOISE_PX`)이 납니다.
 - 한 번 성공하면 다시 들어가도 바로 순찰 경로를 다시 보여 줍니다 (`revealed`).
@@ -552,18 +552,18 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 - **늘 같은 판:** 시드 `DEMO_SEED`, 난이도 EASY, 메인 금고 정답 `DEMO_MAIN_CODE`(30, **숫자 1개**, 프로필 P1), 작은 금고 `DEMO_SMALL_CODE`(62, 대본 밖), 무전 주파수 `DEMO_RADIO_TARGET`(다이얼 72 = 95.2 MHz), 키패드 순서 `DEMO_KEYPAD_CODE`(위 → 오른쪽 → 가운데), 가족사진(`c_photo`) 힌트 `M 25-34`, 창고 나무 상자 메모(`s_crate_note`, 보통 판에서는 가짜 메모)에 키패드 순서 `1 ↑   2 →   3 ●` (작업실 공구함에도 같은 순서가 그대로 있음). 나머지 힌트도 같은 시드로 정해집니다. 같은 입력이면 틱마다 상태가 같습니다.
 - **정답을 알려 주지 않음 (12/06 사용자 결정):** 안내 글에는 메인 금고 정답도, 돌릴 방향도, 키패드 순서도 나오지 않습니다. 금고 단계의 글은 다이얼이 어디에 있든 같고 ("천천히 돌리며 진동을 느끼고 가운데로 확정"), 정답 위에 있다고 글이 바뀌지도 않습니다. 금고 화면·LCD·FND도 보통 판과 같은 것만 보여 줍니다 (LCD `M __ 25-34`, 진동, 청진기). 키패드 순서는 게임 안 메모(화면과 LCD `K U>R>C`)로 안내합니다. 발표자는 정답을 알고 있습니다 (이 문서).
 - **쉽게:** 연장 주머니는 처음부터 있습니다 (작은 금고는 대본 밖). 의심도와 경비원은 보통 판과 같습니다 (12/09: 의심도 100이면 CAUGHT → 붙잡힘 엔딩, 경비원은 소음·손전등에 반응. 조용히 안내대로 하면 순찰·정답·힌트 자리가 고정이라 매번 같은 판). 제한 시간 `DEMO_TIME_SEC`(600초, 설명하면서 해도 남게), 탈출 `DEMO_ESCAPE_SEC`(90초), 탈출 때 경비원 속도 `DEMO_CHASE_SPEED`(110px/초). 입김이 감지되지 않아도 먼지 낀 물건을 `DEMO_BREATH_AUTO_MS`(8초) 보고 있으면 걷힙니다. 키패드 화면은 `DEMO_KEYPAD_IDLE_MS`(30초) 동안 입력이 없어야 맵으로 돌아갑니다. 결과는 랭킹에 넣지 않습니다.
-- **경비원 (1명, `MapGuard.script`):** 순찰하지 않고 작업실 문 옆(`DEMO_POST_*`)에 서 있습니다. 플레이어가 손전등을 끄면 복도 `DEMO_PASS` 두 점을 걸어갔다가 제자리로 돌아와 섭니다 (약 9초, 그중 복도 약 7.5초). 보는 것은 평소와 같아서, 도중에 손전등을 켜면 알아채고 조사한 뒤 걷던 길을 이어 갑니다. **소음(빠른 다이얼, 키패드 오답, 어둠 속 부딪힘)은 화면의 고리와 소리로만 나오고 경비원은 들으러 오지 않습니다** (대본 자리를 지킴). 탈출이 시작돼도 바로 쫓지 않고, 플레이어가 복도에 나오는 순간 작업실에서 뛰어나옵니다 (막다른 방에서 마주치지 않게).
+- **경비원 (1명, `MapGuard.script`):** 순찰하지 않고 작업실 문 옆(`DEMO_POST_*`)에 서 있습니다. **판 시작 5초 뒤(`DEMO_PASS_DELAY_MS`) 스스로 시작 방인 복도에 들어와** `DEMO_PASS` 두 점을 걷고, 끝점에서 시작 자리 쪽(아래)을 보며 3초(`DEMO_PASS_LOOK_MS`) 둘러본 뒤 제자리로 돌아갑니다 (복도에 약 10초). 손전등 끄기를 시연하려는 것입니다 (12/17 사용자 결정, 전에는 손전등을 꺼야 출발). 보는 것은 평소와 같아서, 도중에 손전등을 켜면 알아채고 조사한 뒤 걷던 길을 이어 갑니다. **소음(빠른 다이얼, 키패드 오답, 어둠 속 부딪힘)은 화면의 고리와 소리로만 나오고 경비원은 들으러 오지 않습니다** (대본 자리를 지킴). 탈출이 시작돼도 바로 쫓지 않고, 플레이어가 복도에 나오는 순간 작업실에서 뛰어나옵니다 (막다른 방에서 마주치지 않게).
 - **금고 방 방문 (12/11 사용자 결정, `GameConfig.DEMO_VISIT_*`):** 메인 금고 드릴이 관통하면 경비원이 자리에서 출발해 (걸음 `DEMO_VISIT_SPEED` 170px/초) 안쪽 방으로 들어와 (`DEMO_VISIT_X/Y` = 400, 640) 금고 쪽(위)을 보며 `DEMO_VISIT_LOOK_MS`(4초) 둘러보고 자리로 돌아갑니다. 오는 동안 LED가 1 → 4단계로 오르고 화면 테두리가 붉어집니다. 발표자는 금고에서 물러나(아래) 빛 센서를 가려 손전등을 끄고 기둥(`v_pillar`, 시야를 막음) 뒤에 숨었다가, 경비원이 방을 나가면 손전등을 켜고 금고로 돌아와 쇳가루부터 이어 갑니다. 보기·빛 알아채기는 평소 AI 그대로라 손전등을 켠 채 금고 앞에 있으면 들킵니다 (`MapTest.demoVisitSpotsTheLight`). 방문이 끝나기 전에 탈출이 시작되면 (대본에서는 없음) 경비원은 자리로 돌아갑니다.
 - **안내:** `RenderSnapshot.tutorial`(영어 2줄, 한 줄 38자 이내)·`tutStep`/`tutSteps`·목적지 `tutTarget`·`tutX`·`tutY`. 화면 아래쪽 상자("DEMO · STEP n / 34")와 목적지의 금색 고리·화살표로 그립니다 (GL·Canvas 같음). **12/09 사용자 결정: 아래쪽 상자와 버튼 안내 줄은 데모에서 그리지 않습니다 (`GameConfig.DEMO_GUIDE_BOX = false`, 켜면 상자가 다시 나옴). 금색 고리·화살표는 그대로.** 단계는 지금 상태(무전 수신, 사진 힌트, 메모, 안쪽 문)에서 바로 정하므로 순서를 벗어나도 맞는 안내가 나옵니다.
 
 | 단계 | 안내 | 넘어가는 조건 | 쓰는 보드 장치 |
 |---|---|---|---|
-| 1 | 빛 센서를 가려 손전등 끄기 | CDS 가림 → 경비원이 복도로 나옴 | CDS |
-| 2 | 어둠 속에서 경비원이 지나가길 기다림 | 경비원이 작업실 자리로 돌아감 | LED (거리 2 → 8개), 피에조 (발소리) |
+| 1 | 경비원이 들어오면 빛 센서를 가려 손전등 끄기 | 판 시작 5초 뒤 경비원이 복도에 들어옴, CDS 가림 | CDS |
+| 2 | 어둠 속에서 경비원이 둘러보고 나가길 기다림 | 경비원이 복도를 나감 | LED (거리 2 → 8개), 스피커 (발소리) |
 | 3 | 센서에서 손을 떼 손전등 켜기 | CDS 노출 | CDS |
 | 4 | 복도 왼쪽 위 경비원 책상으로 걷기 | `c_guard_desk`가 가까운 물건이 됨 | 버튼 (방향) |
 | 5 | 가운데 버튼으로 무전기 들기 | RADIO | 버튼 (가운데) |
-| 6 | 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 | ±2칸에 0.65초 → MAP, 순찰 경로 20초 표시 | VR 다이얼, 피에조 (음 높이·간격), LCD (`RADIO 95.2 MHz` / `SIG ####`) |
+| 6 | 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 | ±2칸에 0.65초 → MAP, 순찰 경로 20초 표시 | VR 다이얼, 스피커 (음 높이·간격), LCD (`RADIO 95.2 MHz` / `SIG ####`) |
 | 7 | 복도 오른쪽 사진 탁자로 걷기 | `c_photo`가 가까운 물건이 됨 | 버튼 |
 | 8 | 가운데 버튼으로 사진 조사 | INSPECT | 버튼 |
 | 9 | 습도 센서에 입김 | 먼지가 걷혀 힌트 (8초 지나면 저절로) | SHT20, LCD (`BREATHE ON IT`) |
@@ -574,15 +574,15 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 | 14 | 순서를 외우고 가운데 버튼으로 돌아오기 | MAP | LCD (메모 `K U>R>C`) |
 | 15 | 위쪽 안쪽 문으로 걷기 | `s_keypad`가 가까운 물건이 됨 | 버튼 |
 | 16 | 가운데 버튼으로 키패드 | KEYPAD | LCD (`KEYPAD _ _ _`) |
-| 17 | 메모의 순서대로 키 3개 | 맞으면 OPENING (틀리면 맵으로, 다시 16) | 버튼 (위·오른쪽·가운데), 피에조 (키 소리) |
+| 17 | 메모의 순서대로 키 3개 | 맞으면 OPENING (틀리면 맵으로, 다시 16) | 버튼 (위·오른쪽·가운데), 스피커 (키 소리) |
 | 18 | 안쪽 문 열림 (2초) | MAP, 문 열림 | 스텝모터 (반 바퀴 갔다 옴), FND 맨 앞 `1` |
 | 19 | 문을 지나 금고 방, 메인 금고 앞으로 | `safe_main`이 가까운 물건이 됨 | 버튼 |
 | 20 | 가운데 버튼으로 금고 화면 | SAFE | 버튼 |
 | 21 | 다이얼을 천천히 돌리며 진동을 느끼고, 가장 센 곳에서 가운데 | 정답이면 OPENING (틀리면 의심도 +10, 그대로) | VR 다이얼, 진동 모터 (칸 틱 + 연속 25/35/45%), LCD (`M __ 25-34`) |
-| 22 | 금고 열림 (2초) | ESCAPE | 스텝모터 (한 바퀴), 피에조 (열림), FND 맨 앞 `2` |
-| 23 | 경보: 아래쪽 문으로 창고에 | 방 = storage | LED (8개 깜빡임), FND (`E000` + 남은 초), LCD (`!! ALARM !!`), 피에조 (경고) |
+| 22 | 금고 열림 (2초) | ESCAPE | 스텝모터 (한 바퀴), 스피커 (열림), FND 맨 앞 `2` |
+| 23 | 경보: 아래쪽 문으로 창고에 | 방 = storage | LED (8개 깜빡임), FND (`E000` + 남은 초), LCD (`!! ALARM !!`), 스피커 (경고) |
 | 24 | 왼쪽 문으로 복도에 | 방 = corridor → 경비원 추격 시작 | 버튼 |
-| 25 | 아래쪽 출구로 달리기 | CLEAR | 피에조 (성공), FND (점수) |
+| 25 | 아래쪽 출구로 달리기 | CLEAR | 스피커 (성공), FND (점수) |
 
 장치별로 보면 (`MapTest.demoUsesEveryDevice`):
 
@@ -596,11 +596,11 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 | LED 8개 | 2 경비원 거리 (2·4·6·8개), 23~25 경보 깜빡임 |
 | FND | 내내 `연 잠금 수 + 0 + 분분초초`, 탈출 중 `E000` + 초, 결과 화면 점수 |
 | 텍스트 LCD | 타이틀·인트로·준비, 힌트 메모 돌려 보기, 무전 주파수·신호, 입김 안내, 키패드 입력, 금고 입력·힌트, 경보, 결과 |
-| 피에조 | 2 발소리, 6 무전 삑 (음 0~23)과 수신음, 힌트 얻음, 17 키 소리, 18·22 열림, 23 경보, 25 성공 |
+| 스피커 | 2 발소리, 6 무전 삑 (음 0~23)과 수신음, 힌트 얻음, 17 키 소리, 18·22 열림, 23 경보, 25 성공 |
 | 스텝모터 | 18 안쪽 문 (25스텝 갔다 옴), 22 메인 금고 (50스텝) |
 | EEPROM | **12/11부터 쓰지 않음** (기록은 온라인 기록판 §6, 데모는 DEMO 종류로 따로). 아래는 옛 기록: 앱을 켤 때 EEPROM에서 읽은 랭킹은 타이틀 `RECORDS`에서 보입니다 |
 
-- 기존 피에조 드라이버(500ms 고정)인 보드에서는 무전을 쓸 수 없어 (§5.12) 5~6단계가 "책상의 순찰 일지 조사 → 돌아오기"로 바뀝니다. 이때는 6단계에서 다이얼·무전 삑을 쓰지 않습니다.
+- (12/17 피에조를 없애 지금은 해당 없음) 예전에는 기존 피에조 드라이버(500ms 고정)인 보드에서 무전을 쓸 수 없어 (§5.12) 5~6단계가 "책상의 순찰 일지 조사 → 돌아오기"로 바뀌었습니다. 이때는 6단계에서 다이얼·무전 삑을 쓰지 않습니다.
 - 작은 금고(작업실)는 대본에 넣지 않았습니다: 장치를 새로 쓰는 곳이 아니고, 경비원이 서 있는 방이라 대본이 길어집니다. 작업실에 들어가면 문 옆의 경비원에게 바로 보여 의심도가 오르고 (12/09부터 데모도 100이면 잡힘) 안내는 복도로 돌아가라고 합니다.
 
 걸리는 시간 (READY 뒤 PLAYING부터 결과 화면까지, `MapTest.demoScenario`): 쉬지 않고 하면 약 70초, 단계마다 4초씩 읽으면 약 2분 30초. 인트로 컷신은 다 보면 약 48초가 더 들고 장면마다 넘기거나 건너뛸 수 있습니다.
@@ -613,11 +613,11 @@ if suspicion ≥ 100 → CAUGHT (사이렌, LED 전체 점멸)
 
 - **난이도는 EASY / HARD 둘** (NORMAL 없앰, EEPROM 난이도 코드 EASY=0, HARD=2, 예전 1은 읽을 때 EASY로 봄). 맵 제한 시간 420초 / 540초.
 - `Mode`는 `SAFE` 그대로이고 그 안에 `SafeStage { DRILL, BLOW, PICK, DIAL }`. 작은 금고는 항상 `DIAL`. 맵으로 나갔다 와도 단계 진행은 남습니다.
-- `Phase`에 `ENDING` 추가: 판이 끝나면 `ENDING` → `RESULT`. 장면 표는 `core/EndingScript` (가운데 = 다음, 아래 = 결과로, 처음 800ms는 버튼 무시). 붙잡힘은 어디서 잡히든 `ENDING`(붙잡힘 컷)을 거칩니다. 성공은 첫 장면 앞에 리드인 `EndingScript.LEAD_IN_MS`(600ms, `RenderSnapshot.endLeadMs`)가 있고 장면 시계·버튼 무시 시간은 그 뒤부터, 성공 피에조 `CLEAR`는 DAWN 장면에서 (12/09).
+- `Phase`에 `ENDING` 추가: 판이 끝나면 `ENDING` → `RESULT`. 장면 표는 `core/EndingScript` (가운데 = 다음, 아래 = 결과로, 처음 800ms는 버튼 무시). 붙잡힘은 어디서 잡히든 `ENDING`(붙잡힘 컷)을 거칩니다. 성공은 첫 장면 앞에 리드인 `EndingScript.LEAD_IN_MS`(600ms, `RenderSnapshot.endLeadMs`)가 있고 장면 시계·버튼 무시 시간은 그 뒤부터, 성공 소리 `CLEAR`는 DAWN 장면에서 (12/09).
 - `RenderSnapshot`에 메인 금고·엔딩 필드 추가 (`mainSafe`, `safeStage`, `drill*`, `chipsAlpha`, `brush*`, `wire*`, `pick*`, `relockOpen`, `opening*`, `endShot*`).
 - `OutputCmd`에 `VIB_PATTERN`(on_ms, off_ms, repeat, duty), `STEP_RUN`(interval_us), `STEP_STOP` 추가. JNI는 `vibPattern` / `stepRun` / `stepStop` (§7.1 `VIB_IOC_PATTERN`, §7.3 `STEP_IOC_MOVE`·`STEP_IOC_STOP`을 그대로 씀, 커널 재빌드 없음. 기존 드라이버에서는 소프트 PWM·쓰기 반복으로 대신함).
 - 진동 숫자는 `core/VibTuning` 한 곳이고 보드의 `vib.properties`로 덮어씁니다 (`app/README.md` "진동 조정"). §5.5의 표는 기본값입니다.
-- PICK의 찔러 보기는 진동을 쓰지 않습니다 (12/09, DIAL의 틱과 겹침): 피에조 `PIEZO_TONE` 음 높이와 `STEP_MOVE` 스텝 수가 가까운 정도(`pickTurn`)를 따라가고, 진동은 철사가 고정될 때 한 번과 걸쇠 해제뿐.
+- PICK의 찔러 보기는 진동을 쓰지 않습니다 (12/09, DIAL의 틱과 겹침): 스피커 `TONE` 음 높이와 `STEP_MOVE` 스텝 수가 가까운 정도(`pickTurn`)를 따라가고, 진동은 철사가 고정될 때 한 번과 걸쇠 해제뿐.
 - DRILL (12/09): 적정 구간은 드릴을 돌리는 동안 모든 난이도에서 떠다니고, 열이 1.0이면 과열 잠금 (`drillLocked`, `drillLockFrac`, 진동 `drill.overheat` 한 번).
 - FND 둘째 자리 = 메인 금고 단계 1~4. LCD: `M DRILL  42%` (75% 뒤 `??%`), `M BLOW THE DUST`, `M PICK  1/2`.
 - DEMO는 34단계 (§5.14 표의 메인 금고 부분이 DRILL(21~22) → 경비원 방문(23 물러나기 · 24 손전등 끄기 · 25 기둥 뒤에 숨기 · 26 다시 금고로, 12/11) → BLOW(27) → PICK(28~29) → DIAL(30)로 늘어남, 31 열림 · 32~34 탈출), 메인 금고 프로필 P4(틱). P4 틱 길이는 12/11 보드 시험으로 10/16/22/28ms, 틱 세기 85% (`VibTuning` 기본값).
@@ -744,6 +744,8 @@ struct step_move {
 
 ### 7.3.2 피에조 `/dev/sm9s5422_piezo` (수정)
 
+> **12/17: 앱에서 피에조를 없앴습니다.** 12/11 보드가 피에조를 울리다 두 번 꺼진 뒤 쓰지 않았고, 12/17에 앱 코드(JNI 열기·확인, `Native.piezoKernel/piezoTone`, Hub의 PiezoWorker)도 지웠습니다. 게임 소리는 모두 패드 스피커(`sfx.GameAudio`)로 냅니다. 아래는 드라이버 기록으로 남겨 둡니다.
+
 ```c
 #define PIEZO_IOC_MAGIC 'p'
 struct piezo_tone {
@@ -763,11 +765,10 @@ struct piezo_tone {
 |---|---|
 | `int adcRead(int ch)` | sysfs `in_voltage<ch>_raw` 읽기 |
 | `int[] sht20Read()` | `{rh×10, temp×10}` |
-| `int open(int vrCh, int cdsCh, boolean fndLoop)` / `void close()` | 장치를 열고 있는 것을 비트로 반환 (`Native.D_*`). 진동·FND·피에조는 수정 드라이버 여부를 여기서 판단 |
+| `int open(int vrCh, int cdsCh, boolean fndLoop)` / `void close()` | 장치를 열고 있는 것을 비트로 반환 (`Native.D_*`). 진동·FND는 수정 드라이버 여부를 여기서 판단 (피에조는 12/17에 없앰, 열지 않음) |
 | `int buttonWait(int[] out)` | blocking, `out = {id, pressed, tSec, tUsec, kernelDriver}`. 수정 드라이버가 한 번에 여러 개를 주면 다음 호출에 나눠 줌 |
 | `void vibDuty(int duty)` / `vibTick(ms, duty)` / `vibStop()` | §7.1. `vibTick` = 패턴 1회. 수정 드라이버가 없으면 사용자 공간 소프트 PWM |
 | `void ledSet(int mask)` / `fndShow(String)` / `lcdShow(String, String)` | |
-| `int piezoKernel()` / `void piezoTone(int note, int ms)` | §7.3.2 |
 | `void stepMove(int steps, int intervalMs)` | 기존 드라이버 write 방식 (스텝마다 블록, StepWorker 스레드에서) |
 | ~~`eepromRead` / `eepromWrite`~~ | 12/11에 없앰 (온라인 기록판, §6) |
 
@@ -809,13 +810,13 @@ struct piezo_tone {
 | Text LCD (조사) | 1줄: 물건 이름(영문), 2줄: 입김 상태 | `WORKBENCH` / `BREATH 23s` |
 | Text LCD (탈출) | 고정 문구 | `!! ALARM !!` / `RUN TO EXIT` |
 | Text LCD (무전) | 1줄: 주파수 (다이얼 0~99를 88.0~97.9로 보여 줌), 2줄: 신호 막대 8칸 | `RADIO  93.7 MHz` / `SIG ######     ` |
-| 피에조 | TICK 짧은 고음, WARN 저음 2회, SIREN 두 음 반복, OPEN 상승 3음, CLEAR 멜로디 | |
+| 스피커 (피에조는 12/17에 없앰) | TICK 짧은 고음, WARN 저음 2회, SIREN 두 음 반복, OPEN 상승 3음, CLEAR 멜로디 → `sfx` 소리 파일 | |
 | 진동 | §5.5 | |
 | 스텝모터 | 금고 열림 회전 | |
 
 **기존 드라이버의 출력 제약 (12/04 실측)**
 - FND: write 1회에 6자리를 5ms씩 켜고(29ms) 끝나면 꺼짐 → 기존 드라이버를 쓰면 OutputThread와 별도로 **FND 전용 스레드가 계속 write**해야 하고, 그동안 커널 `mdelay`로 코어 1개를 거의 다 씀. 드라이버 수정(커널 타이머로 자리 순환, write는 값만 갱신)을 권장.
-- 피에조: write 1회 = 500ms 고정 소리, 그동안 호출 스레드 블록, 반환 0. TICK/CLICK 같은 짧은 소리는 **드라이버에 길이 지정 ioctl 추가** 필요(하드웨어 PWM 채널 2를 쓰므로 hrtimer로 끄기만 하면 됨).
+- 피에조 (12/17 앱에서 없앰, 기록): write 1회 = 500ms 고정 소리, 그동안 호출 스레드 블록, 반환 0. TICK/CLICK 같은 짧은 소리는 **드라이버에 길이 지정 ioctl 추가** 필요(하드웨어 PWM 채널 2를 쓰므로 hrtimer로 끄기만 하면 됨).
 - Text LCD: 글자당 약 4ms라 의심도 막대는 바뀔 때만 다시 씀.
 
 ### 8.3 센서 처리 파이프라인

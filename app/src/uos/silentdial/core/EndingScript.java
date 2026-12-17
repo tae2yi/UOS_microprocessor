@@ -71,7 +71,7 @@ public final class EndingScript {
      * 엔진의 장면 시계(endShotMs)와 버튼 무시 시간(ENDING_INPUT_GUARD_MS)은 리드인 뒤부터 0. 붙잡힘·시간 초과는 리드인 없음.
      */
     public static final int LEAD_IN_MS = 600, FADE_IN_MS = 500;
-    /** 성공 소리(결과 스팅어·피에조 CLEAR)를 내는 장면 번호 (DAWN). */
+    /** 성공 소리(결과 스팅어·CLEAR)를 내는 장면 번호 (DAWN). */
     public static final int CLEAR_STING_SHOT = 1;
 
     public static int leadInMs(Types.Outcome o) { return o == Types.Outcome.CLEAR ? LEAD_IN_MS : 0; }

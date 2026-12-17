@@ -21,8 +21,8 @@ public final class Types {
     public enum Outcome { NONE, CLEAR, CAUGHT, TIMEOUT }
 
     /**
-     * 피에조 소리. 뒤의 여섯은 메인 금고 4단계 (docs/upgrade.md §4.1): GRIND 드릴 과열 마찰, GLASS 보호 유리 파손,
-     * SWEEP 쇳가루가 날림, PING 철사가 걸려 튕김, SET 철사 고정, RELOCK 보조 걸쇠 풀림. 음표는 hw/Hub.Sounds.
+     * 게임 소리 신호 (OutputCmd.sound → 스피커, sfx.AudioDirector). 뒤의 여섯은 메인 금고 4단계 (docs/upgrade.md §4.1): GRIND 드릴 과열 마찰, GLASS 보호 유리 파손,
+     * SWEEP 쇳가루가 날림, PING 철사가 걸려 튕김, SET 철사 고정, RELOCK 보조 걸쇠 풀림. 보드 피에조는 12/17에 없앰.
      */
     public enum Sound { TICK, CLICK, OK, WARN, STEP, SIREN, OPEN, CLEAR, FAIL, KEY, RADIO, GRIND, GLASS, SWEEP, PING, SET, RELOCK }
 
