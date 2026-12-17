@@ -64,7 +64,7 @@ final class AudioTest {
             eng.handle(e);
             RenderSnapshot after = eng.snapshot();
             for (OutputCmd c : out)
-                if (c.type == OutputCmd.Type.PIEZO || c.type == OutputCmd.Type.PIEZO_TONE || c.type == OutputCmd.Type.VIB_TICK) dir.command(c, before, after, t);
+                if (c.type == OutputCmd.Type.SOUND || c.type == OutputCmd.Type.TONE || c.type == OutputCmd.Type.VIB_TICK) dir.command(c, before, after, t);
         }
 
         /** 시간을 ms만큼: 엔진 틱 50ms, 소리 틱 40ms. */
@@ -484,10 +484,11 @@ final class AudioTest {
         eq(Phase.PLAYING, b.s().phase, "playing");
         check(b.rec.loop[Cue.L_AMB] > 0.9f && b.rec.loop[Cue.L_STEALTH] > 0, "ambience + stealth music");
         b.rec.clear();
-        b.cover(true);
+        b.cover(true);   // 경비원은 판 시작 5초 뒤 스스로 들어온다 (12/17). 미리 꺼 둠
         eq(1, b.rec.count("sfx_light_off"), "light off");
         for (int i = 0; i < 600 && b.s().tutStep != 3; i++) b.run(50);
         eq(3, b.s().tutStep, "guard pass over");
+        b.run(200);   // 나가는 문 소리는 경비원이 복도를 나간 다음 소리 프레임에서
         eq(2, b.rec.count("sfx_door"), "guard's door: in and out of the corridor");
         check(b.rec.count("sfx_gstep") >= 6, "guard footsteps during the pass: " + b.rec.count("sfx_gstep"));
         check(b.rec.has("sfx_heartbeat"), "heartbeat while he is close");

@@ -139,7 +139,9 @@ public final class GameEngine {
     // ---- 데모 (§5.14): 고정 시나리오 + 단계 안내 ----
     private boolean demo;
     private Difficulty difficultyBeforeDemo;
-    private boolean demoPassStarted, demoPassDone, demoChase;
+    private int demoPass;               // 데모 복도 들르기 (§5.14): 0 기다림, 1 들어옴, 2 둘러봄, 3 돌아감, 4 자리에 섬
+    private boolean demoPassOver, demoChase;   // demoPassOver: 경비원이 둘러보고 복도를 나감 (안내가 다음으로)
+    private long demoPassAtMs = -1;     // 출발 시각 (첫 PLAYING 틱 + DEMO_PASS_DELAY_MS, 멈춘 시간만큼 밀림)
     /** 데모 금고 방 방문 (GameConfig.DEMO_VISIT_*): 0 아직, 1 들어오는 중, 2 둘러봄, 3 돌아가는 중, 4 끝. demoVisitOver = 안내가 금고로 돌아옴. */
     private int demoVisit;
     private boolean demoVisitOver;
@@ -230,7 +232,7 @@ public final class GameEngine {
     private int endShot;
     private long endShotStartMs;            // 지금 장면이 시작한 (첫 장면은 리드인이 끝나는) 시각
     private long endInputAtMs;              // 엔딩 버튼을 받기 시작하는 시각 (리드인 + ENDING_INPUT_GUARD_MS)
-    private boolean endStingSent;           // 성공 피에조(CLEAR)를 냈음 (DAWN 시작, 또는 그 전에 건너뛰면 결과 화면에서)
+    private boolean endStingSent;           // 성공 소리(CLEAR)를 냈음 (DAWN 시작, 또는 그 전에 건너뛰면 결과 화면에서)
 
     // ---- 시각 ----
     private long now, lastTickMs = -1, phaseStartMs, modeStartMs;
@@ -284,7 +286,7 @@ public final class GameEngine {
     /** 지난번 닉네임 (Hub가 시작 전에 /sdcard/silentdial/names.txt에서). 입력 창에 미리 채운다. */
     public void setLastNickname(String name) { lastName = name; }
 
-    /** 기존 피에조 드라이버(500ms 고정)면 무전 대신 순찰 일지 (§5.12). EngineThread가 시작 전에 부른다. */
+    /** false면 무전 대신 순찰 일지 (§5.12). 예전에는 기존 피에조 드라이버일 때 Hub가 껐음 (피에조는 12/17에 없앰, 지금은 시험에서만). */
     public void setRadioEnabled(boolean on) { radioEnabled = RADIO_ENABLED && on; }
 
     private String[] titleMenu() { return map != null ? TITLE_MAP : TITLE_SAFE; }
@@ -560,12 +562,12 @@ public final class GameEngine {
             l.entered[digitIndex] = dialValue;
             digitIndex++;
             if (digitIndex >= l.code.length) { openLock(); return; }
-            out.send(OutputCmd.piezo(Sound.OK));
+            out.send(OutputCmd.sound(Sound.OK));
             updateVib();
         } else {
             suspicion = clamp(suspicion + WRONG_PENALTY);
             stats.wrongCount++;
-            out.send(OutputCmd.piezo(Sound.FAIL));
+            out.send(OutputCmd.sound(Sound.FAIL));
         }
     }
 
@@ -598,7 +600,7 @@ public final class GameEngine {
         stats.hintCount++;
         hintText = (l.code[digitIndex] / 10) + "x";
         hintUntilMs = now + HINT_SHOW_MS;
-        out.send(OutputCmd.piezo(Sound.OK));
+        out.send(OutputCmd.sound(Sound.OK));
     }
 
     private void openLock() {
@@ -609,7 +611,7 @@ public final class GameEngine {
         stepReturned = false;
         hintText = null;
         updateVib();
-        out.send(OutputCmd.piezo(Sound.OPEN));
+        out.send(OutputCmd.sound(Sound.OPEN));
         if (mapMode && lockIndex == 2) {
             // 메인 금고: 긴 연출 (빗장 → 휠 → 문 → 장부 → 경보). 스텝모터 한 바퀴는 문이 열리는 박자에 (mapTick, §5.11)
             openDoorSent = false;
@@ -635,7 +637,7 @@ public final class GameEngine {
         else guard.markViolated();
         stats.caughtCount++;
         suspicion = clamp(suspicion + penalty);
-        out.send(OutputCmd.piezo(Sound.WARN));
+        out.send(OutputCmd.sound(Sound.WARN));
     }
 
     /** 감시 중 (금고만: CycleGuard 4단계 / 맵: 금고·키패드 앞에서 경비원 시야 안). */
@@ -807,7 +809,7 @@ public final class GameEngine {
             if (now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
                 lastDialNoiseMs = now;
                 noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, DIAL_NOISE_PX);
-                out.send(OutputCmd.piezo(Sound.GRIND));
+                out.send(OutputCmd.sound(Sound.GRIND));
             }
         }
         if (drillProgress >= 1f) {   // 관통: 스텝모터 급가속 + 진동 패턴 급변 (updateVib). 이제 놓아야 함
@@ -825,7 +827,7 @@ public final class GameEngine {
         drillLockUntilMs = now + drillLockMs();
         updateVib();                            // 드릴 진동·스텝모터를 먼저 멈추고
         out.send(VibTuning.drillOverheat());    // 짧게 한 번
-        out.send(OutputCmd.piezo(Sound.GRIND));
+        out.send(OutputCmd.sound(Sound.GRIND));
     }
 
     /** 보호 유리 파손: 의심도·큰 소음, 진행도를 되돌리고 다시 뚫음. 난이도에 따라 n번째면 바로 잡힘. */
@@ -836,7 +838,7 @@ public final class GameEngine {
         drillRate = nextDrillRate();
         updateVib();                           // 드릴 진동·스텝모터를 먼저 멈추고
         out.send(VibTuning.glass());           // 그 위에 파손 진동
-        out.send(OutputCmd.piezo(Sound.GLASS));
+        out.send(OutputCmd.sound(Sound.GLASS));
         suspicion = clamp(suspicion + GLASS_PENALTY);
         if (suspicion > stats.maxSuspicion) stats.maxSuspicion = suspicion;
         noise(room, focus != null ? focus.cx() : px, focus != null ? focus.cy() : py, GLASS_NOISE_PX);
@@ -850,7 +852,7 @@ public final class GameEngine {
     private void clearChips() {
         if (chipsClearMs >= 0) return;
         chipsClearMs = now;
-        out.send(OutputCmd.piezo(Sound.SWEEP));
+        out.send(OutputCmd.sound(Sound.SWEEP));
     }
 
     /** BLOW의 느린 대안: LEFT와 RIGHT를 번갈아 누를 때마다 한 번 쓸림 (같은 버튼 연타는 안 셈). */
@@ -914,18 +916,18 @@ public final class GameEngine {
         wireIndex++;
         out.send(VibTuning.pickSet());   // 진동은 고정되는 순간 한 번뿐
         if (wireIndex < pickAngles.length) {
-            out.send(OutputCmd.piezo(Sound.SET));
+            out.send(OutputCmd.sound(Sound.SET));
             out.send(OutputCmd.step(PICK_STEP_MAX, STEP_INTERVAL_MS));
             return;
         }
         relockOpen = true;   // 마지막 철사: 보조 걸쇠가 풀림 → PICK_DONE_MS 뒤 DIAL
         relockAtMs = now;
         out.send(VibTuning.pickRelease());
-        out.send(OutputCmd.piezo(Sound.RELOCK));
+        out.send(OutputCmd.sound(Sound.RELOCK));
         out.send(OutputCmd.step(PICK_RELEASE_STEPS, STEP_INTERVAL_MS));
     }
 
-    /** PICK: 가까운 정도(pickTurn 0..1)의 피에조 음 번호. 가까울수록 높다. */
+    /** PICK: 가까운 정도(pickTurn 0..1)의 음 번호 (스피커 철사 소리 높이). 가까울수록 높다. */
     static int pickNote(float turn) {
         float k = turn < 0 ? 0 : turn > 1 ? 1 : turn;
         return PICK_TONE_LO + Math.round((PICK_TONE_HI - PICK_TONE_LO) * k);
@@ -973,7 +975,7 @@ public final class GameEngine {
         timeLeftMs -= dt;
 
         int level = guard.tick(dt);
-        if (level == 1) out.send(OutputCmd.piezo(Sound.STEP));
+        if (level == 1) out.send(OutputCmd.sound(Sound.STEP));
         if (level >= 0) updateVib();   // 감시 시작·끝에서 진동 정지·재개
         if (guard.canViolate() && !lightCovered) violate(CAUGHT_LIGHT_PENALTY);
 
@@ -1069,7 +1071,7 @@ public final class GameEngine {
             nearest = Math.min(nearest, g.distanceTo(view));
         }
         if (versus) vsPunch();
-        if (before == 0 && mapLevel > 0) out.send(OutputCmd.piezo(Sound.STEP));
+        if (before == 0 && mapLevel > 0) out.send(OutputCmd.sound(Sound.STEP));
         updateVib();   // 감시 시작·끝에서 진동 정지·재개 (같은 값이면 안 보냄)
         if (canViolate() && !lightCovered) violate(CAUGHT_LIGHT_PENALTY);
 
@@ -1297,7 +1299,7 @@ public final class GameEngine {
         gained.add(h);
         if (h.real) stats.hintCount++;
         if (h.kind == HintKind.PATROL) patrolShowUntilMs = now + PATROL_SHOW_MS;
-        out.send(OutputCmd.piezo(h.real ? Sound.OK : Sound.TICK));
+        out.send(OutputCmd.sound(h.real ? Sound.OK : Sound.TICK));
         showToast(h.kind == HintKind.DECOY ? "Just an old note" : h.kind == HintKind.PATROL ? "Patrol route on the map" : "Clue noted on the LCD");
     }
 
@@ -1308,7 +1310,7 @@ public final class GameEngine {
         keypadLastMs = now;
         if (canViolate()) violate(CAUGHT_MOVE_PENALTY);
         keyEntered.add(id);
-        out.send(OutputCmd.piezo(Sound.KEY));
+        out.send(OutputCmd.sound(Sound.KEY));
         if (keyEntered.size() < KEYPAD_LEN) return;
         Lock l = locks[1];
         boolean ok = true;
@@ -1320,7 +1322,7 @@ public final class GameEngine {
         } else {
             suspicion = clamp(suspicion + KEYPAD_PENALTY);
             stats.keypadWrong++;
-            out.send(OutputCmd.piezo(Sound.FAIL));
+            out.send(OutputCmd.sound(Sound.FAIL));
             noise(room, focus.cx(), focus.cy(), DIAL_NOISE_PX);
             leaveToMap();
         }
@@ -1336,7 +1338,7 @@ public final class GameEngine {
         if (Math.abs(dialValue - radioTarget) <= RADIO_RANGE) {
             if (radioHoldMs < 0) radioHoldMs = now;
             else if (now - radioHoldMs >= RADIO_HOLD_MS) {
-                out.send(OutputCmd.piezo(Sound.RADIO));
+                out.send(OutputCmd.sound(Sound.RADIO));
                 MapData.Obj o = focus;
                 leaveToMap();
                 reveal(o);
@@ -1379,7 +1381,7 @@ public final class GameEngine {
         fillView();
         // 데모: 경비원은 플레이어가 복도에 나올 때 작업실에서 뛰어나온다 (demoStep). 막다른 방에서 마주치지 않게
         if (!demo) for (int i = 0; i < guardCount; i++) guards[i].startChase(now, view);
-        out.send(OutputCmd.piezo(Sound.WARN));
+        out.send(OutputCmd.sound(Sound.WARN));
         showToast("Silent alarm! Run to the exit");
     }
 
@@ -1496,7 +1498,7 @@ public final class GameEngine {
         for (int i = 1; i < guardCount; i++) guards[i].resetOffset(map.patrol().size() * i / guardCount, st.room);
         mapLevel = 0; seen = false; lightNoticed = false;
         buildPatrolSegs();
-        demoPassStarted = demoPassDone = demoChase = false;
+        demoPass = 0; demoPassOver = demoChase = false; demoPassAtMs = -1;
         demoVisit = 0; demoVisitOver = false;
         tutText = null; tutObjId = null; tutStep = 0;
         newMainStages(r);
@@ -1570,15 +1572,7 @@ public final class GameEngine {
     /** 대본의 사건(경비원 출발·추격)과 지금 보여 줄 안내. 상태에서 바로 정하므로 순서를 벗어나도 맞는 안내가 나온다. */
     private void demoStep() {
         MapGuard g = guards[0];
-        if (phase == Phase.PLAYING && !demoPassStarted && lightCovered) {
-            demoPassStarted = true;
-            List<MapData.Obj> pass = new ArrayList<MapData.Obj>();
-            for (int[] p : DEMO_PASS) pass.add(MapData.Obj.point(DEMO_PASS_ROOM, p[0], p[1]));
-            pass.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
-            g.script(pass, 0);
-        } else if (demoPassStarted && !demoPassDone && g.scriptDone()) {
-            demoPassDone = true;
-        }
+        demoPassStep(g);
         demoVisitStep(g);
         if (phase == Phase.ESCAPE && !demoChase && DEMO_PASS_ROOM.equals(room)) {
             demoChase = true;
@@ -1609,10 +1603,11 @@ public final class GameEngine {
             if (lockIndex == 2) tut(31, "The safe is open:\nGrandfather's ledger!", null);
             else if (lockIndex == 1) tut(18, "Code accepted:\nthe inner door unlocks", null);
             else tut(goal, "The small safe is open", null);
-        } else if (!demoPassStarted) {
-            tut(1, "A guard patrols these halls.\nCOVER the light sensor: flashlight OFF", null);
-        } else if (!demoPassDone) {
-            tut(2, lightCovered ? "Stay dark and still\nuntil the guard walks away" : "He sees your light!\nCOVER the sensor again", null);
+        } else if (!demoPassOver) {
+            // 복도 들르기 (1~2): 5초 뒤 경비원이 들어옴 → 손전등 끄고 가만히 → 나가면 3
+            if (demoPass == 0) tut(1, "A guard patrols these halls.\nWhen he comes in: COVER the sensor", null);
+            else if (!lightCovered) tut(1, "The guard is here!\nCOVER the light sensor: flashlight OFF", null);
+            else tut(2, "Stay dark and still\nuntil the guard walks away", null);
         } else if (demoVisit > 0 && !demoVisitOver && phase == Phase.PLAYING) {
             // 금고 방 방문 (23~26): 물러나기 → 손전등 끄기 → 기둥 뒤에 숨기 → 나가면 다시 금고로
             boolean gone = demoVisit >= 3 && !DEMO_VISIT_ROOM.equals(g.room);
@@ -1632,7 +1627,7 @@ public final class GameEngine {
             } else if (DEMO_KEY_OBJ.equals(focusId)) {
                 if (shown) tut(14, "The door code: three keys, in order.\nRemember it, then CENTER to step back", null);
                 else tut(13, "Too dark to read.\nUNCOVER the light sensor", null);
-            } else if (DEMO_RADIO_OBJ.equals(focusId)) {   // 무전을 못 쓰는 보드(기존 피에조 드라이버): 순찰 일지
+            } else if (DEMO_RADIO_OBJ.equals(focusId)) {   // 무전을 끈 판(setRadioEnabled false): 순찰 일지
                 if (shown) tut(6, "Patrol log: his route is on the map.\nPress CENTER to step back", null);
                 else tut(6, "Too dark to read.\nUNCOVER the light sensor", null);
             } else tut(goal, "Not this one.\nPress CENTER to step back", null);
@@ -1673,6 +1668,41 @@ public final class GameEngine {
      * 데모의 금고 방 방문 (GameConfig.DEMO_VISIT_*, 12/11). 드릴이 관통하면 경비원이 자리에서 안쪽 방으로 와서 금고 쪽을 둘러보고
      * 돌아간다. 보기·빛 알아채기·소음은 평소 AI 그대로라 손전등을 켜 두거나 가까이 있으면 들킨다.
      */
+    /**
+     * 데모 복도 들르기 (12/17 사용자 결정, 손전등 끄기 시연): 판 시작 DEMO_PASS_DELAY_MS 뒤 경비원이 작업실 자리에서 나와
+     * 복도(시작 방)의 DEMO_PASS를 걷고, 끝점에서 시작 자리 쪽을 보며 DEMO_PASS_LOOK_MS 둘러본 뒤 자리로 돌아간다.
+     * 빛을 보면 보통처럼 살피러 오고, 다 살핀 뒤 대본의 지금 점으로 돌아와 이어 간다 (scriptDone은 순찰 중일 때만 true).
+     */
+    private void demoPassStep(MapGuard g) {
+        if (phase != Phase.PLAYING) return;
+        switch (demoPass) {
+            case 0:
+                if (demoPassAtMs < 0) demoPassAtMs = now + DEMO_PASS_DELAY_MS;
+                if (now < demoPassAtMs) return;
+                List<MapData.Obj> in = new ArrayList<MapData.Obj>();
+                for (int[] p : DEMO_PASS) in.add(MapData.Obj.point(DEMO_PASS_ROOM, p[0], p[1]));
+                g.script(in, DEMO_PASS_DEG);
+                demoPass = 1;
+                break;
+            case 1:
+                if (g.scriptDone() && DEMO_PASS_ROOM.equals(g.room)) { g.look(now, DEMO_PASS_LOOK_MS); demoPass = 2; }
+                break;
+            case 2:
+                if (g.scriptDone()) {
+                    List<MapData.Obj> back = new ArrayList<MapData.Obj>();
+                    back.add(MapData.Obj.point(DEMO_POST_ROOM, DEMO_POST_X, DEMO_POST_Y));
+                    g.script(back, 0);
+                    demoPass = 3;
+                }
+                break;
+            case 3:
+                if (g.scriptDone()) demoPass = 4;
+                break;
+            default: break;
+        }
+        if (!demoPassOver && demoPass >= 3 && !DEMO_PASS_ROOM.equals(g.room)) demoPassOver = true;
+    }
+
     private void demoVisitStep(MapGuard g) {
         if (phase != Phase.PLAYING && demoVisit > 0 && demoVisit < 4) {
             // 방문이 끝나기 전에 탈출이 시작됨 (보통 대본에서는 없음): 경비원은 자리(작업실)로. 보이지 않는 방에 있으면 바로 옮김 —
@@ -1801,6 +1831,7 @@ public final class GameEngine {
         if (dustStartMs >= 0) dustStartMs += d;
         if (breathReadyAtMs != 0) breathReadyAtMs += d;
         doorFadeMs += d; lastBumpMs += d; lastDialNoiseMs += d; lastFastMs += d;
+        if (demoPassAtMs >= 0) demoPassAtMs += d;
         stageStartMs += d; drillThroughMs += d;
         if (chipsClearMs >= 0) chipsClearMs += d;
         if (pickAttemptAtMs >= 0) pickAttemptAtMs += d;
@@ -1839,17 +1870,17 @@ public final class GameEngine {
         // 맵 버전은 결과 화면 앞에 엔딩 컷 (EndingScript). 금고만 버전은 바로 결과
         boolean ending = mapMode && ENDING_ENABLED;
         if (ending) {
-            // 성공은 리드인 뒤에 첫 장면 (문을 밀고 나가며 화면이 닫힘). 성공 피에조는 DAWN이 시작될 때 (nextEndShot)
+            // 성공은 리드인 뒤에 첫 장면 (문을 밀고 나가며 화면이 닫힘). 성공 소리는 DAWN이 시작될 때 (nextEndShot)
             endShot = 0; endShotStartMs = now + EndingScript.leadInMs(o); endInputAtMs = endShotStartMs + ENDING_INPUT_GUARD_MS;
             endStingSent = !clear;
             enter(Phase.ENDING);
         } else enter(Phase.RESULT);
-        if (!(ending && clear)) out.send(OutputCmd.piezo(clear ? Sound.CLEAR : o == Outcome.CAUGHT ? Sound.SIREN : Sound.FAIL));
+        if (!(ending && clear)) out.send(OutputCmd.sound(clear ? Sound.CLEAR : o == Outcome.CAUGHT ? Sound.SIREN : Sound.FAIL));
     }
 
-    /** 엔딩을 건너뛰거나 다 봄 → 결과 화면. 성공 피에조를 아직 안 냈으면 (DAWN 전에 건너뜀) 여기서. */
+    /** 엔딩을 건너뛰거나 다 봄 → 결과 화면. 성공 소리를 아직 안 냈으면 (DAWN 전에 건너뜀) 여기서. */
     private void endToResult() {
-        if (!endStingSent) { endStingSent = true; out.send(OutputCmd.piezo(Sound.CLEAR)); }
+        if (!endStingSent) { endStingSent = true; out.send(OutputCmd.sound(Sound.CLEAR)); }
         enter(Phase.RESULT);
     }
 
@@ -1860,7 +1891,7 @@ public final class GameEngine {
         endShot++; endShotStartMs = now;
         if (outcome == Outcome.CLEAR && endShot == EndingScript.CLEAR_STING_SHOT && !endStingSent) {   // 안도하는 장면(DAWN)에서 성공음
             endStingSent = true;
-            out.send(OutputCmd.piezo(Sound.CLEAR));
+            out.send(OutputCmd.sound(Sound.CLEAR));
         }
     }
 

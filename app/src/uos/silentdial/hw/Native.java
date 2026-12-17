@@ -6,7 +6,7 @@ public final class Native {
 
     /** open() 결과 비트. */
     public static final int D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND = 64,
-            D_LCD = 128, D_PIEZO = 256, D_STEP = 512;   // EEPROM(1024)은 12/11에 없앰 (온라인 기록)
+            D_LCD = 128, D_STEP = 512;   // 256(피에조)은 12/17, EEPROM(1024)은 12/11에 없앰
 
     /** 에뮬레이터·일반 폰에서는 라이브러리가 없을 수 있다. 그때는 장치 없이 화면만 돈다. */
     public static final boolean LOADED;
@@ -40,9 +40,6 @@ public final class Native {
     public static native void fndShow(String digits);
     public static native void lcdShow(String line1, String line2);
 
-    /** 1 수정 드라이버(길이 지정), 0 기존(500ms 고정, 블록), -1 모름. */
-    public static native int piezoKernel();
-    public static native void piezoTone(int note, int ms);
     /** blocking (StepWorker). 연속 회전 중이면 먼저 멈추고 돈다. 도는 중에 stepRun이 오면 그만둔다. */
     public static native void stepMove(int steps, int intervalMs);
     /**
@@ -54,9 +51,10 @@ public final class Native {
     public static native void stepStop();
 
     public static String describe(int mask) {
-        String[] n = { "VR", "CDS", "SHT20", "BTN", "VIB", "LED", "FND", "LCD", "PIEZO", "STEP" };
+        String[] n = { "VR", "CDS", "SHT20", "BTN", "VIB", "LED", "FND", "LCD", "STEP" };
+        int[] bit = { D_VR, D_CDS, D_SHT, D_BTN, D_VIB, D_LED, D_FND, D_LCD, D_STEP };
         StringBuilder ok = new StringBuilder(), miss = new StringBuilder();
-        for (int i = 0; i < n.length; i++) ((mask & (1 << i)) != 0 ? ok : miss).append(n[i]).append(' ');
+        for (int i = 0; i < n.length; i++) ((mask & bit[i]) != 0 ? ok : miss).append(n[i]).append(' ');
         return "ok: " + ok.toString().trim() + (miss.length() > 0 ? " / missing: " + miss.toString().trim() : "");
     }
 }
