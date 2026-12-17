@@ -18,7 +18,7 @@ import uos.silentdial.core.VsState;
  *
  * 입력은 둘이다.
  * <ul>
- * <li>{@link #command}: 엔진이 낸 출력 명령(피에조 소리, 무전 삑, 다이얼 진동 틱)을 그 직전·직후 스냅샷과 함께.
+ * <li>{@link #command}: 엔진이 낸 출력 명령(게임 소리 신호, 무전 삑, 다이얼 진동 틱)을 그 직전·직후 스냅샷과 함께.
  *     같은 Types.Sound라도 어디서 났는지에 따라 다른 소리가 된다 (예: OK = 숫자 확정 / 힌트 획득).</li>
  * <li>{@link #tick}: Mix.TICK_MS마다 지금 스냅샷. 앞 스냅샷과 견줘 바뀐 것(화면, 메뉴, 손전등, 경비원 아이콘, 문 …)과
  *     시간으로 나는 것(발소리, 심장 소리, 반복 소리 크기)을 정한다.</li>
@@ -91,16 +91,16 @@ public final class AudioDirector {
             case VIB_TICK:   // 다이얼이 한 칸 넘어감 (금고 화면에서만 옴, 감시 중에는 안 옴). 메인 금고의 쓸기·철사 진동은 제 소리가 따로 있음
                 if (after.safeStage == SafeStage.DIAL) dialTick(c.a);
                 break;
-            case PIEZO_TONE:   // 메인 금고 PICK에서는 철사 찔러 보기 (음 높이 = 가까운 정도), 그 밖에는 무전 삑
+            case TONE:   // 메인 금고 PICK에서는 철사 찔러 보기 (음 높이 = 가까운 정도), 그 밖에는 무전 삑
                 if (after.mainSafe && after.mode == Mode.SAFE && after.safeStage == SafeStage.PICK) pickTing(after);
                 else emit(Cue.RADIO_BEEP, 1f, 0f, BEEP_RATE[c.a < 0 ? 0 : c.a > 23 ? 23 : c.a]);
                 break;
-            case PIEZO: if (c.sound != null) piezo(c.sound, before, after); break;
+            case SOUND: if (c.sound != null) sound(c.sound, before, after); break;
             default: break;
         }
     }
 
-    private void piezo(Types.Sound snd, RenderSnapshot before, RenderSnapshot after) {
+    private void sound(Types.Sound snd, RenderSnapshot before, RenderSnapshot after) {
         switch (snd) {
             case KEY:   // 키패드 키
                 emit(Cue.KEY_PRESS, 1f, 0f, 1f);
@@ -131,7 +131,7 @@ public final class AudioDirector {
                 emit(Cue.RADIO_LOCK, 1f, 0f, 1f);
                 later(Cue.VO_RADIO, 400, 1f, 0f, 1f);
                 break;
-            case PING:   // 예전 엔진의 철사 소리 (지금 엔진은 PIEZO_TONE으로 냄)
+            case PING:   // 예전 엔진의 철사 소리 (지금 엔진은 TONE으로 냄)
                 pickTing(after);
                 break;
             case SET:   // 철사 고정 (마지막 철사는 RELOCK이 옴)

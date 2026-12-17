@@ -20,7 +20,6 @@ import uos.silentdial.core.MapData;
 import uos.silentdial.core.OutputCmd;
 import uos.silentdial.core.RenderSnapshot;
 import uos.silentdial.core.Sensors;
-import uos.silentdial.core.Types;
 import uos.silentdial.core.VibTuning;
 import uos.silentdial.net.RecordSync;
 
@@ -30,7 +29,6 @@ import uos.silentdial.net.RecordSync;
  *  DialThread · CdsThread · ClimateThread · ButtonThread ──GameEvent──▶ EngineThread(GameEngine)
  *  EngineThread ──OutputCmd──▶ OutputThread ─┬─ 진동·LED·FND·스텝모터 연속 회전 (빠름, 바로)
  *                                            ├─ LcdWorker   (글자당 4ms, 최신 것만)
- *                                            ├─ PiezoWorker (기존 드라이버는 소리마다 500ms 블록)
  *                                            ├─ StepWorker  (스텝마다 5ms)
  *                                            └─ net/RecordSync (온라인 기록: 티켓·보내기·목록, 낮은 우선순위, 12/11 EEPROM 랭킹을 대신함)
  *  EngineThread ──RenderSnapshot(volatile)──▶ 렌더 스레드
@@ -55,7 +53,7 @@ public final class Hub implements GameEngine.Host {
 
     // ---- [소리] 엔진 출력 엿듣기 (sfx.GameAudio). 보드 장치 경로(OutputLoop)는 그대로다 ----
     /**
-     * 소리와 관계있는 출력 명령(PIEZO, PIEZO_TONE, VIB_TICK)을 그 명령을 낸 handle()의 직전·직후 스냅샷과 함께 받는다.
+     * 소리와 관계있는 출력 명령(SOUND, TONE, VIB_TICK)을 그 명령을 낸 handle()의 직전·직후 스냅샷과 함께 받는다.
      * 같은 Types.Sound라도 어느 화면에서 났는지에 따라 뜻이 달라서 스냅샷을 같이 준다. 엔진 스레드에서 불리므로 바로 돌아와야 한다.
      */
     public interface OutputTap { void onOutput(OutputCmd c, RenderSnapshot before, RenderSnapshot after); }
@@ -175,13 +173,11 @@ public final class Hub implements GameEngine.Host {
             public void send(OutputCmd c) {
                 outputs.offer(c);
                 // [소리] handle()이 끝난 뒤 tap으로 (엔진 스레드 안에서만 불림)
-                if (tap != null && (c.type == OutputCmd.Type.PIEZO || c.type == OutputCmd.Type.PIEZO_TONE || c.type == OutputCmd.Type.VIB_TICK)) tapped.add(c);
+                if (tap != null && (c.type == OutputCmd.Type.SOUND || c.type == OutputCmd.Type.TONE || c.type == OutputCmd.Type.VIB_TICK)) tapped.add(c);
             }
         }, this, System.nanoTime(), sync != null ? sync.cached() : null, map);
         if (sync != null) engine.setLastNickname(sync.lastName());
         engine.setDialLab(dialLab);
-        // 기존 피에조 드라이버(500ms 고정)면 무전 삑을 낼 수 없어 순찰 일지로 (§5.12). 장치가 없으면(에뮬레이터) 화면으로 진행.
-        if (has(Native.D_PIEZO) && Native.piezoKernel() != 1) engine.setRadioEnabled(false);
     }
 
     public boolean has(int dev) { return (devices & dev) != 0; }
@@ -338,11 +334,6 @@ public final class Hub implements GameEngine.Host {
                 lastMs = now();
             }
         };
-        private final Worker piezo = new Worker("PiezoWorker", false) {
-            void exec(OutputCmd c) {
-                if (c.type == OutputCmd.Type.PIEZO_TONE) Sounds.tone(c.a, c.b); else Sounds.play(c.sound);
-            }
-        };
         private final Worker step = new Worker("StepWorker", false) {
             void exec(OutputCmd c) { Native.stepMove(c.a, c.b); }
         };
@@ -351,7 +342,6 @@ public final class Hub implements GameEngine.Host {
             boolean hw = devices != 0;
             if (hw) {
                 if (has(Native.D_LCD)) lcd.start();
-                if (has(Native.D_PIEZO)) { Sounds.init(); piezo.start(); }
                 if (has(Native.D_STEP)) step.start();
             }
             while (running) {
@@ -377,7 +367,7 @@ public final class Hub implements GameEngine.Host {
                     case LED_SET: if (has(Native.D_LED)) Native.ledSet(c.a); break;
                     case FND_SHOW: if (has(Native.D_FND)) Native.fndShow(c.s1); break;
                     case LCD_SHOW: if (has(Native.D_LCD)) lcd.offer(c); break;
-                    case PIEZO: case PIEZO_TONE: if (has(Native.D_PIEZO)) piezo.offer(c); break;
+                    // SOUND·TONE은 장치로 보내지 않음: 게임 소리는 스피커 (위 send()의 tap → sfx.GameAudio). 보드 피에조는 12/17에 없앰
                     case STEP_MOVE: if (has(Native.D_STEP)) step.offer(c); break;
                     // 연속 회전(드릴)은 작업자 큐를 거치지 않고 바로: 속도 변화·정지가 밀리면 안 됨
                     case STEP_RUN: if (has(Native.D_STEP)) Native.stepRun(c.a * 1000, c.b); break;
@@ -385,7 +375,7 @@ public final class Hub implements GameEngine.Host {
                     default: break;
                 }
             }
-            lcd.interrupt(); piezo.interrupt(); step.interrupt();
+            lcd.interrupt(); step.interrupt();
         }
     }
 
@@ -410,67 +400,6 @@ public final class Hub implements GameEngine.Host {
                 if (latestOnly) { OutputCmd n; while ((n = q.poll()) != null) c = n; }
                 else if (q.size() > 3) { OutputCmd n; while (q.size() > 1 && (n = q.poll()) != null) c = n; }  // 밀린 소리는 버림
                 exec(c);
-            }
-        }
-    }
-
-    /** 피에조 소리 (§8.2). 음 번호 0 = C4 … 23 = B5 (평균율). 음 -1은 쉼. */
-    static final class Sounds {
-        private static boolean kernel;
-
-        static void init() { kernel = Native.piezoKernel() == 1; }
-
-        private static final int[][] TICK = { { 19, 20 } }, CLICK = { { 23, 15 } }, STEP = { { 0, 40 } };
-        private static final int[][] OK = { { 12, 60 }, { 16, 90 } };
-        private static final int[][] WARN = { { 2, 120 }, { -1, 80 }, { 2, 120 } };
-        private static final int[][] SIREN = { { 12, 300 }, { 7, 300 }, { 12, 300 }, { 7, 300 }, { 12, 300 }, { 7, 300 } };
-        private static final int[][] OPEN = { { 12, 100 }, { 16, 100 }, { 19, 220 } };
-        private static final int[][] CLEAR = { { 12, 120 }, { 16, 120 }, { 19, 120 }, { 23, 360 } };
-        private static final int[][] FAIL = { { 7, 150 }, { 0, 300 } };
-        private static final int[][] KEY = { { 14, 30 } };
-        private static final int[][] RADIO = { { 19, 60 }, { -1, 40 }, { 21, 60 }, { -1, 40 }, { 23, 120 } };
-        // 메인 금고 4단계 (드릴 소리 자체는 피에조로 못 냄: 과부하일 때 낮은 '드드'만)
-        private static final int[][] GRIND = { { 0, 50 }, { 1, 50 } };
-        private static final int[][] GLASS = { { 23, 40 }, { 20, 40 }, { 22, 40 }, { 17, 40 }, { 5, 160 } };
-        private static final int[][] SWEEP = { { 16, 30 }, { 14, 30 }, { 12, 40 } };
-        private static final int[][] PING = { { 21, 25 } };
-        private static final int[][] SET = { { 14, 40 }, { 19, 60 } };
-        private static final int[][] RELOCK = { { 7, 80 }, { 12, 80 }, { 19, 160 } };
-
-        /** 무전 삑 하나 (수정 드라이버만, 바로 반환). */
-        static void tone(int note, int ms) { if (kernel) Native.piezoTone(note, ms); }
-
-        static void play(Types.Sound s) {
-            int[][] seq;
-            switch (s) {
-                case TICK: seq = TICK; break;
-                case CLICK: seq = CLICK; break;
-                case STEP: seq = STEP; break;
-                case OK: seq = OK; break;
-                case WARN: seq = WARN; break;
-                case SIREN: seq = SIREN; break;
-                case OPEN: seq = OPEN; break;
-                case CLEAR: seq = CLEAR; break;
-                case KEY: seq = KEY; break;
-                case RADIO: seq = RADIO; break;
-                case GRIND: seq = GRIND; break;
-                case GLASS: seq = GLASS; break;
-                case SWEEP: seq = SWEEP; break;
-                case PING: seq = PING; break;
-                case SET: seq = SET; break;
-                case RELOCK: seq = RELOCK; break;
-                default: seq = FAIL; break;
-            }
-            if (!kernel) {
-                // 기존 드라이버: 소리마다 500ms 블록이라 짧은 소리는 생략하고 첫 음만 낸다.
-                if (seq == TICK || seq == CLICK || seq == STEP || seq == KEY
-                        || seq == GRIND || seq == SWEEP || seq == PING || seq == SET) return;
-                Native.piezoTone(seq[0][0], 500);
-                return;
-            }
-            for (int[] n : seq) {
-                if (n[0] >= 0) Native.piezoTone(n[0], n[1]);
-                if (!sleep(n[1] + 10)) return;   // 수정 드라이버는 바로 반환하므로 길이만큼 기다림
             }
         }
     }

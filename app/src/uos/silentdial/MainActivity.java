@@ -41,7 +41,7 @@ import uos.silentdial.sfx.GameAudio;
  */
 public class MainActivity extends Activity implements SceneRenderer.Source, GameAudio.Source {
     private Hub hub;
-    private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조와 따로)
+    private GameAudio audio;           // [소리] 스피커로 나는 게임 소리 (보드 피에조는 12/17에 없앰)
     private MapData mapData;
     private RecordSync records;
     private android.app.AlertDialog nameDialog;           // 화면 캡처 방송(capture)이 방 이름을 찾을 때

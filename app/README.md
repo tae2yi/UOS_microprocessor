@@ -10,7 +10,7 @@ HOW TO PLAY 그림을 다시 찍을 때: 에뮬레이터(`sh build.sh emu`)에�
 
 보드 장치를 모두 한 번씩 씁니다 (장치별 표는 §5.14):
 
-1. 빛 센서를 가려 손전등 끄기 (CDS) → 2. 경비원이 복도를 한 번 돌고 갈 때까지 기다리기 (LED 2 → 8개, 피에조 발소리) → 3. 손전등 켜기 → 4~6. 복도 왼쪽 위 경비원 책상의 무전기: 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 (VR, 피에조, LCD 주파수·신호) → 7~10. 복도 오른쪽 사진 탁자를 조사하고 입김으로 먼지 걷기 (SHT20, 메인 금고 범위 힌트) → 11~14. 오른쪽 문으로 창고, 오른쪽 아래 나무 상자 위 메모에서 키패드 순서 읽기 → 15~18. 위쪽 안쪽 문 키패드에 버튼 3개 (버튼, 스텝모터, FND 맨 앞 숫자) → 19~27. 메인 금고 4단계: 드릴(다이얼 = 강도, 가운데 버튼을 누르고 있기, 관통하면 바로 놓기. 진동 패턴, 스텝모터 연속 회전) → 쇳가루 불기(SHT20, 또는 좌·우 버튼) → 철사 따기(다이얼 각도 + 가운데 버튼, 높아지는 팅·스텝모터·화면 막대) → 다이얼(진동 틱이 가장 긴 곳에서 확정, 문이 열릴 때 스텝모터 한 바퀴) → 28~30. 경보가 울리면 창고 → 복도 → 아래쪽 출구로 달리기 (LED 깜빡임, FND 탈출 초, 복도에 나오면 경비원이 작업실에서 쫓아 나옴).
+1. 시작 5초 뒤 경비원이 복도에 들어오면 빛 센서를 가려 손전등 끄기 (CDS) → 2. 경비원이 둘러보고 나갈 때까지 기다리기 (LED 2 → 8개, 스피커 발소리) → 3. 손전등 켜기 → 4~6. 복도 왼쪽 위 경비원 책상의 무전기: 다이얼을 돌려 삑이 빠르고 높아지는 곳에서 멈춤 (VR, 피에조, LCD 주파수·신호) → 7~10. 복도 오른쪽 사진 탁자를 조사하고 입김으로 먼지 걷기 (SHT20, 메인 금고 범위 힌트) → 11~14. 오른쪽 문으로 창고, 오른쪽 아래 나무 상자 위 메모에서 키패드 순서 읽기 → 15~18. 위쪽 안쪽 문 키패드에 버튼 3개 (버튼, 스텝모터, FND 맨 앞 숫자) → 19~27. 메인 금고 4단계: 드릴(다이얼 = 강도, 가운데 버튼을 누르고 있기, 관통하면 바로 놓기. 진동 패턴, 스텝모터 연속 회전) → 쇳가루 불기(SHT20, 또는 좌·우 버튼) → 철사 따기(다이얼 각도 + 가운데 버튼, 높아지는 팅·스텝모터·화면 막대) → 다이얼(진동 틱이 가장 긴 곳에서 확정, 문이 열릴 때 스텝모터 한 바퀴) → 28~30. 경보가 울리면 창고 → 복도 → 아래쪽 출구로 달리기 (LED 깜빡임, FND 탈출 초, 복도에 나오면 경비원이 작업실에서 쫓아 나옴).
 
 **정답은 화면에 나오지 않습니다.** 안내 글에는 메인 금고 숫자도, 돌릴 방향도, 키패드 순서도 없고, 다이얼이 정답 위에 있어도 글이 바뀌지 않습니다. 금고 화면·LCD·FND는 보통 판과 같습니다 (LCD `M __ 25-34`, 진동). 발표자용: 메인 금고 30, 무전 95.2 MHz (다이얼 72), 키패드 위 → 오른쪽 → 가운데 (`GameConfig.DEMO_MAIN_CODE` / `DEMO_RADIO_TARGET` / `DEMO_KEYPAD_CODE`). 키패드 순서는 메모를 읽은 뒤 맵 화면의 LCD에도 `K U>R>C`로 돌아가며 나옵니다.
 
@@ -252,7 +252,7 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 
 `art/audio/*.ogg`가 apk의 `assets/audio/`로 들어가고(`build.sh`), 앱이 그 폴더를 읽어 있는 파일만 씁니다. **파일은 모두 선택 사항**이라 하나도 없어도 앱은 그대로 돌고 그 소리만 안 납니다. 보드 피에조·진동(`hw/Hub`의 Output 스레드)은 그대로이고, 스피커 소리는 그 위에 따로 얹습니다.
 
-- **흐름**: 엔진 스레드가 `engine.handle()` 한 번에서 나온 PIEZO·PIEZO_TONE·VIB_TICK 명령을 그 직전·직후 `RenderSnapshot`과 함께 `Hub.OutputTap`으로 넘김 → `GameAudio`가 소리 스레드(`AudioThread`)로 옮김 → `AudioDirector`가 명령과 40ms마다의 스냅샷 변화로 소리를 고름 → `AudioEngine`이 냄. 엔진·그리기 스레드는 소리 때문에 멈추지 않습니다.
+- **흐름**: 엔진 스레드가 `engine.handle()` 한 번에서 나온 SOUND·TONE·VIB_TICK 명령을 그 직전·직후 `RenderSnapshot`과 함께 `Hub.OutputTap`으로 넘김 → `GameAudio`가 소리 스레드(`AudioThread`)로 옮김 → `AudioDirector`가 명령과 40ms마다의 스냅샷 변화로 소리를 고름 → `AudioEngine`이 냄. 엔진·그리기 스레드는 소리 때문에 멈추지 않습니다.
 - **효과음** (`sfx_*`, `vo_*`): `SoundPool`(동시 8개, 우선순위는 `Cue.PRIORITY`). 변형 `_1.._n`은 번갈아(같은 것 연달아 안 냄), 발소리·다이얼 틱·소음은 속도 ±4%. 풀어서 1MB가 넘는 파일은 4.4에서 잘리므로 `MediaPlayer`로 한 번만 틉니다.
 - **반복 배경** (`loop_*`): `MediaPlayer`, 크기는 소리 스레드가 부드럽게 바꿉니다. 잠입·긴장·탈출 음악(D단조 100 BPM 48초)은 같이 시작해 같이 돌리고 크기만 겹쳐 바꿉니다 (`Cue.SYNC_LOOPS`).
 - **크기 조정**: `sfx/Mix.java`의 묶음 값(`MASTER`, `SFX`, `UI`, `VOICE`, `MUSIC`, `AMBIENCE`)과 음악 줄이기(`DUCK_*`). 소리마다의 기본 크기는 `Cue.GAIN`·`Cue.LOOP_GAIN` (`art/audio/cues.json`의 `vol`을 옮긴 것, 파일을 다시 만들면 같이 고침).
@@ -272,7 +272,7 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 | 드릴 켬 / 끔 / 관통, 도는 동안 (과열 잠금은 끔 소리 + `sfx_blow`를 높고 작게 '치익') | `sfx_drill_start` / `sfx_drill_stop` / `sfx_drill_through`, `loop_drill` (크기: 약함 0.4, 구간 안 0.75, 과열 1.0, 관통 0.9) |
 | 유리 파손 (GLASS) | `sfx_glass_break` |
 | 쇳가루 쓸기 (좌·우 번갈아) / 입김 | `sfx_brush` / `sfx_blow` |
-| 철사 찔러 보기 (PICK 단계의 PIEZO_TONE, 가까울수록 높고 크게: 속도 0.75 → 1.5) / 고정 (SET) / 걸쇠 풀림 (RELOCK) | `sfx_pick_ting` / `sfx_pick_set` / `sfx_pick_set` → `sfx_relock_open` |
+| 철사 찔러 보기 (PICK 단계의 TONE, 가까울수록 높고 크게: 속도 0.75 → 1.5) / 고정 (SET) / 걸쇠 풀림 (RELOCK) | `sfx_pick_ting` / `sfx_pick_set` / `sfx_pick_set` → `sfx_relock_open` |
 | 메인 금고 열림 (`GameConfig.MAIN_OPEN_*`: 0 / 1.2 / 3 / 6 / 8초) | `sfx_bolt` → `sfx_wheel` → `sfx_door_heavy` → `sfx_ledger` → `sfx_alarm_start` |
 | 엔딩 컷: 영상 장면 / 편지 장면 | 음악 끔 (영상이 제 소리를 냄, Canvas는 타이틀 음악 작게) / `sfx_letter` + `loop_music_title` 작게 (`Mix.ENDING_MUSIC`) |
 | 자리 확정 (OK) / 틀림 (FAIL) | `sfx_dial_set` / `sfx_dial_wrong` (`sfx_dial_near`는 청진기와 함께 안 씀, 12/09) |
@@ -280,7 +280,7 @@ test/                    CoreTest + MapTest + AudioTest (JUnit 없이 main, 실�
 | 키패드 누름 / 맞음 / 틀림 | `sfx_key_press` / `sfx_key_ok` / `sfx_key_wrong` |
 | 입김으로 먼지 걷기, 힌트 / 가짜 힌트 | `sfx_blow`, `sfx_hint` / `sfx_decoy` |
 | 작은 금고의 연장 주머니 얻음 | `sfx_item` |
-| 무전기 삑 (PIEZO_TONE, 음 높이 따라감) / 주파수 맞춤 | `sfx_radio_beep` / `sfx_radio_lock` + `vo_guard_radio` |
+| 무전기 삑 (TONE, 음 높이 따라감) / 주파수 맞춤 | `sfx_radio_beep` / `sfx_radio_lock` + `vo_guard_radio` |
 | 경비원 발소리 | `sfx_gstep` (걷기 520ms, 추격 330ms, 금고만 버전은 단계 1~3) |
 | 경비원 '?' / 놓침 / '!'·감시 | `sfx_guard_q` + `vo_guard_q` / `vo_guard_lost` / `sfx_guard_alert` + `vo_guard_alert` |
 | 긴장 0.42 이상 | `sfx_heartbeat` |

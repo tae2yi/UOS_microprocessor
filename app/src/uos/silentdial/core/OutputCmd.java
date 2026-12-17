@@ -2,7 +2,7 @@ package uos.silentdial.core;
 
 /** GameEngine → OutputThread 출력 명령 (game-schema.md §4.2). 불변. */
 public final class OutputCmd {
-    public enum Type { VIB_LEVEL, VIB_TICK, VIB_STOP, LED_SET, FND_SHOW, LCD_SHOW, PIEZO, PIEZO_TONE, STEP_MOVE,
+    public enum Type { VIB_LEVEL, VIB_TICK, VIB_STOP, LED_SET, FND_SHOW, LCD_SHOW, SOUND, TONE, STEP_MOVE,
         VIB_PATTERN, STEP_RUN, STEP_STOP,
         /** 온라인 기록 (12/11, web-server/PLAN.md §5): 장치가 아니라 net/RecordSync·화면이 처리. 엔진은 네트워크를 모른다. */
         TICKET_FETCH, RECORD_SUBMIT, RECORDS_FETCH, NAME_PROMPT,
@@ -15,7 +15,7 @@ public final class OutputCmd {
     public final int a, b;          // VIB_LEVEL: a=duty / VIB_TICK: a=ms, b=duty / LED: a=mask / STEP: a=steps, b=intervalMs / TONE: a=note, b=ms
     public final int c, d;          // VIB_PATTERN: a=onMs, b=offMs, c=repeat(0 = 무한), d=duty / STEP_RUN: a=intervalMs, b=dir(+1/-1)
     public final String s1, s2;     // FND: s1=6자리 / LCD: s1, s2 (각 16자)
-    public final Types.Sound sound; // PIEZO
+    public final Types.Sound sound; // SOUND
     public final Record record;     // RECORD_SUBMIT: 보낼 기록 (TICKET_FETCH: s1=기록 종류, a=판 번호 / NAME_PROMPT: s1=미리 채울 이름)
 
     private OutputCmd(Type type, int a, int b, String s1, String s2, Types.Sound sound, Record record) {
@@ -43,9 +43,10 @@ public final class OutputCmd {
     public static OutputCmd led(int mask) { return new OutputCmd(Type.LED_SET, mask, 0, null, null, null, null); }
     public static OutputCmd fnd(String digits) { return new OutputCmd(Type.FND_SHOW, 0, 0, digits, null, null, null); }
     public static OutputCmd lcd(String l1, String l2) { return new OutputCmd(Type.LCD_SHOW, 0, 0, l1, l2, null, null); }
-    public static OutputCmd piezo(Types.Sound s) { return new OutputCmd(Type.PIEZO, 0, 0, null, null, s, null); }
+    /** 게임 소리 신호 하나 (스피커, sfx.AudioDirector가 화면에 맞는 소리로 바꿈). 보드 피에조는 12/17에 없앰. */
+    public static OutputCmd sound(Types.Sound s) { return new OutputCmd(Type.SOUND, 0, 0, null, null, s, null); }
     /** 음 하나 (무전 삑, §5.12). 음 번호 0 = C4 … 23 = B5. */
-    public static OutputCmd tone(int note, int ms) { return new OutputCmd(Type.PIEZO_TONE, note, ms, null, null, null, null); }
+    public static OutputCmd tone(int note, int ms) { return new OutputCmd(Type.TONE, note, ms, null, null, null, null); }
     public static OutputCmd step(int steps, int intervalMs) { return new OutputCmd(Type.STEP_MOVE, steps, intervalMs, null, null, null, null); }
     /**
      * 스텝모터 연속 회전 (드릴). 도는 중에 간격을 바꿔 다시 보내면 속도만 바뀐다. STEP_STOP까지 계속. 큐에 쌓이지 않고 바로 처리된다.
@@ -69,7 +70,7 @@ public final class OutputCmd {
         switch (type) {
             case LCD_SHOW: return "LCD[" + s1 + "|" + s2 + "]";
             case FND_SHOW: return "FND[" + s1 + "]";
-            case PIEZO: return "PIEZO[" + sound + "]";
+            case SOUND: return "SOUND[" + sound + "]";
             case VIB_PATTERN: return type + "(" + a + "," + b + "," + c + "," + d + ")";
             case VIB_TICK: return c > 1 ? type + "(" + a + "," + b + "," + c + "," + d + ")" : type + "(" + a + "," + b + ")";
             default: return type + "(" + a + "," + b + ")";

@@ -170,7 +170,7 @@ public final class CoreTest {
         void dialTo(int v) { t += 200; eng.handle(GameEvent.dial(t, v, 5f)); }
         void cover(boolean c) { eng.handle(GameEvent.light(t, c, c ? 500 : 3400)); }
         int count(OutputCmd.Type type) { int n = 0; for (OutputCmd c : sent) if (c.type == type) n++; return n; }
-        boolean sound(Types.Sound snd) { for (OutputCmd c : sent) if (c.type == OutputCmd.Type.PIEZO && c.sound == snd) return true; return false; }
+        boolean sound(Types.Sound snd) { for (OutputCmd c : sent) if (c.type == OutputCmd.Type.SOUND && c.sound == snd) return true; return false; }
 
         /** TITLE → 시작 → 난이도 → INTRO → READY → PLAYING */
         void startGame(Types.Difficulty d) {

@@ -10,7 +10,7 @@
  *          수정 드라이버면 STEP_IOC_MOVE(큰 스텝 수) / STEP_IOC_STOP. stepMove(정해진 스텝, 블로킹)는 둘 다 write.
  *  - 버튼: 12바이트 struct btn_event 면 수정 드라이버, 문자열("Up")이면 기존 드라이버(눌림만 옴).
  *  - FND : fndLoop=1 이면 기존 드라이버처럼 전용 스레드가 계속 write (코어 1개를 거의 씀).
- *  - 피에조: PIEZO_IOC_TONE 이 실패하면 기존 write(int) (500ms 고정, 호출 스레드 블록).
+ *  - 피에조: 쓰지 않는다 (12/11 보드가 두 번 꺼짐 → 12/17 코드도 없앰). 게임 소리는 스피커(sfx.GameAudio).
  */
 #define _GNU_SOURCE
 #include <jni.h>
@@ -44,17 +44,11 @@
 
 /* open() 결과 비트 (Java Native.DEV_* 와 같음) */
 enum { D_VR = 1, D_CDS = 2, D_SHT = 4, D_BTN = 8, D_VIB = 16, D_LED = 32, D_FND = 64,
-       D_LCD = 128, D_PIEZO = 256, D_STEP = 512 };
-
-/* 보드 피에조는 쓰지 않는다 (12/11): 원본 드라이버로 판 끝 경보를 울리던 중, 수정 드라이버로 바꾸던 중에 보드가 두 번 꺼졌다.
- * 게임 소리는 스피커(sfx.GameAudio)가 같은 PIEZO 명령으로 내므로 빠지는 소리는 없다. 다시 쓰려면 1로. */
-#define USE_BOARD_PIEZO 0
+       D_LCD = 128, D_STEP = 512 };   /* 256(피에조)은 12/17에 없앰: 열지도 확인하지도 않는다 */
 
 static int adc_fd[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
-static int sht_fd = -1, btn_fd = -1, vib_fd = -1, led_fd = -1, fnd_fd = -1, lcd_fd = -1,
-           piezo_fd = -1, step_fd = -1;
+static int sht_fd = -1, btn_fd = -1, vib_fd = -1, led_fd = -1, fnd_fd = -1, lcd_fd = -1, step_fd = -1;
 static int vib_kernel = 0;   /* 1이면 수정 드라이버의 ioctl 사용 */
-static int piezo_kernel = -1;/* -1 모름, 0 기존, 1 수정 */
 
 static double now_us(void) {
     struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
@@ -299,26 +293,7 @@ JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_lcdShow(JNIEnv *e, jclass c
     (*e)->ReleaseStringUTFChars(e, l1, a); (*e)->ReleaseStringUTFChars(e, l2, b);
 }
 
-/* ---------------- 피에조 / 스텝 ---------------- */
-JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_piezoTone(JNIEnv *e, jclass c, jint note, jint ms) {
-    if (piezo_fd < 0 || note < 0 || note > 23) return;
-    if (piezo_kernel != 0) {
-        struct piezo_tone t = { (__u32) note, (__u32) ms };
-        if (ioctl(piezo_fd, PIEZO_IOC_TONE, &t) == 0) { piezo_kernel = 1; return; }
-        piezo_kernel = 0;
-    }
-    { int n = note; if (write(piezo_fd, &n, sizeof n) < 0) {} }  /* 기존: 500ms 고정, 블록 */
-}
-
-/* 1 수정 드라이버(길이 지정), 0 기존(500ms 고정), -1 아직 모름(첫 소리 전) */
-JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_piezoKernel(JNIEnv *e, jclass c) {
-    if (piezo_fd >= 0 && piezo_kernel < 0) {
-        struct piezo_tone t = { 0, 0 };   /* 길이 0 = 소리 없이 지원 여부만 확인 */
-        piezo_kernel = ioctl(piezo_fd, PIEZO_IOC_TONE, &t) == 0;
-    }
-    return piezo_kernel;
-}
-
+/* ---------------- 스텝 ---------------- */
 /* 스텝모터를 움직이는 길은 둘이다.
  *  - stepMove: 정해진 스텝 수 (금고 문, 걸쇠). 부른 스레드(StepWorker)가 write 로 한 스텝씩, 끝날 때까지 블록.
  *  - stepRun / stepStop: 연속 회전 (드릴). 바로 반환. 수정 드라이버는 STEP_IOC_MOVE(큰 스텝 수)를 hrtimer 가 돌리고,
@@ -445,7 +420,6 @@ JNIEXPORT jint JNICALL Java_uos_silentdial_hw_Native_open(JNIEnv *e, jclass c, j
         ioctl(lcd_fd, LCD_DISPLAY_ON, 0); ioctl(lcd_fd, LCD_CURSOR_OFF, 0); ioctl(lcd_fd, LCD_CLEAR, 0);
         memset(lcd_now, ' ', sizeof lcd_now);   /* 지운 뒤에는 공백: 처음 쓸 때 바뀐 곳까지만 */
     }
-    if (USE_BOARD_PIEZO && (piezo_fd = open("/dev/sm9s5422_piezo", O_WRONLY)) >= 0) ok |= D_PIEZO;
     if ((step_fd = open("/dev/sm9s5422_step", O_WRONLY)) >= 0) {
         ok |= D_STEP;
         step_run_us = 0;
@@ -481,7 +455,6 @@ JNIEXPORT void JNICALL Java_uos_silentdial_hw_Native_close(JNIEnv *e, jclass c) 
     if (led_fd >= 0) close(led_fd);
     if (fnd_fd >= 0) close(fnd_fd);
     if (lcd_fd >= 0) close(lcd_fd);
-    if (piezo_fd >= 0) close(piezo_fd);
     if (step_fd >= 0) close(step_fd);
-    sht_fd = btn_fd = vib_fd = led_fd = fnd_fd = lcd_fd = piezo_fd = step_fd = -1;
+    sht_fd = btn_fd = vib_fd = led_fd = fnd_fd = lcd_fd = step_fd = -1;
 }
