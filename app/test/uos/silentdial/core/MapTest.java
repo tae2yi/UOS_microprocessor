@@ -1571,6 +1571,21 @@ final class MapTest {
         n.hold(BTN_LEFT, 300);   // 어둠 속에서 벽에 부딪힘
         eq(MapGuard.State.INVESTIGATE, n.eng.mapGuardForTest(0).state, "guard 1 hears the bump");
         eq(MapGuard.State.INVESTIGATE, n.eng.mapGuardForTest(1).state, "guard 2 hears the bump");
+        // 손전등이 켜져 있어도 부딪히면 소음 (12/17). 벽에 대고 밀어도 BUMP_COOLDOWN_MS마다 한 번
+        MapRig b = new MapRig(8);
+        b.startMap(Difficulty.HARD);
+        b.cover(false);
+        b.place("corridor", 60, 900);
+        b.eng.mapGuardForTest(0).placeForTest("vault", 700, 1150, 0);
+        b.eng.mapGuardForTest(1).placeForTest("workroom", 700, 1150, 0);
+        b.tick();
+        check(b.s().noises == null, "no noise before the bump");
+        b.hold(BTN_LEFT, 300);
+        check(b.s().noises != null && b.s().noises.length / 4 == 1, "bump with the light on makes one noise");
+        b.hold(BTN_LEFT, 400);   // 0.7초: 쿨다운 안이라 새 소음 없음
+        check(b.s().noises != null && b.s().noises.length / 4 == 1, "still one noise inside the cooldown");
+        b.hold(BTN_LEFT, GameConfig.BUMP_COOLDOWN_MS);   // 1.7초: 첫 소음은 NOISE_SHOW_MS(0.9초)에 사라졌으니 보이는 것은 새로 부딪힌 소음
+        check(b.s().noises != null && b.s().noises.length / 4 == 1, "next bump after the cooldown");
 
         // 탈출: 둘 다 쫓고, 둘째에게 닿아도 잡힌다
         MapRig e = new MapRig(8);
