@@ -3,6 +3,7 @@ package uos.silentdial.core;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Properties;
@@ -57,26 +58,45 @@ public final class VibTuning {
     // =====================================================================
 
     // ---- 다이얼: 정답과의 거리 d(칸) → 연속 진동 세기, 칸을 넘을 때 틱 길이 ----
-    private static final int[][] ZONE = new int[4][], DUTY = new int[4][], TICK = new int[4][];
+    private static final int PROFILES = 5;
+    private static final int[][] ZONE = new int[PROFILES][], DUTY = new int[PROFILES][], TICK = new int[PROFILES][],
+            TICK_DUTIES = new int[PROFILES][], PULSE = new int[PROFILES][];
     static {
         String[] head = {
                 "",
-                "# ---- 다이얼 (금고 숫자 찾기, 프로필 p1~p4. EASY = p1·p2, HARD·DEMO 메인 금고 = p4) ----",
+                "# ---- 다이얼 (금고 숫자 찾기, 프로필 p1~p5. EASY = p1·p2, HARD = p4, DEMO 메인 금고 = p5 (12/17, p4보다 쉽게)) ----",
                 "# zone = 정답과의 거리(칸) 경계 far,low,mid: 거리가 far 이상이면 연속 진동 없음, low 이상 / mid 이상 / 그보다 가까움(정답)",
                 "# duty = 다이얼을 멈춰도 계속되는 진동 세기 % low,mid,정답 (0 = 없음. p4는 모두 0 = 틱 길이로만 알려 줌)",
                 "# tick = 칸을 넘을 때 틱 길이 ms: far 밖,low,mid,정답",
+                "# tickduty = 그 틱의 세기 %: far 밖,low,mid,정답 (12/17 추가. p4·p5는 보드 시험으로 정함, 나머지 85)",
+                "# pulse = 한 칸 넘을 때 떠는 횟수: far 밖,low,mid,정답 (12/17 추가, 기본 모두 1. 2 이상이면 tick.gap ms씩 쉬며 반복)",
         };
-        int[][] z = { { 10, 3, 1 }, { 10, 3, 1 }, { 12, 5, 1 }, { 10, 3, 1 } };
-        int[][] d = { { 25, 35, 45 }, { 25, 35, 35 }, { 25, 30, 30 }, { 0, 0, 0 } };
-        // p4 틱: 12/11 보드 시험으로 간격 4 → 6ms (10,14,18,22 → 10,16,22,28). 데모 메인 금고가 p4
-        int[][] t = { { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 16, 22, 28 } };
-        for (int p = 0; p < 4; p++) {
+        int[][] z = { { 10, 3, 1 }, { 10, 3, 1 }, { 12, 5, 1 }, { 10, 3, 1 }, { 10, 3, 1 } };
+        int[][] d = { { 25, 35, 45 }, { 25, 35, 35 }, { 25, 30, 30 }, { 0, 0, 0 }, { 0, 0, 0 } };
+        // p4 틱: 12/11 보드 시험으로 간격 4 → 6ms (10,14,18,22 → 10,16,22,28), 12/17 다이얼 시험 모드에서 사용자가 10,16,20,26. 데모 메인 금고가 p4
+        // p5 = 데모 메인 금고 (12/17 다이얼 시험 모드에서 사용자가 p4보다 쉽게 맞춤)
+        int[][] t = { { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 10, 10, 10 }, { 10, 16, 20, 26 }, { 10, 16, 20, 28 } };
+        // p4 틱 세기: 12/17 다이얼 시험 모드에서 사용자가 맞춤 (전에는 모두 85). 나머지 프로필은 85
+        int[][] td = { { 85, 85, 85, 85 }, { 85, 85, 85, 85 }, { 85, 85, 85, 85 }, { 100, 90, 70, 75 }, { 95, 95, 80, 80 } };
+        for (int p = 0; p < PROFILES; p++) {
             ZONE[p] = item("p" + (p + 1) + ".zone", "zzz", p == 0 ? head : NONE, z[p]);
             DUTY[p] = item("p" + (p + 1) + ".duty", "ddd", NONE, d[p]);
             TICK[p] = item("p" + (p + 1) + ".tick", "tttt", NONE, t[p]);
+            TICK_DUTIES[p] = item("p" + (p + 1) + ".tickduty", "dddd", NONE, td[p]);
+            PULSE[p] = item("p" + (p + 1) + ".pulse", "rrrr", NONE, 1, 1, 1, 1);
         }
     }
-    private static final int[] TICK_DUTY = item("tick.duty", "d", new String[] { "# 다이얼 틱의 세기 % (12/11 보드 시험으로 100 → 85)" }, 85);
+    private static final int[] TICK_DUTY = item("tick.duty", "d",
+            new String[] { "# 대전 진동 교란 중의 다이얼 틱 세기 % (교란 중에는 거리와 상관없이 가장 짧은 틱. 12/11 보드 시험으로 100 → 85)" }, 85);
+    private static final int[] TICK_GAP = item("tick.gap", "o",
+            new String[] { "# pulse가 2 이상일 때 떠는 사이 쉬는 ms (12/17 추가)" }, 15);
+    private static final int[] TICK_SOUND = item("tick.sound", "d",
+            new String[] { "# 칸을 넘을 때 스피커에서 나는 다이얼 틱 소리 크기 % (0 = 안 냄. 12/17 보드 시험: 100이면 1단계 진동이 소리에 묻혀 30으로)" }, 30);
+    // 빨리 돌리면 거리를 알려 주지 않음 (12/17 사용자 요청: 막 돌리며 진동으로 정답 근처를 쉽게 찾는 것을 막음)
+    private static final int[] DIAL_FAST = item("dial.fast", "to", new String[] {
+            "# dial.fast = 칸/초,ms: 다이얼을 이 속도보다 빨리 돌리는 동안에는 칸 틱이 늘 far 밖 틱(거리 정보 없음)이고 연속 진동도 꺼짐.",
+            "#   다시 느리게 돌리기 시작해도 ms가 지나야 진짜 틱이 돌아옴 (12/17 추가)",
+    }, 15, 300);
 
     // ---- 드릴: 방아쇠를 누르는 동안 반복되는 해머 타격 (켜는 ms, 끄는 ms, 세기 %) ----
     /** 드릴 패턴 번호 ({@link #drill}). */
@@ -137,12 +157,102 @@ public final class VibTuning {
         return d >= z[0] ? v[0] : d >= z[1] ? v[1] : d >= z[2] ? v[2] : v[3];
     }
 
+    /** 다이얼: 정답과의 거리 d의 구간. 0 = far 밖, 1 = low, 2 = mid, 3 = 정답 근처 (tick·tickduty·pulse 칸 번호와 같음). */
+    public static int dialZone(int profile, int d) {
+        int[] z = ZONE[profile];
+        return d >= z[0] ? 0 : d >= z[1] ? 1 : d >= z[2] ? 2 : 3;
+    }
+
+    /** 다이얼: 칸을 넘을 때 틱 세기 %. */
+    public static int dialTickDuty(int profile, int d) { return TICK_DUTIES[profile][dialZone(profile, d)]; }
+
+    /** 다이얼: 칸을 넘을 때 떠는 횟수. */
+    public static int dialPulses(int profile, int d) { return PULSE[profile][dialZone(profile, d)]; }
+
+    /** 다이얼 칸 틱 한 번 (길이·세기·횟수는 구간마다). 소리(AudioDirector)는 VIB_TICK 한 건에 한 번 난다. */
+    public static OutputCmd dialTick(int profile, int d) {
+        return OutputCmd.vibTick(dialTickMs(profile, d), dialTickDuty(profile, d), dialPulses(profile, d), TICK_GAP[0]);
+    }
+
+    /** 스피커 다이얼 틱 소리 크기 0..100 %. */
+    public static int tickSound() { return TICK_SOUND[0]; }
+
+    /** 이 속도(칸/초)보다 빨리 돌리면 거리를 숨김. */
+    public static int fastSpeed() { return DIAL_FAST[0]; }
+
+    /** 빨리 돌린 뒤 이만큼(ms) 느리게 돌려야 거리가 다시 느껴짐. */
+    public static int settleMs() { return DIAL_FAST[1]; }
+
+    /** 단계 z(0 = far 밖 … 3 = 정답 근처)의 칸 틱 한 번 (다이얼 시험 모드에서 값을 바꿀 때 미리 떨어 봄). */
+    public static OutputCmd dialTickZone(int profile, int z) {
+        return OutputCmd.vibTick(TICK[profile][z], TICK_DUTIES[profile][z], PULSE[profile][z], TICK_GAP[0]);
+    }
+
+    // ---- 다이얼 시험 모드 (12/17): 보드 버튼으로 바꾸는 값 14개 ----
+    // 0..11 = 단계 S0~S3마다 길이 ms · 세기 % · 떠는 횟수, 12 = 떠는 사이 ms, 13 = 스피커 틱 소리 %
+    public static final int LAB_ITEMS = 16, LAB_GAP = 12, LAB_SOUND = 13, LAB_FAST = 14, LAB_SETTLE = 15;
+    private static final int[] LAB_STEP = { 2, 5, 1 }, LAB_MIN = { 2, 0, 1 }, LAB_MAX = { 80, 100, 6 };
+
+    /** 다이얼 단계 경계 far,low,mid (복사본). */
+    public static int[] dialZoneBounds(int profile) { return ZONE[profile].clone(); }
+
+    /** 시험 모드 항목의 단계 (0~3), 단계와 상관없는 항목(간격·소리)은 -1. */
+    public static int labZone(int item) { return item < LAB_GAP ? item / 3 : -1; }   // 14 = 빠르기 기준, 15 = 다시 느껴지기까지 ms
+
+    /** 시험 모드 항목의 지금 값. */
+    public static int labGet(int profile, int item) {
+        if (item == LAB_GAP) return TICK_GAP[0];
+        if (item == LAB_SOUND) return TICK_SOUND[0];
+        if (item == LAB_FAST) return DIAL_FAST[0];
+        if (item == LAB_SETTLE) return DIAL_FAST[1];
+        int z = item / 3;
+        switch (item % 3) { case 0: return TICK[profile][z]; case 1: return TICK_DUTIES[profile][z]; default: return PULSE[profile][z]; }
+    }
+
+    /** 시험 모드 항목을 한 칸 (dir = +1 / -1) 바꾼다. 길이 ±2ms (2..80), 세기 ±5% (0..100), 횟수 ±1 (1..6), 간격 ±5ms (0..200), 소리 ±10% (0..100), 빠르기 기준 ±1칸/초 (3..99), 다시 느껴지기 ±50ms (0..1500). 엔진 스레드에서만. */
+    public static int labNudge(int profile, int item, int dir) {
+        int[] arr; int i, step, lo, hi;
+        if (item == LAB_GAP) { arr = TICK_GAP; i = 0; step = 5; lo = 0; hi = 200; }
+        else if (item == LAB_SOUND) { arr = TICK_SOUND; i = 0; step = 10; lo = 0; hi = 100; }
+        else if (item == LAB_FAST) { arr = DIAL_FAST; i = 0; step = 1; lo = 3; hi = 99; }
+        else if (item == LAB_SETTLE) { arr = DIAL_FAST; i = 1; step = 50; lo = 0; hi = 1500; }
+        else {
+            int col = item % 3;
+            arr = col == 0 ? TICK[profile] : col == 1 ? TICK_DUTIES[profile] : PULSE[profile];
+            i = item / 3; step = LAB_STEP[col]; lo = LAB_MIN[col]; hi = LAB_MAX[col];
+        }
+        arr[i] = Math.max(lo, Math.min(hi, arr[i] + dir * step));
+        return arr[i];
+    }
+
+    /** 시험 모드 항목 이름과 값 (LCD 2줄·화면 표): "S1 LEN 16ms", "GAP 30ms", "SOUND 100%". */
+    public static String labLabel(int item, int value) {
+        if (item == LAB_GAP) return "GAP " + value + "ms";
+        if (item == LAB_SOUND) return "SOUND " + value + "%";
+        if (item == LAB_FAST) return "FAST > " + value + "/s";
+        if (item == LAB_SETTLE) return "SETTLE " + value + "ms";
+        String name = item % 3 == 0 ? " LEN " + value + "ms" : item % 3 == 1 ? " POWER " + value + "%" : " TAPS " + value;
+        return "S" + item / 3 + name;
+    }
+
+    /** 기본값과 다른 값만 key=값 줄로 (다이얼 시험 모드가 보드 파일에 저장하는 글). 모두 기본값이면 주석만. */
+    public static String dumpChanged(String note) {
+        StringBuilder b = new StringBuilder("# ").append(note).append('\n');
+        for (Item it : ITEMS) {
+            if (Arrays.equals(it.val, it.def)) continue;
+            b.append(it.key).append('=');
+            for (int i = 0; i < it.val.length; i++) { if (i > 0) b.append(','); b.append(it.val[i]); }
+            b.append('\n');
+        }
+        return b.toString();
+    }
+
     public static boolean dialContinuous(int profile) {
         int[] v = DUTY[profile];
         return v[0] > 0 || v[1] > 0 || v[2] > 0;
     }
 
-    /** 다이얼 틱의 세기. */
+    /** 대전 진동 교란 중의 다이얼 틱 세기. */
     public static int tickDuty() { return TICK_DUTY[0]; }
 
     /** 프로필 가운데 가장 짧은 틱 (소리가 "보통 틱"으로 삼는 길이). */

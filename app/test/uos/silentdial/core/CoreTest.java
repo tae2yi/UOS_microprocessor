@@ -109,6 +109,8 @@ public final class CoreTest {
         run("versusJson", VersusTest::versusJson);
         run("vibTuning", CoreTest::vibTuning);
         run("vibExampleFile", CoreTest::vibExampleFile);
+        run("dialLab", CoreTest::dialLab);
+        run("dialFastHides", CoreTest::dialFastHides);
         run("audioHelpers", AudioTest::audioHelpers);
         run("audioMenu", AudioTest::audioMenu);
         run("audioSafesOnly", AudioTest::audioSafesOnly);
@@ -423,7 +425,10 @@ public final class CoreTest {
         eq(25, VibProfile.P1.duty(3), "P1 low");
         eq(45, VibProfile.P1.duty(0), "P1 hit");
         eq(0, VibProfile.P4.duty(0), "P4 no continuous");
-        eq(28, VibProfile.P4.tickMs(0), "P4 hit tick (12/11: 10,16,22,28)");
+        eq(26, VibProfile.P4.tickMs(0), "P4 hit tick (12/17 board lab: 10,16,20,26)");
+        eq(0, VibProfile.P5.duty(0), "P5 (demo main safe) is tick-only too");
+        eq("VIB_TICK(28,80)", VibTuning.dialTick(4, 0).toString(), "P5 hit tick (12/17 board lab: 10,16,20,28 at 95,95,80,80%)");
+        eq("VIB_TICK(16,95)", VibTuning.dialTick(4, 5).toString(), "P5 stage 1");
     }
 
     /** 진동 조정 (VibTuning): key=value 글로 덮어쓰고, 모르는 키·틀린 값은 경고만. dump()를 다시 읽으면 같은 값. */
@@ -478,6 +483,138 @@ public final class CoreTest {
         eq(VibTuning.dump(), file.replace("\r\n", "\n"), "example file = dump of the defaults");
         eq(0, VibTuning.applyText(file).size(), "example file applies cleanly");
         eq(VibTuning.dump(), file.replace("\r\n", "\n"), "and is still the default");
+    }
+
+    /**
+     * 다이얼 시험 모드 (12/17): 금고만 버전에서 경비원·시간·의심도가 없고, LCD에 정답까지 거리·단계·지금 칸 틱 값.
+     * 구간마다 틱 세기·떠는 횟수(vib.properties의 pN.tickduty, pN.pulse, tick.gap)가 칸 틱에 그대로 실린다.
+     */
+    static void dialLab() {
+        try {
+            VibTuning.reset();
+            eq("VIB_TICK(26,75)", VibTuning.dialTick(3, 0).toString(), "default P4 hit tick (12/17 board lab): one 26 ms pulse at 75%");
+            eq("VIB_TICK(10,100)", VibTuning.dialTick(3, 40).toString(), "default P4 far tick: 10 ms at 100%");
+            eq(30, VibTuning.tickSound(), "speaker tick at 30% (it hid the stage-1 vibration at 100%)");
+
+            Rig r = new Rig();
+            r.eng.setDialLab(true);
+            r.startGame(Types.Difficulty.HARD);   // 금고만 HARD = 세 금고 모두 P4
+            int code = r.code(0, 0), step = code < 50 ? 1 : -1;
+            long left = r.s().timeLeftMs;
+            r.dialTo(code + 40 * step);
+            for (int i = 0; i < 6; i++) { r.t += 40; r.eng.handle(GameEvent.dial(r.t, code + (i % 2 == 0 ? 30 : 40) * step, 400f)); }   // 아주 빨리 돌림
+            r.ticks(GameConfig.CYCLE_GUARD_PERIOD_MS * 2);
+            eq(left, r.s().timeLeftMs, "no timer in the lab");
+            eq(0, r.eng.guardForTest().level(), "no guard in the lab");
+            check(r.s().suspicion == 0, "no suspicion in the lab: " + r.s().suspicion);
+            eq(Phase.PLAYING, r.s().phase, "still playing");
+
+            VibTuning.applyText("p4.pulse=1,1,2,3\np4.tickduty=60,70,80,100\ntick.gap=25\ntick.sound=40\n");
+            r.dialTo(code + 5 * step);
+            eq("VIB_TICK(16,70)", String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "low zone: one pulse at the low strength");
+            r.dialTo(code + 2 * step);
+            eq("VIB_TICK(20,80,2,25)", String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "mid zone: two pulses 25 ms apart");
+            r.dialTo(code);
+            eq("VIB_TICK(26,100,3,25)", String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "on the code: three pulses");
+            r.ticks(100);
+            eq("LAB P4 d=00 S3", r.s().lcd1.trim(), "LCD line 1: profile, distance, stage");
+            eq("> S1 LEN 16ms", r.s().lcd2.trim(), "LCD line 2: the item picked with the buttons (starts on S1 length)");
+            r.dialTo(code + 12 * step);
+            r.ticks(300);
+            eq("LAB P4 d=12 S0", r.s().lcd1.trim(), "far away = stage 0");
+
+            // 보드 버튼으로 조절: 위·아래 = 칸, 왼쪽·오른쪽 = −/+ (그 단계 틱을 한 번 떨고 파일에 저장)
+            VibTuning.reset();
+            check(r.s().lab && r.s().labVals.length == VibTuning.LAB_ITEMS, "lab table in the snapshot");
+            eq(3, r.s().labItem, "starts on S1 length");
+            eq(0, r.s().labZone, "the dial is in stage 0 now");
+            r.sent.clear();
+            r.press(BTN_RIGHT); r.press(BTN_RIGHT);
+            eq(20, VibTuning.labGet(3, 3), "S1 length 16 → 20 ms");
+            eq("VIB_TICK(20,90)", String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "feel the new S1 tick right away");
+            OutputCmd save = lastOf(r, OutputCmd.Type.VIB_SAVE);
+            check(save != null && save.s1.contains("p4.tick=10,20,20,26\n") && !save.s1.contains("p1.") && !save.s1.contains("drill"),
+                    "saves only what differs from the defaults: " + (save == null ? null : save.s1));
+            r.press(BTN_DOWN);                                   // S1 세기
+            r.press(BTN_RIGHT); r.press(BTN_RIGHT); r.press(BTN_RIGHT); r.press(BTN_RIGHT);
+            eq(100, VibTuning.labGet(3, 4), "S1 power 90 → 100 (capped)");
+            r.press(BTN_DOWN); r.press(BTN_RIGHT);             // S1 횟수
+            eq(2, VibTuning.labGet(3, 5), "S1 taps 1 → 2");
+            eq("VIB_TICK(20,100,2,15)", String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "two taps, 15 ms apart");
+            for (int i = 0; i < 6; i++) r.press(BTN_UP);       // S1 횟수(5)에서 위로 6번: 처음(0)을 지나 끝(다시 느껴지기)으로
+            eq(VibTuning.LAB_SETTLE, r.s().labItem, "UP wraps from the first item to the last");
+            r.press(BTN_UP); r.press(BTN_UP);
+            eq(VibTuning.LAB_SOUND, r.s().labItem, "tick sound");
+            r.press(BTN_LEFT); r.press(BTN_LEFT);
+            eq(10, VibTuning.tickSound(), "tick sound 30 → 10");
+            r.ticks(300);
+            eq("> SOUND 10%", r.s().lcd2.trim(), "LCD shows the picked item");
+            r.press(BTN_DOWN); r.press(BTN_RIGHT);
+            eq(16, VibTuning.fastSpeed(), "fast limit 15 → 16 /s from the board");
+            int digit = r.s().digitIndex, lock = r.s().lockIndex;
+            r.press(BTN_LEFT);
+            check(r.s().digitIndex == digit && r.s().lockIndex == lock, "LEFT changes a value, it does not undo a digit in the lab");
+            r.solveDigit();
+            check(r.s().digitIndex == digit + 1 || r.s().lockIndex == lock + 1 || r.s().mode == Mode.OPENING, "CENTER still sets the digit");
+
+            // 시험 모드 Normal = 데모 메인 금고 프로필 P5
+            Rig d = new Rig();
+            d.eng.setDialLab(true);
+            d.startGame(Types.Difficulty.EASY);
+            eq(VibProfile.P5, d.eng.lockForTest(0).profile, "lab Normal tunes the demo profile");
+            eq(5, d.s().labProfile, "P5 on the table");
+
+            // 시험 모드가 아니면 그대로 (시간이 흐름)
+            Rig n = new Rig();
+            n.startGame(Types.Difficulty.HARD);
+            long nl = n.s().timeLeftMs;
+            n.ticks(1000);
+            check(n.s().timeLeftMs < nl, "the normal safes-only game still has a timer");
+            check(n.s().lcd1.startsWith("SAFE 1"), "and its own LCD: " + n.s().lcd1);
+        } finally { VibTuning.reset(); }
+    }
+
+    /**
+     * 막 돌리면 거리를 숨김 (12/17): dial.fast보다 빨리 돌리는 동안과 그 뒤 settle ms에는 칸 틱이 늘 far 밖 틱이고
+     * 정답 근처 연속 진동(P1~P3)도 꺼짐. 느리게 돌리면 평소대로. 시험 모드가 아니어도 (게임 규칙).
+     */
+    static void dialFastHides() {
+        VibTuning.reset();
+        Rig r = new Rig();
+        r.startGame(Types.Difficulty.HARD);   // P4: 틱으로만
+        int code = r.code(0, 0), step = code < 50 ? 1 : -1;
+        r.calmGuard();
+        r.dialTo(code + 30 * step);
+        r.calmGuard();
+        r.t += 40; r.eng.handle(GameEvent.dial(r.t, code, 60f));   // 정답으로 휙
+        eq(VibTuning.dialTickZone(3, 0).toString(), String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "spun onto the code: only the far tick");
+        r.t += 40; r.eng.handle(GameEvent.dial(r.t, code + step, 8f));   // 바로 느리게 한 칸: 아직 settle 안
+        eq(VibTuning.dialTickZone(3, 0).toString(), String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "still hidden right after spinning");
+        r.ticks(VibTuning.settleMs() + 50);
+        r.calmGuard();
+        r.dialTo(code);
+        eq(VibTuning.dialTick(3, 0).toString(), String.valueOf(lastOf(r, OutputCmd.Type.VIB_TICK)), "slow again after settling: the real code tick");
+
+        // P1 (Normal): 정답 근처의 연속 진동도 빨리 돌리는 동안은 없음, 멈추고 settle이 지나면 생김
+        Rig e = new Rig();
+        e.startGame(Types.Difficulty.EASY);
+        int c1 = e.code(0, 0), s1 = c1 < 50 ? 1 : -1;
+        e.calmGuard();
+        e.dialTo(c1 + 30 * s1);
+        e.sent.clear();
+        e.t += 40; e.eng.handle(GameEvent.dial(e.t, c1, 60f));
+        check(lastOf(e, OutputCmd.Type.VIB_LEVEL) == null, "no steady vibration while spinning: " + e.sent);
+        e.eng.handle(GameEvent.dialIdle(e.t + 10));
+        e.calmGuard();
+        e.ticks(VibTuning.settleMs() + 100);
+        OutputCmd lv = lastOf(e, OutputCmd.Type.VIB_LEVEL);
+        check(lv != null && lv.a == VibProfile.P1.duty(0), "steady vibration comes back after settling: " + lv);
+    }
+
+    private static OutputCmd lastOf(Rig r, OutputCmd.Type type) {
+        OutputCmd got = null;
+        for (OutputCmd c : r.sent) if (c.type == type) got = c;
+        return got;
     }
 
     // ------------------------------------------------------------------

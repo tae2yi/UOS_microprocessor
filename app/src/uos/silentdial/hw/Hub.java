@@ -85,6 +85,7 @@ public final class Hub implements GameEngine.Host {
 
     private String vibSeen = "";              // 마지막으로 읽은 파일의 경로·시각·크기 ("" = 파일 없음). 읽는 스레드만 씀
     private volatile String vibPending;       // 엔진 스레드가 적용할 글 ("" = 파일이 사라짐 → 기본값)
+    private volatile String vibSave;          // 다이얼 시험 모드가 저장할 글 (읽는 스레드가 써서, 자기가 쓴 파일을 다시 읽지 않게)
 
     /** 조정 파일이 바뀌었으면 읽어 온다. 바뀐 게 없으면 null, 파일이 사라졌으면 "". 파일을 읽으므로 엔진 스레드에서 부르지 않는다 (시작할 때만 예외). */
     private String readVibFile() {
@@ -123,8 +124,29 @@ public final class Hub implements GameEngine.Host {
         for (String line : VibTuning.dump(false).split("\n")) if (line.length() > 0) Log.i(TAG, "  " + line);
     }
 
+    /** 시험 모드 저장: 첫째 경로에 쓰고 그 시각·크기를 "읽은 것"으로 둔다 (방금 버튼으로 바꾼 값을 파일이 되돌리지 않게). 읽는 스레드에서만. */
+    private void writeVibFile(String text) {
+        File f = new File(VIB_FILES[0]);
+        java.io.FileOutputStream o = null;
+        try {
+            File dir = f.getParentFile();
+            if (dir != null && !dir.isDirectory()) dir.mkdirs();
+            o = new java.io.FileOutputStream(f);
+            o.write(text.getBytes("UTF-8"));
+            o.close(); o = null;
+            vibSeen = f.getPath() + '@' + f.lastModified() + '/' + f.length();
+            Log.i(TAG, "vib tuning: saved " + f.getPath() + ":\n" + text);
+        } catch (IOException e) {
+            Log.w(TAG, "vib tuning: cannot save " + f.getPath() + ": " + e);
+        } finally {
+            if (o != null) try { o.close(); } catch (IOException ignored) {}
+        }
+    }
+
     private void vibTuneLoop() {
         while (running && sleep(VIB_POLL_MS)) {
+            String save = vibSave;
+            if (save != null) { vibSave = null; writeVibFile(save); }
             String t = readVibFile();
             if (t != null) vibPending = t;
         }
@@ -140,7 +162,10 @@ public final class Hub implements GameEngine.Host {
 
     public Hub(MapData map) { this(map, null); }
 
-    public Hub(MapData map, RecordSync sync) {
+    public Hub(MapData map, RecordSync sync) { this(map, sync, false); }
+
+    /** dialLab = 다이얼 시험 모드 (맵 없이 금고만, GameEngine.setDialLab). */
+    public Hub(MapData map, RecordSync sync, boolean dialLab) {
         this.sync = sync;
         devices = Native.LOADED ? Native.open(GameConfig.VR_CHANNEL, GameConfig.CDS_CHANNEL, true) : 0;
         Log.i(TAG, "devices: " + Native.describe(devices));
@@ -154,6 +179,7 @@ public final class Hub implements GameEngine.Host {
             }
         }, this, System.nanoTime(), sync != null ? sync.cached() : null, map);
         if (sync != null) engine.setLastNickname(sync.lastName());
+        engine.setDialLab(dialLab);
         // 기존 피에조 드라이버(500ms 고정)면 무전 삑을 낼 수 없어 순찰 일지로 (§5.12). 장치가 없으면(에뮬레이터) 화면으로 진행.
         if (has(Native.D_PIEZO) && Native.piezoKernel() != 1) engine.setRadioEnabled(false);
     }
@@ -337,12 +363,15 @@ public final class Hub implements GameEngine.Host {
                     case RECORD_SUBMIT: if (sync != null) sync.submit(c.record); continue;
                     case RECORDS_FETCH: if (sync != null) sync.fetchTop(); continue;
                     case NAME_PROMPT: { Ui u = ui; if (u != null) u.askNickname(c.s1); else post(GameEvent.nickname(now(), null)); continue; }
+                    case VIB_SAVE: vibSave = c.s1; continue;   // 1초 안에 vibTuneLoop가 씀 (잇달아 누르면 마지막 것만)
                     default: break;
                 }
                 if (!hw) continue;
                 switch (c.type) {
                     case VIB_LEVEL: if (has(Native.D_VIB)) Native.vibDuty(c.a); break;
-                    case VIB_TICK: if (has(Native.D_VIB)) Native.vibTick(c.a, c.b); break;
+                    case VIB_TICK:   // c = 떠는 횟수, d = 사이 쉬는 ms (다이얼 칸 틱, VibTuning.dialTick)
+                        if (has(Native.D_VIB)) { if (c.c > 1) Native.vibPattern(c.a, c.d, c.c, c.b); else Native.vibTick(c.a, c.b); }
+                        break;
                     case VIB_STOP: if (has(Native.D_VIB)) Native.vibStop(); break;
                     case VIB_PATTERN: if (has(Native.D_VIB)) Native.vibPattern(c.a, c.b, c.c, c.d); break;
                     case LED_SET: if (has(Native.D_LED)) Native.ledSet(c.a); break;

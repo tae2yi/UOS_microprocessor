@@ -7,7 +7,9 @@ package uos.silentdial.core;
  * 수치는 여기 없다: core/VibTuning의 p1~p4 표 (구간 경계, 연속 세기, 틱 길이)를 읽는다 — 재빌드 없이 바꾸는 값.
  */
 public enum VibProfile {
-    P1, P2, P3, P4;
+    P1, P2, P3, P4,
+    /** 데모 메인 금고 전용 (12/17 사용자 결정: P4는 발표에서 너무 어려워 따로 쉽게). P4처럼 틱으로만. */
+    P5;
 
     /** 다이얼을 멈춰 있어도 계속되는 진동 세기 0..100. */
     public int duty(int d) { return VibTuning.dialDuty(ordinal(), d); }

@@ -87,7 +87,10 @@ public class MainActivity extends Activity implements SceneRenderer.Source, Game
         // 온라인 기록판 (web-server/PLAN.md §5): 닉네임 금칙어는 서버와 같은 파일 (빌드가 assets/blocklist.txt로 복사)
         uos.silentdial.core.Names.load(readAsset("blocklist.txt"));
         final RecordSync rs = new RecordSync(this);
-        final Hub h = new Hub(map, rs);
+        // 다이얼 시험 모드 (12/17): am start -n uos.silentdial/.MainActivity --ez dial_lab true → 맵 없이 금고만, 경비원·시간 없음
+        boolean lab = getIntent() != null && getIntent().getBooleanExtra("dial_lab", false);
+        if (lab) android.util.Log.i("SilentDial", "dial lab: safes only, no guard, no timer");
+        final Hub h = new Hub(lab ? null : map, rs, lab);
         BootProgress.done(BootProgress.Step.DEVICES, android.os.SystemClock.uptimeMillis());
         final boolean es2 = es2Available();
         runOnUiThread(new Runnable() { public void run() {

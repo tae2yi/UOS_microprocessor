@@ -5,7 +5,8 @@ public final class OutputCmd {
     public enum Type { VIB_LEVEL, VIB_TICK, VIB_STOP, LED_SET, FND_SHOW, LCD_SHOW, PIEZO, PIEZO_TONE, STEP_MOVE,
         VIB_PATTERN, STEP_RUN, STEP_STOP,
         /** 온라인 기록 (12/11, web-server/PLAN.md §5): 장치가 아니라 net/RecordSync·화면이 처리. 엔진은 네트워크를 모른다. */
-        TICKET_FETCH, RECORD_SUBMIT, RECORDS_FETCH, NAME_PROMPT }
+        TICKET_FETCH, RECORD_SUBMIT, RECORDS_FETCH, NAME_PROMPT,
+        VIB_SAVE }   // s1 = 진동 조정 파일에 쓸 글 (다이얼 시험 모드, Hub가 /sdcard/silentdial/vib.properties에)
 
     /** 엔진은 출력을 이 인터페이스로만 낸다 (테스트에서는 목록에 모음). */
     public interface Sink { void send(OutputCmd c); }
@@ -26,7 +27,11 @@ public final class OutputCmd {
     }
 
     public static OutputCmd vibLevel(int duty) { return new OutputCmd(Type.VIB_LEVEL, duty, 0, null, null, null, null); }
-    public static OutputCmd vibTick(int ms, int duty) { return new OutputCmd(Type.VIB_TICK, ms, duty, null, null, null, null); }
+    public static OutputCmd vibTick(int ms, int duty) { return vibTick(ms, duty, 1, 0); }
+    /** 칸 틱: ms만큼 duty로 pulses번 (사이 gapMs 쉼). VIB_TICK 하나라 다이얼 틱 소리도 한 번 (c = pulses, d = gapMs). */
+    public static OutputCmd vibTick(int ms, int duty, int pulses, int gapMs) {
+        return new OutputCmd(Type.VIB_TICK, ms, duty, Math.max(1, pulses), gapMs, null, null, null, null);
+    }
     /**
      * onMs 켜고 offMs 끄기를 repeat번 (0 = 다른 진동 명령이 올 때까지 계속). 드릴 해머 타격, 유리 파손 같은 단발 패턴.
      * VIB_LEVEL·VIB_STOP·다른 패턴(VIB_TICK 포함)이 오면 끊긴다. 수치는 core/VibTuning.
@@ -57,6 +62,8 @@ public final class OutputCmd {
     public static OutputCmd recordsFetch() { return new OutputCmd(Type.RECORDS_FETCH, 0, 0, null, null, null, null); }
     /** 닉네임 입력 창 띄우기 (화면 키보드). 결과는 GameEvent.nickname. */
     public static OutputCmd namePrompt(String prefill) { return new OutputCmd(Type.NAME_PROMPT, 0, 0, prefill, null, null, null); }
+    /** 진동 조정 파일에 저장 (다이얼 시험 모드에서 버튼으로 바꾼 값). */
+    public static OutputCmd vibSave(String text) { return new OutputCmd(Type.VIB_SAVE, 0, 0, text, null, null, null); }
 
     @Override public String toString() {
         switch (type) {
@@ -64,6 +71,7 @@ public final class OutputCmd {
             case FND_SHOW: return "FND[" + s1 + "]";
             case PIEZO: return "PIEZO[" + sound + "]";
             case VIB_PATTERN: return type + "(" + a + "," + b + "," + c + "," + d + ")";
+            case VIB_TICK: return c > 1 ? type + "(" + a + "," + b + "," + c + "," + d + ")" : type + "(" + a + "," + b + ")";
             default: return type + "(" + a + "," + b + ")";
         }
     }
