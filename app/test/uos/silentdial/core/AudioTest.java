@@ -216,6 +216,13 @@ final class AudioTest {
         int wrong = code > 50 ? code - 20 : code + 20;
         b.dial(wrong, 5); b.dial(wrong + 1, 5); b.dial(wrong, 5);
         eq(3, b.rec.count("sfx_dial_tick"), "one tick per dial step");
+        // tick.sound=0 (vib.properties, 12/17): 진동만 나고 스피커 틱 소리는 없음
+        try {
+            VibTuning.applyText("tick.sound=0\n");
+            b.rec.clear();
+            b.dial(wrong + 1, 5); b.dial(wrong, 5);
+            eq(0, b.rec.count("sfx_dial_tick"), "tick.sound=0 mutes the dial tick");
+        } finally { VibTuning.reset(); }
         b.press(BTN_CENTER);
         eq(1, b.rec.count("sfx_dial_wrong"), "wrong number");
         check(!b.rec.has("sfx_key_wrong") && !b.rec.has("sfx_timeout"), "not a keypad / timeout sound");

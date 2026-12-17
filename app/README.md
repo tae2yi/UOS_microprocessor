@@ -83,9 +83,17 @@ adb shell rm /sdcard/silentdial/vib.properties    # 지우면 기본값으로 �
 ```
 
 - 앱은 켤 때와 그 뒤 1초마다 `/sdcard/silentdial/vib.properties`, 없으면 `/data/local/tmp/silentdial_vib.properties`를 봅니다 (`hw/Hub`). `/sdcard`가 안 읽히는 보드면 둘째 경로에 push 하세요 (`adb push vib.properties /data/local/tmp/silentdial_vib.properties`).
-- 형식은 `키=값,값,...`, `#`은 주석. 키와 뜻·범위는 `vib.properties.example`의 주석 그대로입니다: `p1..p4.zone/duty/tick`(다이얼 프로필), `tick.duty`, `drill.under/in/over/free`(드릴 해머 on_ms,off_ms,세기), `drill.overheat`(과열 잠금 한 번 ms,세기), `pick.set/release` (찔러 볼 때의 `pick.tick/duty`는 없앰, 12/09), `brush.tick`, `glass`, `open.bolt`, `open.door`.
+- 형식은 `키=값,값,...`, `#`은 주석. 키와 뜻·범위는 `vib.properties.example`의 주석 그대로입니다: `p1..p4.zone/duty/tick/tickduty/pulse`(다이얼 프로필: 단계마다 틱 길이·세기·떠는 횟수), `tick.duty`(대전 교란 중 틱), `tick.gap`(떠는 사이 ms), `tick.sound`(스피커 틱 소리 %), `dial.fast`(이 칸/초보다 빨리 돌리면 거리를 숨김, 느려진 뒤 다시 느껴지기까지 ms), `drill.under/in/over/free`(드릴 해머 on_ms,off_ms,세기), `drill.overheat`(과열 잠금 한 번 ms,세기), `pick.set/release` (찔러 볼 때의 `pick.tick/duty`는 없앰, 12/09), `brush.tick`, `glass`, `open.bolt`, `open.door`.
 - 모르는 키, 개수가 틀린 값, 범위 밖 값은 그 줄만 버리고 기본값을 씁니다 (logcat 경고). 드릴을 돌리는 중에 바꾸면 지금 패턴이 새 값으로 다시 나갑니다.
 - 마음에 드는 값이 정해지면 `VibTuning.java`의 기본값을 그 숫자로 고치고 `vib.properties.example`을 `VibTuning.dump()` 결과로 바꿉니다 (`sh app/test.sh`의 `vibExampleFile`이 둘이 같은지 봄).
+- **빨리 돌리면 거리를 숨김 (12/17, 게임 규칙):** 다이얼을 `dial.fast`(기본 15칸/초)보다 빨리 돌리는 동안과 그 뒤 300ms는 칸 틱이 늘 S0 틱(소리도 같음)이고 정답 근처 연속 진동(p1~p3)도 꺼집니다. 막 돌리며 진동으로 정답 근처를 훑어 찾지 못하게 하는 장치입니다. 모든 금고·모드에 적용됩니다.
+- **12/17 기본값:** 다이얼 시험 모드에서 사용자가 맞춘 p4(HIGH) 틱 길이 10·16·20·26ms, 세기 100·90·70·75%, p5(데모 메인 금고, p4보다 쉽게) 10·16·20·28ms, 95·95·80·80%, 스피커 틱 소리 30% (100%이면 1단계 진동이 소리에 묻힘. 소리는 모든 금고에 적용), 간격 15ms.
+- **다이얼 시험 모드 (12/17):** 금고만 버전에서 다이얼 틱을 보드 버튼으로 바로 맞춥니다. 경비원·제한 시간·의심도가 없습니다.
+  - 켜기: `adb shell am start -n uos.silentdial/.MainActivity --ez dial_lab true` → SINGLE PLAY → **Normal = 데모 메인 금고 p5**, **High = p4** (HIGH 금고·HIGH 맵 판 메인 금고). 세 금고 모두 그 프로필
+  - 금고 화면 아래 표: 단계 S0(정답에서 10칸 이상)·S1(3~9칸)·S2(1~2칸)·S3(정답)마다 **길이 ms · 세기 % · 떠는 횟수**, 그리고 **떠는 사이 간격 ms**, **스피커 틱 소리 %**, **FAST >**(이보다 빨리 돌리면 거리를 숨기는 칸/초), **SETTLE**(느려진 뒤 다시 느껴지기까지 ms). 지금 다이얼이 있는 단계 줄에 ◆, 빨리 돌리는 중이면 위에 빨간 `TOO FAST`와 지금 속도
+  - ▲▼ = 칸 고르기, ◀▶ = 값 −/+ (길이 2ms, 세기 5%, 횟수 1, 간격 5ms, 소리 10%씩). 바꾸면 그 단계 틱을 한 번 떨어 보여 줌. ● = 숫자 확정 (평소대로), ● 길게 = 일시정지
+  - LCD: 1줄 `LAB P4 d=05 S1` (정답까지 칸, 단계), 2줄 고른 칸 `> S1 LEN 16ms`
+  - 바꾼 값은 기본값과 다른 것만 `/sdcard/silentdial/vib.properties`에 저장됩니다 (위 조정 파일과 같은 파일이라 **보통 게임에도 그대로 적용**). 기본값으로 돌리려면 그 파일을 지웁니다. 정한 값은 `VibTuning.java` 기본값으로 옮깁니다.
 - 진동 모터가 약해서 짧은 on_ms(10ms 안팎)가 안 느껴지면 on_ms를 먼저 늘리고, 드릴 네 가지는 on/off 비율과 주기가 서로 확실히 다르게 잡으세요 (기본: 약함 12/90, 파고듦 28/42, 과열 40/20, 관통 10/10).
 
 ## 빌드와 실행

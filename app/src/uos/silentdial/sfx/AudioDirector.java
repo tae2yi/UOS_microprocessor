@@ -165,7 +165,9 @@ public final class AudioDirector {
         // 틱 길이는 core/VibTuning(파일로 조정)이 정하므로 가장 짧은 틱 → 가장 긴 틱을 0..1로 옮겨 씀
         float k = (ms - VibTuning.baseTickMs()) / (float) VibTuning.tickSpanMs();
         if (k < 0) k = 0; else if (k > 1) k = 1;
-        emit(Cue.DIAL_TICK, 0.85f + k * 0.15f, 0f, 1f - k * 0.144f);
+        float vol = VibTuning.tickSound() / 100f;   // 진동이 소리에 묻히는지 볼 때 줄임 (vib.properties의 tick.sound, 12/17)
+        if (vol <= 0) return;
+        emit(Cue.DIAL_TICK, (0.85f + k * 0.15f) * vol, 0f, 1f - k * 0.144f);
     }
 
     // =====================================================================

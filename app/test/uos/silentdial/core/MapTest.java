@@ -1912,7 +1912,7 @@ final class MapTest {
         }
         // 진동: 메인 금고는 틱 길이로만 (연속 진동 없음, 12/08), 드릴 해머 패턴, 관통 패턴, 금고 열림
         eq(0, strong, "vibrator: no continuous level in the demo (tick length only)");
-        check(types.contains(OutputCmd.Type.VIB_TICK) && longTick >= VibProfile.P4.tickMs(0), "vibrator: longest tick on the answer: " + longTick);
+        check(types.contains(OutputCmd.Type.VIB_TICK) && longTick >= VibProfile.P5.tickMs(0), "vibrator: longest tick on the answer: " + longTick);
         check(patterns.contains(VibTuning.drill(VibTuning.DRILL_IN).toString()) && patterns.contains(VibTuning.drill(VibTuning.DRILL_FREE).toString())
                 && patterns.contains(VibTuning.openBolt().toString()) && patterns.contains(VibTuning.openDoor().toString())
                 && patterns.contains(VibTuning.pickRelease().toString()), "vibrator patterns: drill, break-through, relocker, bolts, door: " + patterns);
@@ -2004,7 +2004,7 @@ final class MapTest {
         GameEngine.Lock main = r.eng.lockForTest(2), small = r.eng.lockForTest(0);
         eq("[" + GameConfig.DEMO_MAIN_CODE + "]", java.util.Arrays.toString(main.code), "main safe: one fixed number");
         eq("[" + GameConfig.DEMO_SMALL_CODE + "]", java.util.Arrays.toString(small.code), "small safe: one fixed number");
-        eq(VibProfile.P4, main.profile, "tick length only (12/08: the demo shows the hardest feel)");
+        eq(VibProfile.P5, main.profile, "the demo main safe has its own tick-only profile (12/17: easier than P4)");
         eq(java.util.Arrays.toString(GameConfig.DEMO_PICK_ANGLES), java.util.Arrays.toString(r.eng.pickAnglesForTest()), "fixed wire angles");
         check(GameConfig.DEMO_MAIN_CODE >= GameConfig.DEMO_HINT_LO && GameConfig.DEMO_MAIN_CODE <= GameConfig.DEMO_HINT_HI, "clue covers the answer");
         MapHints.Hint h = r.eng.hintsForTest().get(GameConfig.DEMO_CLUE_OBJ);
@@ -2029,7 +2029,7 @@ final class MapTest {
         r.dial(GameConfig.DEMO_MAIN_CODE - 1, 5);
         r.dial(GameConfig.DEMO_MAIN_CODE, 5);
         eq(0, r.count(OutputCmd.Type.VIB_LEVEL), "no continuous vibration");
-        eq(VibProfile.P4.tickMs(0), r.last(OutputCmd.Type.VIB_TICK).a, "longest tick on the code");
+        eq(VibProfile.P5.tickMs(0), r.last(OutputCmd.Type.VIB_TICK).a, "longest tick on the code");
         r.press(BTN_CENTER);
         eq(Mode.OPENING, r.s().mode, "a single confirm opens it");
         r.ticks(GameConfig.MAIN_OPENING_MS + 100);

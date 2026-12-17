@@ -25,6 +25,10 @@ public final class RenderSnapshot {
     public long timeLeftMs, timeLimitMs;
     public int guardLevel;             // 0..4 → 문틈 빛줄기 세기
     public boolean watching;           // 붉은 비네트
+    // 다이얼 시험 모드 (12/17): 금고 화면 아래 조절 표. labVals = VibTuning.labGet 14개, labItem = 고른 칸, labZone = 지금 다이얼의 단계
+    public boolean lab, labHidden;   // labHidden = 빨리 돌려서 거리를 숨기는 중 (VibTuning dial.fast)
+    public int labItem, labZone, labDist, labProfile, labSpeed;   // labSpeed = 다이얼 속도 칸/초
+    public int[] labVals, labBounds;   // labBounds = 단계 경계 far,low,mid (표의 칸 수 안내)
     public String hintText;            // 보이는 동안만 (예: "3x"), 아니면 null
     public long readyLeftMs;           // READY 남은 시간
     public long phaseMs;               // 지금 화면(phase)에 들어온 뒤 지난 시간 (화면 전환 연출)

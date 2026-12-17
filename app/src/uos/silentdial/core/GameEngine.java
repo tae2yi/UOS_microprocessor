@@ -258,6 +258,29 @@ public final class GameEngine {
 
     public RenderSnapshot snapshot() { return snapshot; }
 
+    /**
+     * 다이얼 시험 모드 (12/17, 진동 감도 다시 맞추기): 금고만 버전(맵 없이 만든 엔진)에서 경비원·의심도·제한 시간을 끄고,
+     * 금고 화면 아래 표와 보드 버튼으로 진동 값을 바꾸고 LCD에 정답까지 거리·단계를 보여 준다 (app/README.md "진동 조정"의 다이얼 시험 모드).
+     * 엔진 스레드가 돌기 전에만 부른다.
+     */
+    public void setDialLab(boolean on) { dialLab = on && map == null; }
+    private boolean dialLab;
+    private int labItem = 3;   // 처음 고른 칸 = S1 길이 (말하는 "1단계")
+
+    /** 다이얼 시험 모드 금고 화면: 위·아래 = 칸 고르기, 왼쪽·오른쪽 = 값 −/+ (바꾸면 그 단계 틱을 한 번 떨고 보드 파일에 저장). */
+    private void labPress(int id) {
+        int n = VibTuning.LAB_ITEMS;
+        if (id == BTN_UP) { labItem = (labItem + n - 1) % n; return; }
+        if (id == BTN_DOWN) { labItem = (labItem + 1) % n; return; }
+        if (id != BTN_LEFT && id != BTN_RIGHT) return;
+        int p = profile().ordinal();
+        VibTuning.labNudge(p, labItem, id == BTN_RIGHT ? 1 : -1);
+        vibTuningChanged();
+        int z = VibTuning.labZone(labItem);
+        out.send(VibTuning.dialTickZone(p, z >= 0 ? z : VibTuning.dialZone(p, distance())));   // 미리 떨어 봄 (소리 크기를 바꿨으면 그 소리로)
+        out.send(OutputCmd.vibSave(VibTuning.dumpChanged("보드 금고만 버전 다이얼 시험 모드에서 버튼으로 맞춘 값 (기본값과 다른 것만, 지우면 기본값)")));
+    }
+
     /** 지난번 닉네임 (Hub가 시작 전에 /sdcard/silentdial/names.txt에서). 입력 창에 미리 채운다. */
     public void setLastNickname(String name) { lastName = name; }
 
@@ -304,6 +327,7 @@ public final class GameEngine {
         if (netSeen) vsLinkCheck();
         if (mapMode && inPlay()) lightReveal();
         if (demo && mapMode && inPlay()) demoStep();
+        if (inPlay()) feelTick();
         // 오답·적발로 100이 되면 다음 틱을 기다리지 않고 바로 CAUGHT (탈출 중에는 의심도 무관)
         if (phase == Phase.PLAYING && mode != Mode.OPENING && suspicion >= 100) finish(Outcome.CAUGHT);
         refreshBoard();
@@ -413,6 +437,7 @@ public final class GameEngine {
                 if (mapMode) { mapPress(id); break; }
                 if (mode != Mode.SAFE) break;
                 if (id == BTN_CENTER) centerDown();
+                else if (dialLab) labPress(id);
                 else if (id == BTN_LEFT) cancelDigit();
                 break;
             case PAUSED:
@@ -502,6 +527,7 @@ public final class GameEngine {
 
     private void onDial(int value, float speed) {
         dialValue = value; dialSpeed = speed; lastDialMs = now;
+        if (speed > VibTuning.fastSpeed()) lastFastMs = now;   // 막 돌리는 중: 거리를 숨김 (feelHidden)
         if (drillOn) updateVib();   // 드릴 강도가 구간을 넘나들면 진동 패턴·스텝모터 속도가 바로 바뀜
         if (mapMode && inPlay() && (mode == Mode.SAFE || mode == Mode.RADIO) && speed > NOISE_SPEED
                 && now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
@@ -510,7 +536,7 @@ public final class GameEngine {
         }
         if (!dialing()) return;
         // 금고만 버전: 빠른 회전 1번 = 순찰 당김 1번. 맵 버전 소음과 같이 DIAL_NOISE_COOLDOWN_MS마다 최대 1번 (#31)
-        if (!mapMode && speed > NOISE_SPEED && now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
+        if (!mapMode && !dialLab && speed > NOISE_SPEED && now - lastDialNoiseMs >= DIAL_NOISE_COOLDOWN_MS) {
             lastDialNoiseMs = now;
             guard.pull();
         }
@@ -522,8 +548,10 @@ public final class GameEngine {
         // 패턴이 끝나면 마지막 SET_DUTY 세기로 돌아간다 (§7.1).
         updateVib();
         // 대전 진동 교란 중: 칸 틱은 그대로 오되 길이는 거리와 상관없이 늘 가장 짧은 틱
-        int ms = jamVib() ? VibTuning.baseTickMs() : profile().tickMs(distance());
-        out.send(OutputCmd.vibTick(ms, VibTuning.tickDuty()));
+        // 빨리 돌리는 중(과 그 뒤 잠깐): 거리와 상관없이 far 밖 틱 → 진동·소리로 정답 근처를 훑어 찾지 못함 (12/17)
+        int p = profile().ordinal();
+        out.send(jamVib() ? OutputCmd.vibTick(VibTuning.baseTickMs(), VibTuning.tickDuty())
+                : feelHidden() ? VibTuning.dialTickZone(p, 0) : VibTuning.dialTick(p, distance()));
     }
 
     private void confirm() {
@@ -629,6 +657,17 @@ public final class GameEngine {
 
     private int distance() { return Math.abs(dialValue - locks[lockIndex].code[digitIndex]); }
 
+    /** 다이얼을 VibTuning.fastSpeed()보다 빨리 돌리는 중이거나 그 뒤 settleMs가 안 지남: 진동이 거리를 알려 주지 않는다 (12/17). */
+    private boolean feelHidden() { return now - lastFastMs < VibTuning.settleMs(); }
+    private long lastFastMs = -1000000;
+    private boolean lastFeelHidden;
+
+    /** 매 틱: 숨김이 풀리거나 걸리는 순간 연속 진동(P1~P3)을 다시 맞춘다. */
+    private void feelTick() {
+        boolean h = feelHidden();
+        if (h != lastFeelHidden) { lastFeelHidden = h; if (dialing()) updateVib(); }
+    }
+
     /**
      * 상태성 진동과 드릴 스텝모터를 지금 상태에 맞춘다 (값이 바뀔 때만 명령을 보냄).
      * 드릴이 도는 중이면 해머 패턴 + 연속 회전, 아니면 다이얼의 연속 진동 세기 (금고를 돌리는 중이 아니거나 감시 중이면 0).
@@ -654,7 +693,7 @@ public final class GameEngine {
             lastDuty = 0;
         }
         if (pat >= 0) return;
-        int duty = dialing() && !watchingNow() ? profile().duty(distance()) : 0;
+        int duty = dialing() && !watchingNow() && !feelHidden() ? profile().duty(distance()) : 0;
         if (duty != lastDuty) {
             out.send(duty == 0 ? OutputCmd.vibStop() : OutputCmd.vibLevel(duty));
             lastDuty = duty;
@@ -927,6 +966,10 @@ public final class GameEngine {
             return;
         }
         stats.playMs += dt;
+        if (dialLab) {   // 다이얼 시험 모드: 시간·경비원·의심도 없음
+            if (hintText != null && now >= hintUntilMs) hintText = null;
+            return;
+        }
         timeLeftMs -= dt;
 
         int level = guard.tick(dt);
@@ -1397,7 +1440,9 @@ public final class GameEngine {
         if (mapMode) newMapGame(r);
         else {
             locks = new Lock[SAFE_COUNT];
-            for (int i = 0; i < SAFE_COUNT; i++) locks[i] = new Lock(dialCode(r, difficulty.digits[i]), difficulty.profiles[i]);
+            // 다이얼 시험 모드: Normal = 데모 메인 금고 프로필 P5, High = P4 (보드에서 둘 다 맞춰 보게, 12/17)
+            for (int i = 0; i < SAFE_COUNT; i++)
+                locks[i] = new Lock(dialCode(r, difficulty.digits[i]), dialLab && difficulty == Difficulty.EASY ? VibProfile.P5 : difficulty.profiles[i]);
             lockIndex = 0; digitIndex = 0;
             mode = Mode.SAFE;
             timeLeftMs = difficulty.timeLimitSec * 1000L;
@@ -1510,7 +1555,7 @@ public final class GameEngine {
         for (MapHints.Hint h : hintSlots.values()) if (h.kind == HintKind.ORDER) order = h;
         if (order != null) hintSlots.put(DEMO_KEY_OBJ, new MapHints.Hint(DEMO_KEY_OBJ, "K", HintKind.ORDER, order.memo, order.text, true, -1));
         timeLeftMs = DEMO_TIME_SEC * 1000L;
-        locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P4);   // 틱 길이로만 (12/08 결정. 예전에는 P1)
+        locks[2] = new Lock("M", "safe_main", false, locks[2].code, VibProfile.P5);   // 틱으로만 (12/08 결정 P4 → 12/17 데모 전용 P5, P4보다 쉽게)
         hintSlots.put(DEMO_CLUE_OBJ, new MapHints.Hint(DEMO_CLUE_OBJ, "M", HintKind.RANGE,
                 "M " + DEMO_HINT_LO + "-" + DEMO_HINT_HI, DEMO_HINT_LO + " ~ " + DEMO_HINT_HI, true, 0));
         // 경비원: 작업실 문 옆에 서 있다가(순찰 안 함) 대본에 따라 움직인다
@@ -1755,7 +1800,7 @@ public final class GameEngine {
         if (toastUntilMs != 0) toastUntilMs += d;
         if (dustStartMs >= 0) dustStartMs += d;
         if (breathReadyAtMs != 0) breathReadyAtMs += d;
-        doorFadeMs += d; lastBumpMs += d; lastDialNoiseMs += d;
+        doorFadeMs += d; lastBumpMs += d; lastDialNoiseMs += d; lastFastMs += d;
         stageStartMs += d; drillThroughMs += d;
         if (chipsClearMs >= 0) chipsClearMs += d;
         if (pickAttemptAtMs >= 0) pickAttemptAtMs += d;
@@ -1920,6 +1965,13 @@ public final class GameEngine {
         }
     }
 
+    /** 다이얼 시험 모드 LCD: 1줄 "LAB P4 d=05 S1" (프로필, 정답까지 칸, 단계 S0 = far 밖 … S3 = 정답 근처), 2줄 고른 칸 "> S1 LEN 16ms". */
+    private String[] labLcd() {
+        int p = profile().ordinal(), d = distance();
+        String l1 = String.format(java.util.Locale.US, "LAB P%d d=%02d ", p + 1, d) + (feelHidden() ? "FAST" : "S" + VibTuning.dialZone(p, d));
+        return new String[] { l1, "> " + VibTuning.labLabel(labItem, VibTuning.labGet(p, labItem)) };
+    }
+
     private String[] lcdText() {
         switch (phase) {
             case BOOT:
@@ -1952,6 +2004,7 @@ public final class GameEngine {
                     if (jam > 0) l[1] = "!! JAMMED " + (jam + 999) / 1000 + "s";
                     return l;
                 }
+                if (dialLab && dialing()) return labLcd();
                 String l1 = mode == Mode.OPENING ? "SAFE " + (lockIndex + 1) + "  OPEN!" : "SAFE " + (lockIndex + 1) + "  " + enteredText();
                 String l2 = hintText != null ? "HINT: " + hintText : susBar();
                 return new String[] { l1, l2 };
@@ -2117,6 +2170,14 @@ public final class GameEngine {
         }
         r.dialValue = dialValue;
         r.lightCovered = lightCovered;
+        if (dialLab && inPlay() && mode == Mode.SAFE) {
+            int p = profile().ordinal();
+            r.lab = true; r.labItem = labItem; r.labProfile = p + 1; r.labDist = distance(); r.labZone = VibTuning.dialZone(p, r.labDist);
+            r.labHidden = feelHidden(); r.labSpeed = Math.round(dialSpeed);
+            r.labBounds = VibTuning.dialZoneBounds(p);
+            r.labVals = new int[VibTuning.LAB_ITEMS];
+            for (int i = 0; i < r.labVals.length; i++) r.labVals[i] = VibTuning.labGet(p, i);
+        }
         r.suspicion = suspicion;
         r.timeLeftMs = timeLeftMs;
         r.timeLimitMs = (demo ? DEMO_TIME_SEC : versus ? VS_TIME_SEC : mapMode ? difficulty.mapTimeSec : difficulty.timeLimitSec) * 1000L;

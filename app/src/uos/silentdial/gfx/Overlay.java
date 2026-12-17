@@ -132,6 +132,7 @@ final class Overlay {
             case PLAYING:
             case ESCAPE:
                 k(s.mode); k(s.hintText); k(s.lockIndex);
+                if (s.lab) { k(s.labItem); k(s.labZone); k(s.labDist); k(s.labHidden); k(s.labSpeed / 3); for (int v : s.labVals) k(v); }   // 다이얼 시험 모드 표
                 k(s.tutorial); k(s.tutStep);
                 if (s.map) {
                     k(s.focusId); k(s.focusRevealed); k(s.focusDust); k(s.lightCovered); k(s.toast); k(s.toolsOwned);
@@ -554,12 +555,63 @@ final class Overlay {
             else if (i == s.lockIndex) diamond(x, 120, 9, INK);
             else diamondOutline(x, 120, 9, 0x88eae4d6);
         }
+        if (s.lab) { drawLab(s); pauseMark(s); return; }
         if (s.hintText != null) {
             fill.setColor(0x60dfe6ea);
             c.drawOval(new RectF(230, 296, 570, 424), fill);
             text(s.hintText, 400, 384, serif, 62, 0xff1d2024, Paint.Align.CENTER, 1, false);
         }
         pauseMark(s);
+    }
+
+    /**
+     * 다이얼 시험 모드 (12/17): 금고 화면 아래 진동 조절 표. 단계 S0~S3마다 길이·세기·떠는 횟수, 그 아래 떠는 사이 간격과 스피커 틱 소리.
+     * 고른 칸은 황동 상자, 지금 다이얼이 있는 단계 줄은 밝게. 위·아래 = 고르기, 왼쪽·오른쪽 = −/+, 가운데 = 숫자 확정.
+     */
+    private void drawLab(RenderSnapshot s) {
+        card(36, 752, 764, 1266);
+        text("DIAL LAB  ·  P" + s.labProfile + (s.labProfile == 5 ? " DEMO" : s.labProfile == 4 ? " HIGH" : ""), 70, 796, condSemi, 28, BRASS, Paint.Align.LEFT, 4, true);
+        if (s.labHidden) text("CODE IN " + s.labDist + "  ·  TOO FAST", 730, 796, condSemi, 28, RED, Paint.Align.RIGHT, 3, true);
+        else text("CODE IN " + s.labDist + "  ·  S" + s.labZone, 730, 796, condSemi, 28, INK, Paint.Align.RIGHT, 3, true);
+        text("SPEED " + s.labSpeed + "/s", 70, 842, condMed, 22, s.labHidden ? RED : DIM, Paint.Align.LEFT, 3, false);
+        float[] colX = { 330, 490, 640 };
+        String[] head = { "LENGTH", "POWER", "TAPS" };
+        for (int i = 0; i < 3; i++) text(head[i], colX[i], 842, condMed, 22, DIM, Paint.Align.CENTER, 3, false);
+        int[] b = s.labBounds;
+        String[] range = { b[0] + "+ AWAY", b[1] + "-" + (b[0] - 1) + " AWAY", b[2] == b[1] - 1 ? b[2] + " AWAY" : b[2] + "-" + (b[1] - 1) + " AWAY", "ON THE CODE" };
+        for (int z = 0; z < 4; z++) {
+            float y = 892 + z * 52;
+            boolean here = z == s.labZone && !s.labHidden;
+            int ink = here ? INK : 0xffb7b1a5;
+            if (here) diamond(62, y - 9, 7, BRASS);
+            text("S" + z, 84, y, condSemi, 30, here ? BRASS : ink, Paint.Align.LEFT, 2, true);
+            text(range[z], 124, y, condMed, 20, here ? INK : DIM, Paint.Align.LEFT, 2, false);
+            for (int c3 = 0; c3 < 3; c3++) {
+                int item = z * 3 + c3, v = s.labVals[item];
+                String t = c3 == 0 ? v + "ms" : c3 == 1 ? v + "%" : "x" + v;
+                labCell(colX[c3], y, t, item == s.labItem, ink);
+            }
+        }
+        float y2 = 1110, y3 = 1166;
+        text("GAP", 84, y2, condMed, 22, DIM, Paint.Align.LEFT, 3, false);
+        labCell(260, y2, s.labVals[uos.silentdial.core.VibTuning.LAB_GAP] + "ms", s.labItem == uos.silentdial.core.VibTuning.LAB_GAP, INK);
+        text("TICK SOUND", 400, y2, condMed, 22, DIM, Paint.Align.LEFT, 3, false);
+        labCell(640, y2, s.labVals[uos.silentdial.core.VibTuning.LAB_SOUND] + "%", s.labItem == uos.silentdial.core.VibTuning.LAB_SOUND, INK);
+        // 빨리 돌리면 거리를 숨김: 이 속도(칸/초)보다 빠르면 S0 틱만, 느려진 뒤 SETTLE ms가 지나야 돌아옴
+        text("FAST >", 84, y3, condMed, 22, DIM, Paint.Align.LEFT, 3, false);
+        labCell(260, y3, s.labVals[uos.silentdial.core.VibTuning.LAB_FAST] + "/s", s.labItem == uos.silentdial.core.VibTuning.LAB_FAST, INK);
+        text("SETTLE", 400, y3, condMed, 22, DIM, Paint.Align.LEFT, 3, false);
+        labCell(640, y3, s.labVals[uos.silentdial.core.VibTuning.LAB_SETTLE] + "ms", s.labItem == uos.silentdial.core.VibTuning.LAB_SETTLE, INK);
+        footer(1236, "updown", "SELECT", "left", "LESS", "right", "MORE", "center", "SET DIGIT");
+    }
+
+    private void labCell(float cx, float y, String t, boolean selected, int ink) {
+        if (selected) {
+            cardBox.set(cx - 62, y - 34, cx + 62, y + 12);
+            fill.setColor(0xffd4a85a);
+            c.drawRoundRect(cardBox, 10, 10, fill);
+            text(t, cx, y, condSemi, 30, 0xff15130f, Paint.Align.CENTER, 1, false);
+        } else text(t, cx, y, condSemi, 30, ink, Paint.Align.CENTER, 1, true);
     }
 
     /** 맵 버전 글자: 화면마다 최소 안내만 (정보는 보드 LCD·FND). */
