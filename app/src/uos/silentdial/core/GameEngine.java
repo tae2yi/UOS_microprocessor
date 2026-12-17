@@ -1094,13 +1094,13 @@ public final class GameEngine {
         facing = dx < 0 ? 1 : dx > 0 ? 2 : dy < 0 ? 3 : 0;
     }
 
-    /** x, y 따로 움직여 벽을 따라 미끄러짐. 막히면(손전등 끔) 부딪힘 소음. */
+    /** x, y 따로 움직여 벽을 따라 미끄러짐. 막히면 부딪힘 소음 (12/17부터 손전등이 켜져 있어도). */
     private void movePlayer(float dx, float dy) {
         NavGrid g = grid(room);
         boolean blocked = false;
         if (dx != 0) { float m = slide(g, dx, true); if (m != dx) blocked = true; px += m; }
         if (dy != 0) { float m = slide(g, dy, false); if (m != dy) blocked = true; py += m; }
-        if (blocked && lightCovered && now - lastBumpMs >= BUMP_COOLDOWN_MS) {
+        if (blocked && now - lastBumpMs >= BUMP_COOLDOWN_MS) {
             lastBumpMs = now;
             noise(room, px, py, BUMP_NOISE_PX);
         }
