@@ -66,7 +66,7 @@ final class MapTest {
         void dial(int v, float speed) { t += 200; eng.handle(GameEvent.dial(t, v, speed)); }
         void cover(boolean c) { eng.handle(GameEvent.light(t, c, c ? 500 : 3400)); }
         void breath() { eng.handle(GameEvent.breath(t, 70, 50)); }
-        boolean sound(Types.Sound snd) { for (OutputCmd c : sent) if (c.type == OutputCmd.Type.PIEZO && c.sound == snd) return true; return false; }
+        boolean sound(Types.Sound snd) { for (OutputCmd c : sent) if (c.type == OutputCmd.Type.SOUND && c.sound == snd) return true; return false; }
 
         void startMap(Difficulty d) {
             tick();
@@ -608,7 +608,7 @@ final class MapTest {
         r.dial(far, 5);
         r.parkGuard(); r.ticks(1000);
         int tones = 0;
-        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.PIEZO_TONE) tones++;
+        for (OutputCmd c : r.sent) if (c.type == OutputCmd.Type.TONE) tones++;
         check(tones >= 1 && tones <= 3, "slow beeps far away: " + tones);
         check(r.s().lcd1.startsWith("RADIO"), "radio LCD");
         r.dial(target + 1, 5);
@@ -972,7 +972,7 @@ final class MapTest {
             eq(1, r.s().pickAttempts, "release does nothing");
             float far = r.s().pickTurn;
             eq(0, r.count(OutputCmd.Type.VIB_TICK) + r.count(OutputCmd.Type.VIB_PATTERN) + r.count(OutputCmd.Type.VIB_LEVEL), "a miss does not vibrate");
-            int farNote = r.last(OutputCmd.Type.PIEZO_TONE).a, farSteps = r.last(OutputCmd.Type.STEP_MOVE).a;
+            int farNote = r.last(OutputCmd.Type.TONE).a, farSteps = r.last(OutputCmd.Type.STEP_MOVE).a;
             eq(GameEngine.pickNote(far), farNote, "ting pitch from the turn");
             eq(GameEngine.pickSteps(far), farSteps, "motor turns with the cylinder");
             int hist = GameConfig.PICK_HISTORY[di];
@@ -988,7 +988,7 @@ final class MapTest {
             r.press(BTN_CENTER);
             float near = r.s().pickTurn;
             check(Math.abs(near - (1 - 5f / GameConfig.PICK_RANGE)) < 0.001f && near > far, "nearer: bigger turn " + near);
-            check(r.last(OutputCmd.Type.PIEZO_TONE).a > farNote && r.last(OutputCmd.Type.STEP_MOVE).a > farSteps, "and a higher tone, more motor steps");
+            check(r.last(OutputCmd.Type.TONE).a > farNote && r.last(OutputCmd.Type.STEP_MOVE).a > farSteps, "and a higher tone, more motor steps");
             eq(0, r.count(OutputCmd.Type.VIB_TICK), "still no vibration");
             r.quiet(GameConfig.PICK_ATTEMPT_MS);
             r.dialNow(a[0] + (GameConfig.PICK_RANGE + 10) * dir); r.press(BTN_CENTER);
@@ -1613,16 +1613,29 @@ final class MapTest {
         r.startDemo();
         long t0 = r.t;
         r.tick();
-        eq(1, r.s().tutStep, "step 1: cover the light");
+        eq(1, r.s().tutStep, "step 1: cover the light when he comes");
         check(r.s().tutorial.contains("COVER"), "instruction text: " + r.s().tutorial);
         eq(GameEngine.DEMO_STEPS, r.s().tutSteps, "step count");
-        check(!r.s().guardVisible, "guard waits out of sight until the light is off");
-        r.ticks(pauseMs);
+        check(!r.s().guardVisible, "guard waits in the workroom at first");
+        // 12/17: 판 시작 5초 뒤 경비원이 시작 방(복도)에 들어온다 (손전등을 끄지 않아도)
+        r.ticks(GameConfig.DEMO_PASS_DELAY_MS - 100);
+        check(!r.s().guardVisible, "still out of sight just before the 5 s mark");
+        int wait = 0;
+        while (wait < 400 && !r.s().guardVisible) { r.tick(); wait++; }
+        check(r.s().guardVisible, "guard walks into the start room by himself");
+        eq(1, r.s().tutStep, "step 1 while he comes in and the light is on");
+        r.ticks(pauseMs < 1000 ? 0 : 500);   // 설명하는 동안 잠깐 켜 둠 (알아채기 전, LIGHT_NOTICE_MS)
         r.cover(true); r.tick();
         eq(2, r.s().tutStep, "step 2: wait for the guard");
-        int inCorridor = 0;
-        for (int i = 0; i < 600 && r.s().tutStep == 2; i++) { r.tick(); if (r.s().guardVisible) inCorridor++; }
-        check(inCorridor >= 100, "guard walks through the corridor for 5 s or more: " + inCorridor * 50 + " ms");
+        int inCorridor = 0; boolean looked = false;
+        for (int i = 0; i < 600 && r.s().tutStep == 2; i++) {
+            r.tick();
+            if (r.s().guardVisible) inCorridor++;
+            looked |= r.eng.mapGuardForTest().state == MapGuard.State.LOOK;
+        }
+        check(looked, "he stops and looks around the room");
+        check(inCorridor >= 100, "guard is in the corridor for 5 s or more: " + inCorridor * 50 + " ms");
+        check(!"corridor".equals(r.eng.mapGuardForTest().room), "step 3 once he has left the room");
         eq(3, r.s().tutStep, "step 3: light back on");
         eq(0f, r.s().suspicion, "hiding in the dark costs nothing");
         r.ticks(pauseMs);
@@ -1901,7 +1914,7 @@ final class MapTest {
         for (OutputCmd c : r.sent) {
             types.add(c.type);
             if (c.type == OutputCmd.Type.LED_SET) leds.add(c.a);
-            if (c.type == OutputCmd.Type.PIEZO_TONE) tones.add(c.a);
+            if (c.type == OutputCmd.Type.TONE) tones.add(c.a);
             if (c.type == OutputCmd.Type.FND_SHOW) fnd.add(c.s1.substring(0, 2));
             if (c.type == OutputCmd.Type.LCD_SHOW) lcd.add(c.s1 + "|" + c.s2);
             if (c.type == OutputCmd.Type.STEP_MOVE) steps++;
@@ -1931,7 +1944,7 @@ final class MapTest {
         check(tones.size() >= 5, "piezo: radio beeps climb in pitch: " + tones);
         check(tones.contains(GameConfig.RADIO_NOTE_MAX), "highest beep on the signal");
         for (Types.Sound snd : new Types.Sound[] { Types.Sound.STEP, Types.Sound.RADIO, Types.Sound.OK, Types.Sound.KEY, Types.Sound.OPEN, Types.Sound.WARN, Types.Sound.CLEAR,
-                Types.Sound.SWEEP, Types.Sound.SET, Types.Sound.RELOCK })   // 철사 찔러 보기는 PIEZO_TONE (음 높이)
+                Types.Sound.SWEEP, Types.Sound.SET, Types.Sound.RELOCK })   // 철사 찔러 보기는 TONE (음 높이)
             check(r.sound(snd), "piezo: " + snd);
         check(steps >= 4, "step motor: inner door (out and back), the relocker, and the main safe (full turn): " + steps);
         check(types.contains(OutputCmd.Type.TICKET_FETCH), "online ledger: the demo asks for a ticket when it starts");
@@ -2115,7 +2128,8 @@ final class MapTest {
         MapRig q = new MapRig(3);
         q.startDemo();
         q.cover(true); q.tick();
-        for (int i = 0; i < 600 && q.s().tutStep == 2; i++) q.tick();   // 대본대로: 경비원이 복도를 지나갈 때까지 어둠 속에서 기다림
+        for (int i = 0; i < 800 && q.s().tutStep != 3; i++) q.tick();   // 대본대로: 경비원이 복도에 들렀다 나갈 때까지 어둠 속에서 기다림
+        eq(3, q.s().tutStep, "guard came and went");
         q.cover(false);
         q.place("corridor", 600, 1000);
         q.press(BTN_CENTER);
@@ -2128,9 +2142,12 @@ final class MapTest {
         MapRig k = new MapRig(3);
         k.startDemo();
         k.cover(true); k.tick();
-        for (int i = 0; i < 600 && k.s().tutStep == 2; i++) k.tick();
+        for (int i = 0; i < 800 && k.s().tutStep != 3; i++) k.tick();
+        eq(3, k.s().tutStep, "guard came and went");
         k.cover(false); k.tick();
         MapGuard g = k.eng.mapGuardForTest();
+        for (int i = 0; i < 200 && !(g.x == GameConfig.DEMO_POST_X && g.y == GameConfig.DEMO_POST_Y); i++) k.tick();   // 작업실 자리로 돌아갈 때까지
+        eq(GameConfig.DEMO_POST_ROOM, g.room, "back at his post");
         float gx = g.x, gy = g.y;
         k.place("storage", 400, 310);
         k.press(BTN_CENTER);

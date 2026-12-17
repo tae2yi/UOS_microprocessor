@@ -23,7 +23,7 @@ import uos.silentdial.hw.Hub;
  *  AudioThread: Mix.TICK_MS(40ms)마다 director.tick(지금 스냅샷) → engine.play / engine.loop, engine.update(크기 옮기기)
  * </pre>
  * 화면을 떠나면(pause) 틱을 멈추고 모든 소리를 끄며, 돌아오면(resume) 이어서 낸다. release 뒤에는 스레드도 끝난다.
- * 보드의 피에조 경로(Hub.OutputLoop)는 건드리지 않는다: 같은 명령을 옆에서 받아 볼 뿐이다.
+ * Hub의 장치 출력(OutputLoop)과는 따로: 같은 명령을 옆에서 받아 소리로 바꾼다 (보드 피에조는 12/17에 없앰).
  *
  * 디버그 (기본은 꺼져 있음): `adb shell setprop log.tag.SilentDialAudio DEBUG` 뒤 앱을 다시 켜면
  * 소리마다 logcat 한 줄이 나오고, 방송으로 아무 소리나 틀 수 있다.

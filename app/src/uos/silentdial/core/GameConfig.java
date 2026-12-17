@@ -8,7 +8,7 @@ public final class GameConfig {
     public static final boolean MAP_ENABLED = true;       // 맵 데이터가 없으면 금고만 버전 (타이틀의 SAFES ONLY 항목은 12/06에 없앰)
     public static final boolean KEYPAD_ENABLED = true;    // false: 작은 금고를 열면 키패드 문도 열림
     public static final boolean ESCAPE_ENABLED = true;    // false: 메인 금고를 열면 바로 CLEAR
-    public static final boolean RADIO_ENABLED = true;     // false: 경비원 책상을 조사하면 바로 PATROL (기존 피에조 드라이버도 이쪽)
+    public static final boolean RADIO_ENABLED = true;     // false: 경비원 책상을 조사하면 바로 PATROL 
     public static final int SAFE_COUNT = 3;
     public static final int DIAL_MAX = 99;
     public static final int CODE_MIN = 3, CODE_MAX = 96; // 다이얼 양 끝은 손으로 맞추기 어려워 피함 (잠정)
@@ -109,7 +109,7 @@ public final class GameConfig {
     public static final int PICK_DONE_MS = 1200;                      // 마지막 철사 고정 뒤 DIAL 단계까지
     // PICK의 단서 (12/09 사용자 결정: 진동은 DIAL과 겹치므로 안 씀 → 소리 높이 + 스텝모터 + 화면 막대). 가까운 정도 = pickTurn
     public static final int PICK_STEP_MIN = 2, PICK_STEP_MAX = 24;    // 찔러 볼 때마다 스텝모터: 먼 곳 → 고정 (STEP_INTERVAL_MS 간격) (잠정)
-    public static final int PICK_TONE_LO = 5, PICK_TONE_HI = 23;      // 찔러 볼 때 피에조 음 번호 (0 = C4 … 23 = B5): 먼 곳 → 고정 (잠정)
+    public static final int PICK_TONE_LO = 5, PICK_TONE_HI = 23;      // 찔러 볼 때 철사 소리 음 번호 (0 = C4 … 23 = B5): 먼 곳 → 고정 (잠정)
     public static final int PICK_TONE_MS = 70;
     public static final int[] PICK_HISTORY = { 4, 0 };                // 화면 고리에 남기는 지난 시도 수 (지금 철사만, 고정되면 지움). HARD는 없음
 
@@ -167,10 +167,15 @@ public final class GameConfig {
     public static final float DEMO_DRILL_ZONE_SWING = 0.12f;          // 데모 구간도 떠다님: 가운데 DEMO_DRILL_ZONE_C에서 ±이만큼, 주기 DEMO_DRILL_ZONE_PERIOD_MS
     public static final int DEMO_DRILL_ZONE_PERIOD_MS = 16000, DEMO_DRILL_LOCK_MS = 2000;
     public static final int[] DEMO_PICK_ANGLES = { 22, 64 };
-    /** 데모 경비원: 서 있는 자리(작업실 문 옆)와, 손전등을 끄면 복도를 한 번 돌고 오는 길 (복도 좌표). */
+    /**
+     * 데모 경비원: 서 있는 자리(작업실 문 옆)와 복도(시작 방) 들르기 (12/17 사용자 결정, 손전등 끄기 시연).
+     * 판 시작 DEMO_PASS_DELAY_MS 뒤 자리에서 출발해 DEMO_PASS 점들을 걷고, 끝점에서 시작 자리 쪽(아래, DEMO_PASS_DEG)을 보며
+     * DEMO_PASS_LOOK_MS 둘러본 뒤 자리로 돌아간다. 손전등이 켜져 있으면 보통 판처럼 알아챈다. 전에는 손전등을 꺼야 출발했다.
+     */
     public static final String DEMO_POST_ROOM = "workroom", DEMO_PASS_ROOM = "corridor";
     public static final int DEMO_POST_X = 640, DEMO_POST_Y = 680;
     public static final int[][] DEMO_PASS = { { 400, 700 }, { 400, 860 } };
+    public static final int DEMO_PASS_DELAY_MS = 5000, DEMO_PASS_DEG = 90, DEMO_PASS_LOOK_MS = 3000;
     /**
      * 데모 경비원의 금고 방 방문 (12/11 사용자 결정): 메인 금고 드릴이 관통하면 자리에서 출발해 안쪽 방에 들어와
      * (DEMO_VISIT_X, DEMO_VISIT_Y)에서 금고 쪽(위, 270°)을 보며 DEMO_VISIT_LOOK_MS 둘러본 뒤 자리로 돌아간다.
