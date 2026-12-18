@@ -21,8 +21,7 @@
 | 직접 만든 것 | Android 앱, JNI 라이브러리, 수정 커널 드라이버 5개, 보드 안 웹서버(2인 대전), 온라인 기록 서버, 블렌더 렌더 파이프라인과 에셋 검사기 |
 | 일정 | 발표·데모 12/18, 보고서 12/20 |
 
-- 발표 자료: [presentation/silent_dial_v6.pptx](presentation/silent_dial_v6.pptx) (그림 설명은 [presentation/README.md](presentation/README.md))
-- 온라인 기록판: [leaderboard.example.com](https://leaderboard.example.com)
+- 발표 자료: [presentation/silent_dial_v6.pptx](presentation/silent_dial_v6.pptx) (최종 발표 덱)
 
 ## 목차
 
@@ -234,7 +233,7 @@ flowchart TD
 
 ### 온라인 기록판
 
-탈출에 성공하면 보드가 기록판에 올릴지 묻고, 닉네임과 함께 기록 서버로 보냅니다. 누구나 [leaderboard.example.com](https://leaderboard.example.com)에서 NORMAL · HIGH · VERSUS · DEMO 기록을 봅니다.
+탈출에 성공하면 보드가 기록판에 올릴지 묻고, 닉네임과 함께 기록 서버로 보냅니다. 누구나 기록판 웹 페이지에서 NORMAL · HIGH · VERSUS · DEMO 기록을 볼 수 있었습니다 (프로젝트가 끝나 서버는 내렸습니다).
 
 <p align="center">
   <img src="presentation/multi/leaderboard_desktop.png" width="720" alt="온라인 기록판">
@@ -525,9 +524,8 @@ UOS_microprocessor/
 │   └── preview/              PR 미리보기 그림
 ├── tools/                    에셋 검사기, 블렌더 렌더 도우미, 모델 검사, 소리·영상 만들기, 대전 시험 도구
 ├── board-check/              보드 점검 도구(sm9check, gpubench)와 실측 결과
-├── presentation/             발표 자료 (덱, 구조·기술 그림, 게임 캡처)
-├── docs/                     설계 문서 (아래 §11), README 그림 (readme/)
-└── component/                과제 안내서, 보드 매뉴얼·실습서 (PDF)
+├── presentation/             최종 발표 덱, README에 쓴 구조·기술 그림
+└── docs/                     설계 문서 (아래 §11), README 그림 (readme/)
 ```
 
 ## 9. 빌드와 실행
@@ -596,4 +594,3 @@ flowchart LR
 | [web-server/PLAN.md](web-server/PLAN.md) · [web-server/README.md](web-server/README.md) | 온라인 기록판 설계, 서버 운영 |
 | [art/blender/scripts/README.md](art/blender/scripts/README.md) · [art/audio/README.md](art/audio/README.md) | 렌더 파이프라인, 소리 규격 |
 | [board-check/점검절차.md](board-check/점검절차.md) | 보드 점검 절차와 실측 결과 |
-| [presentation/README.md](presentation/README.md) | 발표 자료 그림·GIF 목록과 발표 내용 |
