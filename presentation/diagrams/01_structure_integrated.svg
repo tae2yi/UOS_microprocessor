@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+<defs>
+<style>text { font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; fill: #1F2430; }</style>
+<marker id="mb" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2C6CB0"/></marker>
+<marker id="mo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B4581C"/></marker>
+<marker id="md" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F2A3C"/></marker>
+<marker id="mg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8A8F98"/></marker>
+<marker id="mp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6D4BB0"/></marker>
+<marker id="mgr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2A8C6A"/></marker>
+</defs>
+<rect width="1600" height="900" fill="#FFFFFF"/>
+<rect x="20" y="20" width="1560" height="640" rx="22" fill="#F6F3EC" stroke="#D9D0BE" stroke-width="2"/>
+<text x="44" y="62" style="font-size:26px; font-weight:800">보드 (도둑) · Android 앱</text>
+<text x="44" y="96" text-anchor="start" style="font-size:16px; font-weight:700; fill:#2C6CB0">입력 스레드</text>
+<text x="700" y="90" text-anchor="start" style="font-size:16px; font-weight:700; fill:#B4581C">출력 쪽 스레드</text>
+<text x="1230" y="98" text-anchor="start" style="font-size:16px; font-weight:700; fill:#5B6270">장치</text>
+<rect x="44" y="108" width="240" height="62" rx="12" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+<text x="60" y="133" style="font-size:18px; font-weight:700">다이얼</text>
+<text x="60" y="154" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">DialThread</text>
+<text x="270" y="133" text-anchor="end" style="font-size:13.5px; fill:#5B6270">20ms</text>
+<rect x="44" y="180" width="240" height="62" rx="12" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+<text x="60" y="205" style="font-size:18px; font-weight:700">조도 센서</text>
+<text x="60" y="226" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">CdsThread</text>
+<text x="270" y="205" text-anchor="end" style="font-size:13.5px; fill:#5B6270">50ms</text>
+<rect x="44" y="252" width="240" height="62" rx="12" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+<text x="60" y="277" style="font-size:18px; font-weight:700">온습도 센서</text>
+<text x="60" y="298" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">ClimateThread</text>
+<text x="270" y="277" text-anchor="end" style="font-size:13.5px; fill:#5B6270">500ms</text>
+<rect x="44" y="324" width="240" height="62" rx="12" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+<text x="60" y="349" style="font-size:18px; font-weight:700">버튼 5개</text>
+<text x="60" y="370" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">ButtonThread</text>
+<text x="270" y="349" text-anchor="end" style="font-size:13.5px; fill:#5B6270">인터럽트</text>
+<rect x="44" y="396" width="240" height="62" rx="12" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+<text x="60" y="421" style="font-size:18px; font-weight:700">터치 · 닉네임</text>
+<text x="60" y="442" style="font-size:13.5px; fill:#5B6270; font-family:'Noto Sans KR', sans-serif">UI 스레드</text>
+<path d="M284,139 C302,139 296,271 310,271" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<path d="M284,211 C302,211 296,277 310,277" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<path d="M284,283 C302,283 296,283 310,283" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<path d="M284,355 C302,355 296,289 310,289" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<path d="M284,427 C302,427 296,295 310,295" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<rect x="312" y="265" width="82" height="36" rx="7" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2"/>
+<rect x="319" y="271" width="13" height="24" rx="3" fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.2"/>
+<rect x="336" y="271" width="13" height="24" rx="3" fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.2"/>
+<rect x="353" y="271" width="13" height="24" rx="3" fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.2"/>
+<rect x="370" y="271" width="13" height="24" rx="3" fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.2"/>
+<text x="353" y="254" text-anchor="middle" style="font-size:15px; font-weight:700; fill:#1F2430">이벤트 큐</text>
+<path d="M394,283 L404,283" fill="none" stroke="#2C6CB0" stroke-width="3" marker-end="url(#mb)"/>
+<rect x="410" y="178" width="200" height="210" rx="20" fill="#1F2A3C"/>
+<text x="510" y="262" text-anchor="middle" style="font-size:24px; font-weight:800; fill:#E9C46A; font-family:Consolas, monospace">EngineThread</text>
+<text x="510" y="292" text-anchor="middle" style="font-size:15.5px; fill:#C9CED8">게임 규칙 · 25ms TICK</text>
+<rect x="430" y="316" width="160" height="40" rx="11" fill="#E9C46A"/>
+<text x="510" y="342" text-anchor="middle" style="font-size:17px; font-weight:800; fill:#1F2A3C">판단은 여기서만</text>
+<rect x="700" y="100" width="190" height="56" rx="12" fill="#F7F7F8" stroke="#1F2A3C" stroke-width="2"/>
+<text x="716" y="125" style="font-size:18px; font-weight:700">렌더 스레드</text>
+<text x="716" y="146" style="font-size:13.5px; fill:#5B6270; font-family:'Noto Sans KR', sans-serif">OpenGL · 30fps</text>
+<rect x="700" y="170" width="190" height="56" rx="12" fill="#F7F7F8" stroke="#8A8F98" stroke-width="2"/>
+<text x="716" y="195" style="font-size:18px; font-weight:700">소리 스레드</text>
+<text x="716" y="216" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">AudioThread</text>
+<rect x="700" y="255" width="190" height="56" rx="12" fill="#FFF6EC" stroke="#B4581C" stroke-width="2.5"/>
+<text x="716" y="280" style="font-size:18px; font-weight:700">출력 스레드</text>
+<text x="716" y="301" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">OutputThread</text>
+<path d="M580,178 C580,128 640,128 694,128" fill="none" stroke="#1F2A3C" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#md)"/>
+<text x="632" y="120" text-anchor="middle" style="font-size:13.5px; font-weight:700; fill:#1F2A3C">스냅샷</text>
+<path d="M610,206 C650,206 656,198 694,198" fill="none" stroke="#8A8F98" stroke-width="2.5" marker-end="url(#mg)"/>
+<text x="652" y="226" text-anchor="middle" style="font-size:13.5px; font-weight:700; fill:#5B6270">소리 명령</text>
+<path d="M610,283 L620,283" fill="none" stroke="#B4581C" stroke-width="3"/>
+<rect x="620" y="265" width="65" height="36" rx="7" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2"/>
+<rect x="627" y="271" width="13" height="24" rx="3" fill="#FBE3CF" stroke="#B4581C" stroke-width="1.2"/>
+<rect x="644" y="271" width="13" height="24" rx="3" fill="#FBE3CF" stroke="#B4581C" stroke-width="1.2"/>
+<rect x="661" y="271" width="13" height="24" rx="3" fill="#FBE3CF" stroke="#B4581C" stroke-width="1.2"/>
+<text x="652" y="256" text-anchor="middle" style="font-size:14px; font-weight:700; fill:#1F2430">출력 큐</text>
+<path d="M685,283 L694,283" fill="none" stroke="#B4581C" stroke-width="3" marker-end="url(#mo)"/>
+<path d="M890,283 L922,283 L922,493" fill="none" stroke="#B4581C" stroke-width="2.5"/>
+<path d="M922,283 L1224,283" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<path d="M922,353 L954,353" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<path d="M922,423 L954,423" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<path d="M922,493 L954,493" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<rect x="960" y="325" width="190" height="56" rx="12" fill="#FFF6EC" stroke="#E2B48E" stroke-width="2"/>
+<text x="976" y="350" style="font-size:18px; font-weight:700">LCD 쓰기</text>
+<text x="976" y="371" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">LcdWorker</text>
+<rect x="960" y="395" width="190" height="56" rx="12" fill="#FFF6EC" stroke="#E2B48E" stroke-width="2"/>
+<text x="976" y="420" style="font-size:18px; font-weight:700">스텝 쓰기</text>
+<text x="976" y="441" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">StepWorker</text>
+<rect x="960" y="465" width="190" height="56" rx="12" fill="#EAF6F0" stroke="#2A8C6A" stroke-width="2.5"/>
+<text x="976" y="490" style="font-size:18px; font-weight:700">기록 보내기</text>
+<text x="976" y="511" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">RecordSync</text>
+<path d="M1150,353 L1224,353" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<path d="M1150,423 L1224,423" fill="none" stroke="#B4581C" stroke-width="2.5" marker-end="url(#mo)"/>
+<path d="M890,128 L1224,128" fill="none" stroke="#1F2A3C" stroke-width="2.5" marker-end="url(#md)"/>
+<path d="M890,198 L1224,198" fill="none" stroke="#8A8F98" stroke-width="2.5" marker-end="url(#mg)"/>
+<rect x="1230" y="108" width="210" height="40" rx="12" fill="#FFFFFF" stroke="#C8CCD3" stroke-width="2"/>
+<text x="1335.0" y="134.0" text-anchor="middle" style="font-size:17px; font-weight:700">화면 (LCD)</text>
+<rect x="1230" y="178" width="210" height="40" rx="12" fill="#FFFFFF" stroke="#C8CCD3" stroke-width="2"/>
+<text x="1335.0" y="204.0" text-anchor="middle" style="font-size:17px; font-weight:700">스피커</text>
+<rect x="1230" y="263" width="210" height="40" rx="12" fill="#FFF6EC" stroke="#B4581C" stroke-width="2.5"/>
+<text x="1335.0" y="289.0" text-anchor="middle" style="font-size:17px; font-weight:700">진동 · LED · FND</text>
+<rect x="1230" y="333" width="210" height="40" rx="12" fill="#FFFFFF" stroke="#C8CCD3" stroke-width="2"/>
+<text x="1335.0" y="359.0" text-anchor="middle" style="font-size:17px; font-weight:700">Text LCD</text>
+<rect x="1230" y="403" width="210" height="40" rx="12" fill="#FFFFFF" stroke="#C8CCD3" stroke-width="2"/>
+<text x="1335.0" y="429.0" text-anchor="middle" style="font-size:17px; font-weight:700">스텝 모터</text>
+<text x="396" y="606" text-anchor="end" style="font-size:16px; font-weight:700; fill:#6D4BB0">네트워크</text>
+<text x="396" y="628" text-anchor="end" style="font-size:16px; font-weight:700; fill:#6D4BB0">스레드</text>
+<rect x="410" y="584" width="200" height="56" rx="12" fill="#F5F1FB" stroke="#6D4BB0" stroke-width="2"/>
+<text x="426" y="609" style="font-size:18px; font-weight:700">상태 보내기</text>
+<text x="426" y="630" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">NetPushThread · 200ms</text>
+<rect x="650" y="584" width="200" height="56" rx="12" fill="#F5F1FB" stroke="#6D4BB0" stroke-width="2"/>
+<text x="666" y="609" style="font-size:18px; font-weight:700">웹서버 :8080</text>
+<text x="666" y="630" style="font-size:13.5px; fill:#5B6270; font-family:Consolas, 'Noto Sans KR', monospace">NetThread</text>
+<path d="M960,510 L330,510 L330,305" fill="none" stroke="#2C6CB0" stroke-width="2.5" marker-end="url(#mb)"/>
+<path d="M750,584 L750,513" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<circle cx="750" cy="510" r="4.5" fill="#2C6CB0"/>
+<text x="762" y="556" text-anchor="start" style="font-size:13.5px; font-weight:700; fill:#2C6CB0">폰 명령</text>
+<text x="940" y="532" text-anchor="end" style="font-size:13.5px; font-weight:700; fill:#2C6CB0">서버 응답</text>
+<path d="M510,388 L510,578" fill="none" stroke="#F6F3EC" stroke-width="10"/>
+<path d="M510,388 L510,578" fill="none" stroke="#1F2A3C" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#md)"/>
+<text x="518" y="470" text-anchor="start" style="font-size:13.5px; font-weight:700; fill:#1F2A3C">스냅샷</text>
+<rect x="410" y="716" width="440" height="76" rx="12" fill="#F3EFFA" stroke="#6D4BB0" stroke-width="2.5"/>
+<text x="630.0" y="760.0" text-anchor="middle" style="font-size:20px; font-weight:700">폰 브라우저 (관제사)</text>
+<text x="630" y="812" text-anchor="middle" style="font-size:14px; font-weight:700; fill:#6D4BB0">같은 와이파이 (LAN)</text>
+<path d="M510,640 L510,710" fill="none" stroke="#6D4BB0" stroke-width="3" marker-end="url(#mp)"/>
+<text x="518" y="684" text-anchor="start" style="font-size:13.5px; font-weight:700; fill:#6D4BB0">상태 (SSE)</text>
+<path d="M750,712 L750,646" fill="none" stroke="#6D4BB0" stroke-width="3" marker-end="url(#mp)"/>
+<path d="M760,646 L760,710" fill="none" stroke="#6D4BB0" stroke-width="3" marker-end="url(#mp)"/>
+<text x="772" y="684" text-anchor="start" style="font-size:13.5px; font-weight:700; fill:#6D4BB0">명령 · 화면 파일</text>
+<rect x="940" y="716" width="230" height="76" rx="12" fill="#EAF6F0" stroke="#2A8C6A" stroke-width="2.5"/>
+<text x="1055.0" y="760.0" text-anchor="middle" style="font-size:20px; font-weight:700">기록 서버</text>
+<text x="1055" y="812" text-anchor="middle" style="font-size:14px; font-weight:700; fill:#2A8C6A">Oracle Cloud · 리더보드</text>
+<path d="M1050,521 L1050,710" fill="none" stroke="#2A8C6A" stroke-width="3" marker-end="url(#mgr)"/>
+<path d="M1062,712 L1062,527" fill="none" stroke="#2A8C6A" stroke-width="3" marker-end="url(#mgr)"/>
+<text x="1074" y="600" text-anchor="start" style="font-size:13.5px; font-weight:700; fill:#2A8C6A">인터넷</text>
+<text x="1074" y="620" text-anchor="start" style="font-size:13.5px; font-weight:400; fill:#2A8C6A">HTTP + 서명</text>
+<rect x="1250" y="716" width="230" height="76" rx="12" fill="#FFFFFF" stroke="#2A8C6A" stroke-width="2"/>
+<text x="1365.0" y="760.0" text-anchor="middle" style="font-size:20px; font-weight:700">관람객 브라우저</text>
+<rect x="1250" y="716" width="230" height="76" rx="12" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-dasharray="0"/>
+<rect x="1250" y="716" width="230" height="76" rx="12" fill="none" stroke="#2A8C6A" stroke-width="2" stroke-dasharray="8 6"/>
+<path d="M1248,754 L1176,754" fill="none" stroke="#2A8C6A" stroke-width="3" marker-end="url(#mgr)"/>
+<text x="1212" y="744" text-anchor="middle" style="font-size:13.5px; font-weight:700; fill:#2A8C6A">HTTPS</text>
+<text x="44" y="736" style="font-size:18px; font-weight:800">스레드끼리는 큐로만 대화</text>
+<text x="44" y="762" style="font-size:15px; fill:#5B6270">수업의 Handler 방식</text>
+<text x="44" y="788" style="font-size:15px; fill:#5B6270">상태를 바꾸는 건 엔진 하나</text>
+<path d="M44,862 L84,862" fill="none" stroke="#2C6CB0" stroke-width="2.5"/>
+<text x="92" y="867" text-anchor="start" style="font-size:13.5px; font-weight:400; fill:#5B6270">큐로 메시지 보내기</text>
+<path d="M250,862 L290,862" fill="none" stroke="#1F2A3C" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="298" y="867" text-anchor="start" style="font-size:13.5px; font-weight:400; fill:#5B6270">스냅샷 읽기 (복사본)</text>
+<text x="480" y="867" text-anchor="start" style="font-size:13.5px; font-weight:400; fill:#5B6270">그 밖: VibTuneThread (진동 설정 파일 다시 읽기), 이미지 디코드 스레드</text>
+</svg>
