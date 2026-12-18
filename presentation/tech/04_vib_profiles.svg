@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="565" viewBox="0 0 1600 565" font-family="'Noto Sans KR','Malgun Gothic',sans-serif">
+<rect width="1600" height="565" fill="#FFFFFF"/>
+<text x="40" y="46" font-size="24" font-weight="800" fill="#1F2430">NORMAL — 가까울수록 세게</text>
+<text x="40" y="74" font-size="16" fill="#5B6270">연속 진동 세기</text>
+<line x1="96" y1="465.0" x2="766" y2="465.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="470.0" font-size="14" fill="#5B6270" text-anchor="end">0%</text>
+<line x1="96" y1="394.0" x2="766" y2="394.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="399.0" font-size="14" fill="#5B6270" text-anchor="end">10%</text>
+<line x1="96" y1="323.0" x2="766" y2="323.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="328.0" font-size="14" fill="#5B6270" text-anchor="end">20%</text>
+<line x1="96" y1="252.0" x2="766" y2="252.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="257.0" font-size="14" fill="#5B6270" text-anchor="end">30%</text>
+<line x1="96" y1="181.0" x2="766" y2="181.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="186.0" font-size="14" fill="#5B6270" text-anchor="end">40%</text>
+<line x1="96" y1="110.0" x2="766" y2="110.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="86" y="115.0" font-size="14" fill="#5B6270" text-anchor="end">50%</text>
+<text x="109.4" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-12</text>
+<path d="M177.4,465 L177.4,291.5 Q177.4,287.5 181.4,287.5 L198.2,287.5 Q202.2,287.5 202.2,291.5 L202.2,465 Z" fill="#B4581C"/>
+<text x="189.8" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-9</text>
+<path d="M204.2,465 L204.2,291.5 Q204.2,287.5 208.2,287.5 L225.0,287.5 Q229.0,287.5 229.0,291.5 L229.0,465 Z" fill="#B4581C"/>
+<path d="M231.0,465 L231.0,291.5 Q231.0,287.5 235.0,287.5 L251.8,287.5 Q255.8,287.5 255.8,291.5 L255.8,465 Z" fill="#B4581C"/>
+<path d="M257.8,465 L257.8,291.5 Q257.8,287.5 261.8,287.5 L278.6,287.5 Q282.6,287.5 282.6,291.5 L282.6,465 Z" fill="#B4581C"/>
+<text x="270.2" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-6</text>
+<path d="M284.6,465 L284.6,291.5 Q284.6,287.5 288.6,287.5 L305.4,287.5 Q309.4,287.5 309.4,291.5 L309.4,465 Z" fill="#B4581C"/>
+<path d="M311.4,465 L311.4,291.5 Q311.4,287.5 315.4,287.5 L332.2,287.5 Q336.2,287.5 336.2,291.5 L336.2,465 Z" fill="#B4581C"/>
+<path d="M338.2,465 L338.2,291.5 Q338.2,287.5 342.2,287.5 L359.0,287.5 Q363.0,287.5 363.0,291.5 L363.0,465 Z" fill="#B4581C"/>
+<text x="350.6" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-3</text>
+<path d="M365.0,465 L365.0,220.5 Q365.0,216.5 369.0,216.5 L385.8,216.5 Q389.8,216.5 389.8,220.5 L389.8,465 Z" fill="#B4581C"/>
+<path d="M391.8,465 L391.8,220.5 Q391.8,216.5 395.8,216.5 L412.6,216.5 Q416.6,216.5 416.6,220.5 L416.6,465 Z" fill="#B4581C"/>
+<path d="M418.6,465 L418.6,149.5 Q418.6,145.5 422.6,145.5 L439.4,145.5 Q443.4,145.5 443.4,149.5 L443.4,465 Z" fill="#B4581C"/>
+<text x="431.0" y="487" font-size="14" fill="#1F2430" font-weight="800" text-anchor="middle">정답</text>
+<path d="M445.4,465 L445.4,220.5 Q445.4,216.5 449.4,216.5 L466.2,216.5 Q470.2,216.5 470.2,220.5 L470.2,465 Z" fill="#B4581C"/>
+<path d="M472.2,465 L472.2,220.5 Q472.2,216.5 476.2,216.5 L493.0,216.5 Q497.0,216.5 497.0,220.5 L497.0,465 Z" fill="#B4581C"/>
+<path d="M499.0,465 L499.0,291.5 Q499.0,287.5 503.0,287.5 L519.8,287.5 Q523.8,287.5 523.8,291.5 L523.8,465 Z" fill="#B4581C"/>
+<text x="511.4" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+3</text>
+<path d="M525.8,465 L525.8,291.5 Q525.8,287.5 529.8,287.5 L546.6,287.5 Q550.6,287.5 550.6,291.5 L550.6,465 Z" fill="#B4581C"/>
+<path d="M552.6,465 L552.6,291.5 Q552.6,287.5 556.6,287.5 L573.4,287.5 Q577.4,287.5 577.4,291.5 L577.4,465 Z" fill="#B4581C"/>
+<path d="M579.4,465 L579.4,291.5 Q579.4,287.5 583.4,287.5 L600.2,287.5 Q604.2,287.5 604.2,291.5 L604.2,465 Z" fill="#B4581C"/>
+<text x="591.8" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+6</text>
+<path d="M606.2,465 L606.2,291.5 Q606.2,287.5 610.2,287.5 L627.0,287.5 Q631.0,287.5 631.0,291.5 L631.0,465 Z" fill="#B4581C"/>
+<path d="M633.0,465 L633.0,291.5 Q633.0,287.5 637.0,287.5 L653.8,287.5 Q657.8,287.5 657.8,291.5 L657.8,465 Z" fill="#B4581C"/>
+<path d="M659.8,465 L659.8,291.5 Q659.8,287.5 663.8,287.5 L680.6,287.5 Q684.6,287.5 684.6,291.5 L684.6,465 Z" fill="#B4581C"/>
+<text x="672.2" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+9</text>
+<text x="752.6" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+12</text>
+<line x1="96" y1="465" x2="766" y2="465" stroke="#9AA0AA" stroke-width="1.5"/>
+<text x="431.0" y="511" font-size="15" fill="#5B6270" text-anchor="middle">다이얼 위치 — 정답까지 거리 (칸)</text>
+<text x="725.8" y="455" font-size="14" fill="#5B6270" text-anchor="middle">틱만</text>
+<text x="136.2" y="455" font-size="14" fill="#5B6270" text-anchor="middle">틱만</text>
+<text x="591.8" y="277.5" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">25%</text>
+<text x="471.2" y="206.5" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">35%</text>
+<text x="431.0" y="135.5" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">45%</text>
+<text x="40" y="543" font-size="18" fill="#1F2430" font-weight="700">실측 후 30/50/70% → 25/35/45%로 낮춤</text>
+<text x="830" y="46" font-size="24" font-weight="800" fill="#1F2430">HIGH — 틱 길이로만</text>
+<text x="830" y="74" font-size="16" fill="#5B6270">칸을 넘을 때 짧은 진동 길이</text>
+<line x1="886" y1="465.0" x2="1556" y2="465.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="876" y="470.0" font-size="14" fill="#5B6270" text-anchor="end">0ms</text>
+<line x1="886" y1="346.7" x2="1556" y2="346.7" stroke="#E3E5E9" stroke-width="1"/>
+<text x="876" y="351.7" font-size="14" fill="#5B6270" text-anchor="end">10ms</text>
+<line x1="886" y1="228.3" x2="1556" y2="228.3" stroke="#E3E5E9" stroke-width="1"/>
+<text x="876" y="233.3" font-size="14" fill="#5B6270" text-anchor="end">20ms</text>
+<line x1="886" y1="110.0" x2="1556" y2="110.0" stroke="#E3E5E9" stroke-width="1"/>
+<text x="876" y="115.0" font-size="14" fill="#5B6270" text-anchor="end">30ms</text>
+<path d="M887.0,465 L887.0,350.7 Q887.0,346.7 891.0,346.7 L907.8,346.7 Q911.8,346.7 911.8,350.7 L911.8,465 Z" fill="#E6C2A6"/>
+<text x="899.4" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-12</text>
+<path d="M913.8,465 L913.8,350.7 Q913.8,346.7 917.8,346.7 L934.6,346.7 Q938.6,346.7 938.6,350.7 L938.6,465 Z" fill="#E6C2A6"/>
+<path d="M940.6,465 L940.6,350.7 Q940.6,346.7 944.6,346.7 L961.4,346.7 Q965.4,346.7 965.4,350.7 L965.4,465 Z" fill="#E6C2A6"/>
+<path d="M967.4,465 L967.4,279.7 Q967.4,275.7 971.4,275.7 L988.2,275.7 Q992.2,275.7 992.2,279.7 L992.2,465 Z" fill="#B4581C"/>
+<text x="979.8" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-9</text>
+<path d="M994.2,465 L994.2,279.7 Q994.2,275.7 998.2,275.7 L1015.0,275.7 Q1019.0,275.7 1019.0,279.7 L1019.0,465 Z" fill="#B4581C"/>
+<path d="M1021.0,465 L1021.0,279.7 Q1021.0,275.7 1025.0,275.7 L1041.8,275.7 Q1045.8,275.7 1045.8,279.7 L1045.8,465 Z" fill="#B4581C"/>
+<path d="M1047.8,465 L1047.8,279.7 Q1047.8,275.7 1051.8,275.7 L1068.6,275.7 Q1072.6,275.7 1072.6,279.7 L1072.6,465 Z" fill="#B4581C"/>
+<text x="1060.2" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-6</text>
+<path d="M1074.6,465 L1074.6,279.7 Q1074.6,275.7 1078.6,275.7 L1095.4,275.7 Q1099.4,275.7 1099.4,279.7 L1099.4,465 Z" fill="#B4581C"/>
+<path d="M1101.4,465 L1101.4,279.7 Q1101.4,275.7 1105.4,275.7 L1122.2,275.7 Q1126.2,275.7 1126.2,279.7 L1126.2,465 Z" fill="#B4581C"/>
+<path d="M1128.2,465 L1128.2,279.7 Q1128.2,275.7 1132.2,275.7 L1149.0,275.7 Q1153.0,275.7 1153.0,279.7 L1153.0,465 Z" fill="#B4581C"/>
+<text x="1140.6" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">-3</text>
+<path d="M1155.0,465 L1155.0,232.3 Q1155.0,228.3 1159.0,228.3 L1175.8,228.3 Q1179.8,228.3 1179.8,232.3 L1179.8,465 Z" fill="#B4581C"/>
+<path d="M1181.8,465 L1181.8,232.3 Q1181.8,228.3 1185.8,228.3 L1202.6,228.3 Q1206.6,228.3 1206.6,232.3 L1206.6,465 Z" fill="#B4581C"/>
+<path d="M1208.6,465 L1208.6,161.3 Q1208.6,157.3 1212.6,157.3 L1229.4,157.3 Q1233.4,157.3 1233.4,161.3 L1233.4,465 Z" fill="#B4581C"/>
+<text x="1221.0" y="487" font-size="14" fill="#1F2430" font-weight="800" text-anchor="middle">정답</text>
+<path d="M1235.4,465 L1235.4,232.3 Q1235.4,228.3 1239.4,228.3 L1256.2,228.3 Q1260.2,228.3 1260.2,232.3 L1260.2,465 Z" fill="#B4581C"/>
+<path d="M1262.2,465 L1262.2,232.3 Q1262.2,228.3 1266.2,228.3 L1283.0,228.3 Q1287.0,228.3 1287.0,232.3 L1287.0,465 Z" fill="#B4581C"/>
+<path d="M1289.0,465 L1289.0,279.7 Q1289.0,275.7 1293.0,275.7 L1309.8,275.7 Q1313.8,275.7 1313.8,279.7 L1313.8,465 Z" fill="#B4581C"/>
+<text x="1301.4" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+3</text>
+<path d="M1315.8,465 L1315.8,279.7 Q1315.8,275.7 1319.8,275.7 L1336.6,275.7 Q1340.6,275.7 1340.6,279.7 L1340.6,465 Z" fill="#B4581C"/>
+<path d="M1342.6,465 L1342.6,279.7 Q1342.6,275.7 1346.6,275.7 L1363.4,275.7 Q1367.4,275.7 1367.4,279.7 L1367.4,465 Z" fill="#B4581C"/>
+<path d="M1369.4,465 L1369.4,279.7 Q1369.4,275.7 1373.4,275.7 L1390.2,275.7 Q1394.2,275.7 1394.2,279.7 L1394.2,465 Z" fill="#B4581C"/>
+<text x="1381.8" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+6</text>
+<path d="M1396.2,465 L1396.2,279.7 Q1396.2,275.7 1400.2,275.7 L1417.0,275.7 Q1421.0,275.7 1421.0,279.7 L1421.0,465 Z" fill="#B4581C"/>
+<path d="M1423.0,465 L1423.0,279.7 Q1423.0,275.7 1427.0,275.7 L1443.8,275.7 Q1447.8,275.7 1447.8,279.7 L1447.8,465 Z" fill="#B4581C"/>
+<path d="M1449.8,465 L1449.8,279.7 Q1449.8,275.7 1453.8,275.7 L1470.6,275.7 Q1474.6,275.7 1474.6,279.7 L1474.6,465 Z" fill="#B4581C"/>
+<text x="1462.2" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+9</text>
+<path d="M1476.6,465 L1476.6,350.7 Q1476.6,346.7 1480.6,346.7 L1497.4,346.7 Q1501.4,346.7 1501.4,350.7 L1501.4,465 Z" fill="#E6C2A6"/>
+<path d="M1503.4,465 L1503.4,350.7 Q1503.4,346.7 1507.4,346.7 L1524.2,346.7 Q1528.2,346.7 1528.2,350.7 L1528.2,465 Z" fill="#E6C2A6"/>
+<path d="M1530.2,465 L1530.2,350.7 Q1530.2,346.7 1534.2,346.7 L1551.0,346.7 Q1555.0,346.7 1555.0,350.7 L1555.0,465 Z" fill="#E6C2A6"/>
+<text x="1542.6" y="487" font-size="14" fill="#5B6270" font-weight="400" text-anchor="middle">+12</text>
+<line x1="886" y1="465" x2="1556" y2="465" stroke="#9AA0AA" stroke-width="1.5"/>
+<text x="1221.0" y="511" font-size="15" fill="#5B6270" text-anchor="middle">다이얼 위치 — 정답까지 거리 (칸)</text>
+<text x="1515.8" y="336.7" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">10ms</text>
+<text x="1381.8" y="265.7" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">16ms</text>
+<text x="1261.2" y="218.3" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">20ms</text>
+<text x="1221.0" y="147.3" font-size="15" font-weight="800" fill="#1F2430" text-anchor="middle">26ms</text>
+<text x="830" y="543" font-size="18" fill="#1F2430" font-weight="700">실측: 4ms 차이부터 구분됨</text>
+</svg>

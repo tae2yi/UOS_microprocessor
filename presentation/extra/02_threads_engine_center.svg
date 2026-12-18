@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="720" viewBox="0 0 1600 720">
+  <defs>
+    <style>
+      text { font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; fill: #1F2430; }
+      .hd { font-size: 21px; font-weight: 800; }
+      .tn { font-size: 21px; font-weight: 700; font-family: Consolas, 'Noto Sans KR', monospace; }
+      .tk { font-size: 21px; font-weight: 700; }
+      .tp { font-size: 17px; fill: #5B6270; }
+      .q  { font-size: 18px; font-weight: 700; }
+    </style>
+    <marker id="b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2C6CB0"/></marker>
+    <marker id="o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B4581C"/></marker>
+    <marker id="k" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5B6270"/></marker>
+  </defs>
+  <rect width="1600" height="720" fill="#FFFFFF"/>
+
+  <!-- ===== left: senders ===== -->
+  <text x="40" y="52" class="hd" style="fill:#2C6CB0">센서 스레드</text>
+  <rect x="40" y="70"  width="300" height="76" rx="14" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+  <text x="62" y="117" class="tn">DialThread</text><text x="318" y="117" class="tp" text-anchor="end">20ms</text>
+  <rect x="40" y="162" width="300" height="76" rx="14" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+  <text x="62" y="209" class="tn">CdsThread</text><text x="318" y="209" class="tp" text-anchor="end">50ms</text>
+  <rect x="40" y="254" width="300" height="76" rx="14" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+  <text x="62" y="301" class="tn">ClimateThread</text><text x="318" y="301" class="tp" text-anchor="end">500ms</text>
+  <rect x="40" y="346" width="300" height="76" rx="14" fill="#F2F7FC" stroke="#9DBBDD" stroke-width="2"/>
+  <text x="62" y="393" class="tn">ButtonThread</text><text x="318" y="393" class="tp" text-anchor="end">인터럽트</text>
+
+  <text x="40" y="482" class="hd" style="fill:#5B6270">그 밖의 입력</text>
+  <rect x="40" y="500" width="300" height="76" rx="14" fill="#F7F7F8" stroke="#C8CCD3" stroke-width="2"/>
+  <text x="62" y="547" class="tk">터치 · 폰 명령 · 서버 응답</text>
+
+  <g fill="none" stroke-width="2.5">
+    <path d="M340,108 C380,108 376,330 410,336" stroke="#2C6CB0" marker-end="url(#b)"/>
+    <path d="M340,200 C376,200 376,336 410,340" stroke="#2C6CB0" marker-end="url(#b)"/>
+    <path d="M340,292 C372,292 380,342 410,344" stroke="#2C6CB0" marker-end="url(#b)"/>
+    <path d="M340,384 C372,384 380,350 410,348" stroke="#2C6CB0" marker-end="url(#b)"/>
+    <path d="M340,538 C384,538 378,358 410,352" stroke="#8A8F98" marker-end="url(#k)"/>
+  </g>
+
+  <!-- ===== event queue ===== -->
+  <text x="490" y="300" class="q" text-anchor="middle">이벤트 큐</text>
+  <rect x="414" y="314" width="152" height="62" rx="10" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2.5"/>
+  <g fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.5">
+    <rect x="424" y="324" width="24" height="42" rx="4"/><rect x="453" y="324" width="24" height="42" rx="4"/>
+    <rect x="482" y="324" width="24" height="42" rx="4"/><rect x="511" y="324" width="24" height="42" rx="4"/>
+    <rect x="540" y="324" width="18" height="42" rx="4"/>
+  </g>
+  <line x1="568" y1="345" x2="606" y2="345" stroke="#1F2A3C" stroke-width="3.5" marker-end="url(#k)"/>
+
+  <!-- ===== engine ===== -->
+  <rect x="612" y="200" width="320" height="290" rx="26" fill="#1F2A3C" stroke="#E9C46A" stroke-width="3"/>
+  <text x="772" y="318" text-anchor="middle" style="font-size:34px; font-weight:800; fill:#E9C46A; font-family:Consolas, monospace">EngineThread</text>
+  <text x="772" y="352" text-anchor="middle" style="font-size:19px; fill:#C9CED8">게임 규칙 · 25ms TICK</text>
+  <rect x="652" y="392" width="240" height="50" rx="12" fill="#E9C46A"/>
+  <text x="772" y="425" text-anchor="middle" style="font-size:20px; font-weight:800; fill:#1F2A3C">판단은 여기서만</text>
+
+  <!-- ===== right: receivers ===== -->
+  <g fill="none" stroke-width="2.5">
+    <path d="M932,262 C980,262 980,128 1026,124" stroke="#B4581C" marker-end="url(#o)"/>
+    <path d="M932,320 C984,320 984,270 1026,268" stroke="#1F2A3C" marker-end="url(#k)"/>
+    <path d="M932,372 C984,372 984,412 1026,414" stroke="#5B6270" marker-end="url(#k)"/>
+    <path d="M932,430 C980,430 980,556 1026,558" stroke="#5B6270" marker-end="url(#k)"/>
+  </g>
+  <rect x="944" y="176" width="72" height="30" rx="15" fill="#FFFFFF" stroke="#B4581C" stroke-width="1.5"/>
+  <text x="980" y="197" class="tp" text-anchor="middle" style="font-weight:700; fill:#B4581C; font-size:16px">출력 큐</text>
+  <rect x="944" y="280" width="72" height="30" rx="15" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="1.5"/>
+  <text x="980" y="301" class="tp" text-anchor="middle" style="font-weight:700; fill:#1F2430; font-size:16px">스냅샷</text>
+
+  <!-- lane boxes -->
+  <rect x="1030" y="86"  width="270" height="76" rx="14" fill="#FFF6EC" stroke="#B4581C" stroke-width="2.5"/>
+  <text x="1052" y="133" class="tn">OutputThread</text>
+  <rect x="1030" y="230" width="270" height="76" rx="14" fill="#F7F7F8" stroke="#1F2A3C" stroke-width="2"/>
+  <text x="1052" y="277" class="tk">렌더 스레드</text>
+  <rect x="1030" y="376" width="270" height="76" rx="14" fill="#F7F7F8" stroke="#8A8F98" stroke-width="2"/>
+  <text x="1052" y="423" class="tk">소리 스레드</text>
+  <rect x="1030" y="520" width="270" height="76" rx="14" fill="#F5F1FB" stroke="#6D4BB0" stroke-width="2"/>
+  <text x="1052" y="567" class="tk">네트워크 스레드</text>
+
+  <g stroke-width="2.5" fill="none">
+    <line x1="1300" y1="124" x2="1346" y2="124" stroke="#B4581C" marker-end="url(#o)"/>
+    <line x1="1300" y1="268" x2="1346" y2="268" stroke="#5B6270" marker-end="url(#k)"/>
+    <line x1="1300" y1="414" x2="1346" y2="414" stroke="#5B6270" marker-end="url(#k)"/>
+    <line x1="1300" y1="558" x2="1346" y2="558" stroke="#6D4BB0" marker-end="url(#k)"/>
+  </g>
+  <text x="1356" y="118" class="tk" style="font-size:19px">보드 장치</text>
+  <text x="1356" y="145" class="tp" style="font-size:15.5px">진동 · LED · FND · LCD · 스텝</text>
+  <text x="1356" y="275" class="tk" style="font-size:19px">화면 (OpenGL)</text>
+  <text x="1356" y="421" class="tk" style="font-size:19px">스피커</text>
+  <text x="1356" y="565" class="tk" style="font-size:19px">폰 · 기록 서버</text>
+
+  <!-- one-line takeaway -->
+  <rect x="40" y="632" width="1520" height="56" rx="14" fill="#F6F3EC"/>
+  <text x="800" y="668" text-anchor="middle" style="font-size:19px; font-weight:700">스레드끼리는 큐로 메시지만 주고받음 (수업의 Handler 방식) → 상태를 고치는 건 엔진 하나뿐이라 충돌 없음</text>
+</svg>

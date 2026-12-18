@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="830" viewBox="0 0 1600 830">
+  <defs>
+    <style>
+      text { font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; fill: #1F2430; }
+      .title { font-size: 30px; font-weight: 800; }
+      .col { font-size: 22px; font-weight: 800; }
+      .colsub { font-size: 17px; font-weight: 500; fill: #5B6270; }
+      .name { font-size: 23px; font-weight: 700; }
+      .role { font-size: 18px; fill: #5B6270; }
+      .per  { font-size: 15px; fill: #8A8F98; }
+      .q    { font-size: 16px; font-weight: 700; }
+      .link { font-size: 18px; font-weight: 700; }
+      .links { font-size: 16px; fill: #5B6270; }
+    </style>
+    <marker id="ap" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6D4BB0"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2A8C6A"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2C6CB0"/></marker>
+    <marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B4581C"/></marker>
+  </defs>
+  <rect width="1600" height="830" fill="#FFFFFF"/>
+
+  <!-- ===== board ===== -->
+  <rect x="30" y="30" width="1020" height="770" rx="22" fill="#F6F3EC" stroke="#D9D0BE" stroke-width="2"/>
+  <text x="62" y="86" class="title">보드 (도둑)</text>
+
+  <text x="62" y="146" class="col" style="fill:#2C6CB0">입력 <tspan class="colsub">센서마다 스레드</tspan></text>
+  <text x="786" y="146" class="col" style="fill:#B4581C">출력</text>
+
+  <!-- inputs -->
+  <g>
+    <rect x="62" y="168" width="240" height="110" rx="14" fill="#FFFFFF" stroke="#9DBBDD" stroke-width="2"/>
+    <text x="84" y="212" class="name">다이얼</text><text x="284" y="212" class="per" text-anchor="end">20ms</text>
+    <text x="84" y="250" class="role">금고 번호 찾기</text>
+    <rect x="62" y="300" width="240" height="110" rx="14" fill="#FFFFFF" stroke="#9DBBDD" stroke-width="2"/>
+    <text x="84" y="344" class="name">조도 센서</text><text x="284" y="344" class="per" text-anchor="end">50ms</text>
+    <text x="84" y="382" class="role">손으로 가려 숨기</text>
+    <rect x="62" y="432" width="240" height="110" rx="14" fill="#FFFFFF" stroke="#9DBBDD" stroke-width="2"/>
+    <text x="84" y="476" class="name">온습도 센서</text><text x="284" y="476" class="per" text-anchor="end">500ms</text>
+    <text x="84" y="514" class="role">입김으로 먼지 불기</text>
+    <rect x="62" y="564" width="240" height="110" rx="14" fill="#FFFFFF" stroke="#9DBBDD" stroke-width="2"/>
+    <text x="84" y="608" class="name">버튼 5개</text><text x="284" y="608" class="per" text-anchor="end">인터럽트</text>
+    <text x="84" y="646" class="role">이동 · 조사</text>
+  </g>
+
+  <!-- inputs converge into event queue -->
+  <g fill="none" stroke="#2C6CB0" stroke-width="2.5">
+    <path d="M302,223 C326,223 318,404 330,412"/>
+    <path d="M302,355 C324,355 320,410 330,416"/>
+    <path d="M302,487 C324,487 320,430 330,426"/>
+    <path d="M302,619 C326,619 318,438 330,430"/>
+  </g>
+  <text x="363" y="392" class="q" text-anchor="middle">이벤트 큐</text>
+  <rect x="330" y="400" width="66" height="42" rx="8" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2"/>
+  <g fill="#DCE8F5" stroke="#2C6CB0" stroke-width="1.3">
+    <rect x="337" y="407" width="15" height="28" rx="3"/><rect x="356" y="407" width="15" height="28" rx="3"/><rect x="375" y="407" width="15" height="28" rx="3"/>
+  </g>
+  <line x1="396" y1="421" x2="410" y2="421" stroke="#2C6CB0" stroke-width="3" marker-end="url(#ab)"/>
+
+  <!-- engine -->
+  <rect x="414" y="168" width="268" height="374" rx="20" fill="#1F2A3C"/>
+  <text x="548" y="318" text-anchor="middle" style="font-size:34px; font-weight:800; fill:#E9C46A">게임 엔진</text>
+  <text x="548" y="354" text-anchor="middle" style="font-size:18px; fill:#C9CED8; font-family:Consolas, 'Noto Sans KR', monospace">EngineThread</text>
+  <rect x="444" y="392" width="208" height="46" rx="12" fill="#E9C46A"/>
+  <text x="548" y="422" text-anchor="middle" style="font-size:19px; font-weight:800; fill:#1F2A3C">판단은 여기서만</text>
+
+  <rect x="414" y="564" width="268" height="110" rx="14" fill="#FFFFFF" stroke="#C2C7D0" stroke-width="2"/>
+  <text x="548" y="608" text-anchor="middle" class="name">화면 · 스피커</text>
+  <text x="548" y="646" text-anchor="middle" class="role">렌더 · 소리 스레드</text>
+  <line x1="548" y1="542" x2="548" y2="562" stroke="#8A8F98" stroke-width="3"/>
+
+  <!-- output queue fans out -->
+  <text x="725" y="392" class="q" text-anchor="middle">출력 큐</text>
+  <line x1="682" y1="421" x2="692" y2="421" stroke="#B4581C" stroke-width="3"/>
+  <rect x="692" y="400" width="66" height="42" rx="8" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2"/>
+  <g fill="#FBE3CF" stroke="#B4581C" stroke-width="1.3">
+    <rect x="699" y="407" width="15" height="28" rx="3"/><rect x="718" y="407" width="15" height="28" rx="3"/><rect x="737" y="407" width="15" height="28" rx="3"/>
+  </g>
+  <g fill="none" stroke="#B4581C" stroke-width="2.5">
+    <path d="M758,412 C772,404 764,211 782,211" marker-end="url(#ao)"/>
+    <path d="M758,416 C770,412 766,313 782,313" marker-end="url(#ao)"/>
+    <path d="M758,421 L782,415" marker-end="url(#ao)"/>
+    <path d="M758,426 C770,430 766,517 782,517" marker-end="url(#ao)"/>
+    <path d="M758,430 C772,438 764,625 782,625" marker-end="url(#ao)"/>
+  </g>
+
+  <!-- outputs -->
+  <g>
+    <rect x="786" y="168" width="234" height="86" rx="14" fill="#FFF6EC" stroke="#B4581C" stroke-width="3"/>
+    <text x="806" y="204" class="name">진동 모터</text><text x="806" y="236" class="role">정답까지 거리</text>
+    <rect x="786" y="270" width="234" height="86" rx="14" fill="#FFFFFF" stroke="#E2B48E" stroke-width="2"/>
+    <text x="806" y="306" class="name">스텝 모터</text><text x="806" y="338" class="role">드릴 회전</text>
+    <rect x="786" y="372" width="234" height="86" rx="14" fill="#FFFFFF" stroke="#E2B48E" stroke-width="2"/>
+    <text x="806" y="408" class="name">LED</text><text x="806" y="440" class="role">경비원과의 거리</text>
+    <rect x="786" y="474" width="234" height="86" rx="14" fill="#FFFFFF" stroke="#E2B48E" stroke-width="2"/>
+    <text x="806" y="510" class="name">FND</text><text x="806" y="542" class="role">남은 시간</text>
+    <rect x="786" y="576" width="234" height="98" rx="14" fill="#FFFFFF" stroke="#E2B48E" stroke-width="2"/>
+    <text x="806" y="614" class="name">Text LCD</text><text x="806" y="648" class="role">힌트 메모</text>
+  </g>
+
+  <!-- one-line thread rule -->
+  <rect x="62" y="704" width="958" height="64" rx="14" fill="#FFFFFF" stroke="#D9D0BE" stroke-width="1.5"/>
+  <text x="541" y="744" text-anchor="middle" style="font-size:19px; font-weight:700">스레드끼리는 큐로 메시지만 주고받음 <tspan style="font-weight:500; fill:#5B6270">(수업의 Handler 방식)</tspan></text>
+
+  <!-- ===== network ===== -->
+  <text x="1190" y="86" class="title">네트워크</text>
+
+  <rect x="1190" y="140" width="380" height="140" rx="18" fill="#F3EFFA" stroke="#6D4BB0" stroke-width="2.5"/>
+  <text x="1380" y="200" text-anchor="middle" class="name" style="font-size:25px">폰 브라우저</text>
+  <text x="1380" y="238" text-anchor="middle" class="role">관제사 (멀티 플레이)</text>
+  <path d="M1054,210 L1184,210" stroke="#6D4BB0" stroke-width="3.5" fill="none" marker-start="url(#ap)" marker-end="url(#ap)"/>
+  <text x="1119" y="192" text-anchor="middle" class="link" style="fill:#6D4BB0">LAN</text>
+  <text x="1119" y="240" text-anchor="middle" class="links">보드가 웹서버</text>
+
+  <rect x="1190" y="350" width="380" height="140" rx="18" fill="#EAF6F0" stroke="#2A8C6A" stroke-width="2.5"/>
+  <text x="1380" y="410" text-anchor="middle" class="name" style="font-size:25px">기록 서버</text>
+  <text x="1380" y="448" text-anchor="middle" class="role">Oracle Cloud · 리더보드</text>
+  <path d="M1054,420 L1184,420" stroke="#2A8C6A" stroke-width="3.5" fill="none" marker-start="url(#ag)" marker-end="url(#ag)"/>
+  <text x="1119" y="402" text-anchor="middle" class="link" style="fill:#2A8C6A">인터넷</text>
+  <text x="1119" y="450" text-anchor="middle" class="links">HTTP + 서명</text>
+
+  <rect x="1190" y="580" width="380" height="120" rx="18" fill="#FFFFFF" stroke="#2A8C6A" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="1380" y="634" text-anchor="middle" class="name" style="font-size:25px">관람객 브라우저</text>
+  <text x="1380" y="670" text-anchor="middle" class="role">순위 보기</text>
+  <line x1="1380" y1="576" x2="1380" y2="496" stroke="#2A8C6A" stroke-width="3.5" marker-end="url(#ag)"/>
+  <text x="1398" y="542" class="link" style="fill:#2A8C6A">HTTPS</text>
+</svg>

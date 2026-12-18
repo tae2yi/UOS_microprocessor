@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640">
+  <defs>
+    <style>
+      text { font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; fill: #1F2430; }
+      .tag { font-size: 15px; font-weight: 800; fill: #FFFFFF; }
+      .title { font-size: 27px; font-weight: 800; }
+      .name { font-size: 22px; font-weight: 700; }
+      .role { font-size: 17px; fill: #5B6270; }
+      .lbl { font-size: 17px; font-weight: 700; }
+      .pt { font-size: 20px; font-weight: 700; }
+      .ck { font-size: 19px; font-weight: 600; }
+    </style>
+    <marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6D4BB0"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2A8C6A"/></marker>
+  </defs>
+  <rect width="1600" height="640" fill="#FFFFFF"/>
+
+  <!-- ===== LAN web server ===== -->
+  <rect x="30" y="30" width="560" height="580" rx="22" fill="#F8F6FC" stroke="#D6CBEA" stroke-width="2"/>
+  <rect x="58" y="54" width="170" height="32" rx="16" fill="#6D4BB0"/>
+  <text x="143" y="76" class="tag" text-anchor="middle">멀티 플레이 · LAN</text>
+  <text x="58" y="132" class="title">보드 안의 웹서버</text>
+
+  <rect x="58" y="180" width="196" height="130" rx="16" fill="#FFFFFF" stroke="#6D4BB0" stroke-width="2.5"/>
+  <text x="156" y="236" class="name" text-anchor="middle">보드</text>
+  <text x="156" y="268" class="role" text-anchor="middle">웹서버 :8080</text>
+  <rect x="366" y="180" width="196" height="130" rx="16" fill="#FFFFFF" stroke="#6D4BB0" stroke-width="2.5"/>
+  <text x="464" y="236" class="name" text-anchor="middle">폰 브라우저</text>
+  <text x="464" y="268" class="role" text-anchor="middle">관제사</text>
+
+  <line x1="256" y1="222" x2="360" y2="222" stroke="#6D4BB0" stroke-width="3" marker-end="url(#p)"/>
+  <text x="309" y="208" class="lbl" text-anchor="middle" style="fill:#6D4BB0">상태 (SSE)</text>
+  <line x1="364" y1="270" x2="260" y2="270" stroke="#6D4BB0" stroke-width="3" marker-end="url(#p)"/>
+  <text x="311" y="298" class="lbl" text-anchor="middle" style="fill:#6D4BB0">명령 (POST)</text>
+
+  <text x="58" y="400" class="pt">앱 설치 없이 주소만 열면 접속</text>
+  <text x="58" y="448" class="pt">판정은 보드 엔진에서만</text>
+  <text x="58" y="496" class="pt">폰은 보여 주기 · 명령만</text>
+
+  <!-- ===== leaderboard + anti-cheat ===== -->
+  <rect x="620" y="30" width="950" height="580" rx="22" fill="#F3FAF6" stroke="#BFE0D1" stroke-width="2"/>
+  <rect x="648" y="54" width="196" height="32" rx="16" fill="#2A8C6A"/>
+  <text x="746" y="76" class="tag" text-anchor="middle">온라인 기록판 · 인터넷</text>
+  <text x="648" y="132" class="title">기록 서버와 사기 방지</text>
+
+  <!-- lifelines -->
+  <rect x="660" y="170" width="150" height="50" rx="12" fill="#FFFFFF" stroke="#1F2A3C" stroke-width="2"/>
+  <text x="735" y="203" class="name" text-anchor="middle" style="font-size:20px">보드</text>
+  <rect x="1020" y="170" width="150" height="50" rx="12" fill="#FFFFFF" stroke="#2A8C6A" stroke-width="2"/>
+  <text x="1095" y="203" class="name" text-anchor="middle" style="font-size:20px">기록 서버</text>
+  <line x1="735" y1="220" x2="735" y2="510" stroke="#8A8F98" stroke-width="1.5" stroke-dasharray="6 6"/>
+  <line x1="1095" y1="220" x2="1095" y2="510" stroke="#8A8F98" stroke-width="1.5" stroke-dasharray="6 6"/>
+
+  <line x1="737" y1="270" x2="1089" y2="270" stroke="#2A8C6A" stroke-width="3" marker-end="url(#g)"/>
+  <text x="915" y="258" class="lbl" text-anchor="middle">① 판 시작 · 티켓 요청</text>
+  <line x1="1093" y1="306" x2="741" y2="306" stroke="#2A8C6A" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#g)"/>
+  <text x="915" y="330" class="role" text-anchor="middle">티켓 (서버 시각 기록)</text>
+
+  <rect x="725" y="348" width="20" height="62" rx="6" fill="#1F2A3C"/>
+  <text x="760" y="386" class="role">플레이</text>
+
+  <line x1="737" y1="440" x2="1089" y2="440" stroke="#2A8C6A" stroke-width="3" marker-end="url(#g)"/>
+  <text x="915" y="428" class="lbl" text-anchor="middle">② 기록 + HMAC 서명</text>
+  <line x1="1093" y1="478" x2="741" y2="478" stroke="#2A8C6A" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#g)"/>
+  <text x="915" y="502" class="role" text-anchor="middle">③ 순위 (응답도 서명)</text>
+
+  <!-- checks -->
+  <rect x="1210" y="170" width="330" height="340" rx="16" fill="#FFFFFF" stroke="#2A8C6A" stroke-width="2"/>
+  <text x="1236" y="210" class="lbl" style="font-size:19px; fill:#2A8C6A">서버 검사 6가지</text>
+  <g>
+    <circle cx="1248" cy="246" r="13" fill="#2A8C6A"/><text x="1248" y="252" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">1</text><text x="1272" y="253" class="ck">HMAC 서명 확인</text>
+    <circle cx="1248" cy="290" r="13" fill="#2A8C6A"/><text x="1248" y="296" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">2</text><text x="1272" y="297" class="ck">같은 기록 중복 차단</text>
+    <circle cx="1248" cy="334" r="13" fill="#2A8C6A"/><text x="1248" y="340" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">3</text><text x="1272" y="341" class="ck">점수 다시 계산</text>
+    <circle cx="1248" cy="378" r="13" fill="#2A8C6A"/><text x="1248" y="384" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">4</text><text x="1272" y="385" class="ck">시작 티켓 · 경과 시간</text>
+    <circle cx="1248" cy="422" r="13" fill="#2A8C6A"/><text x="1248" y="428" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">5</text><text x="1272" y="429" class="ck">키를 쪼개 APK에 숨김</text>
+    <circle cx="1248" cy="466" r="13" fill="#2A8C6A"/><text x="1248" y="472" text-anchor="middle" style="font-size:15px; font-weight:800; fill:#FFFFFF">6</text><text x="1272" y="473" class="ck">요청 속도 제한</text>
+  </g>
+
+  <!-- why not https -->
+  <rect x="648" y="534" width="892" height="52" rx="12" fill="#FFFFFF" stroke="#BFE0D1" stroke-width="1.5"/>
+  <text x="1094" y="567" text-anchor="middle" style="font-size:18px; font-weight:700">보드(Android 4.4)는 HTTPS 불가 → 평문 HTTP + 서명 <tspan style="font-weight:500; fill:#5B6270">· 관람객 웹은 HTTPS</tspan></text>
+</svg>
